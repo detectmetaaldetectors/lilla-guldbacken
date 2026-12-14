@@ -215,11 +215,12 @@ test('giveSnack: één per dag, en alleen als er snacks zijn', () => {
   assert.equal(giveSnack(s, 'dog'), 'none');
 });
 
-test('mood: blij vanaf 70, sip onder 40', () => {
+test('mood: blij vanaf 70, sip onder 30', () => {
   assert.equal(mood({ happy: 70 }), 'happy');
   assert.equal(mood({ happy: 69 }), 'ok');
-  assert.equal(mood({ happy: 40 }), 'ok');
-  assert.equal(mood({ happy: 39 }), 'sad');
+  assert.equal(mood({ happy: 36 }), 'ok'); // één nacht zonder voer vanaf 60 is nog niet sip
+  assert.equal(mood({ happy: 30 }), 'ok');
+  assert.equal(mood({ happy: 29 }), 'sad');
 });
 
 test('mysPoints: 15 meubels en twee blije dieren is 23, zonder hond 19', () => {

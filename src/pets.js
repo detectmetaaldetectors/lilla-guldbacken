@@ -142,7 +142,7 @@ export function nightly(state) {
 }
 
 export function mood(pet) {
-  return pet.happy >= 70 ? 'happy' : pet.happy < 40 ? 'sad' : 'ok';
+  return pet.happy >= 70 ? 'happy' : pet.happy < 30 ? 'sad' : 'ok'; // sip pas onder 30: één nacht zonder voer is nog geen sip dier
 }
 
 export const petPoints = (pet) => (pet ? Math.floor(pet.happy / (100 / PET_POINTS)) : 0);

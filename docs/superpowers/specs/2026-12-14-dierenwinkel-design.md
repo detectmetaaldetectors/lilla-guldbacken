@@ -50,8 +50,8 @@ Aaien en snacks tellen pas mee bij het slapen; de balk verandert dus 's nachts. 
 | Tevredenheid | Weergave |
 |---|---|
 | 70 of meer | blij (normaal plaatje, af en toe een hartje bij aaien) |
-| 40–69 | gewoon |
-| onder 40 | sip plaatje, in de stuga en bij de beek |
+| 30–69 | gewoon |
+| onder 30 | sip plaatje, in de stuga en bij de beek. De grens was eerst 40; verlaagd na de review, zodat één nacht zonder voer (60 → 36) nog geen sip dier geeft. |
 
 **Aaien:** tik op het dier in de stuga of bij de beek, of gebruik de knop in de stuga. Aaien kan altijd, maar telt één keer per dag mee. Bij de beek is alleen Kanelbulle aaibaar, tenzij er ook een hond is.
 
@@ -159,7 +159,7 @@ Er zijn losse houdingen geschilderd. De beweging maakt het spel zelf: verschuive
   - Bij het raam zitten.
   - Liggen.
 
-  's Nachts slapen ze in hun mand, of op de vloer als er geen mand is. Een sip dier (tevredenheid onder 40) ligt stil.
+  's Nachts slapen ze in hun mand, of op de vloer als er geen mand is. Een sip dier (tevredenheid onder 30) ligt stil.
 - **Aaien:** tik je op een dier, dan blijft het staan, komen er hartjes en hoor je spinnen of een blafje.
 - **Bij de beek:** Kanelbulle zit of ligt. De hond zit, ligt, of snuffelt af en toe (een korte huppel en een snuffelwolkje), en bij een gevonden extra vondst springt hij even op. Een sippe hond ligt.
 - **Beweging verminderen:** staat op de telefoon "minder beweging" aan, dan blijven de dieren stil in hun houding.

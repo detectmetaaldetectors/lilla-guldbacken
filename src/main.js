@@ -53,7 +53,10 @@ function load() {
   } catch { /* geen opslag beschikbaar */ }
   return fresh();
 }
+// Bij 'opnieuw beginnen' mag er niets meer worden opgeslagen: anders schrijft het verlaten van de pagina de oude stand terug
+let resetting = false;
 function save() {
+  if (resetting) return;
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch { /* ignore */ }
 }
 
@@ -973,7 +976,7 @@ function renderRugzak() {
   if (ib) ib.onclick = installTip;
   $('#b-reset').onclick = () => modal(`<h2>${t('reset.title')}</h2><p>${t('reset.text')}</p>
     <div class="two"><button class="btn wide" data-close>${t('reset.no')}</button><button class="btn wide danger" id="b-reset2">${t('reset.yes')}</button></div>`, () => {
-    $('#b-reset2').onclick = () => { try { localStorage.removeItem(SAVE_KEY); } catch { /* */ } location.reload(); };
+    $('#b-reset2').onclick = () => { resetting = true; try { localStorage.removeItem(SAVE_KEY); } catch { /* */ } location.reload(); };
   });
 }
 

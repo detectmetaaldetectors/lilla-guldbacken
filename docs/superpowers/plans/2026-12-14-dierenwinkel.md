@@ -69,7 +69,7 @@ export function petNow(state, who)           // true als dit de eerste aai van v
 export function giveSnack(state, who)        // 'ok' | 'none' | 'done'
 export function dayScore(state, who, fed)    // 0..100
 export function nightly(state)               // vóór day++ aanroepen; [{ who, fed, before, happy, food }]
-export function mood(pet)                    // 'happy' (≥70) | 'ok' | 'sad' (<40)
+export function mood(pet)                    // 'happy' (≥70) | 'ok' | 'sad' (<30)
 export function mysPoints(state)             // meubels + punten van de dieren
 export function dogFindChance(state)         // 0 | 0.1 | 0.2
 export function rescueNugget(state)          // true en markeert de dag, anders false
