@@ -63,7 +63,7 @@ const S = {
     'toast.boughtTool': 'Gekocht: <b>{name}</b>.',
     'toast.furn': '🏡 <b>{name}</b> staat nu in je stuga.',
     'toast.sold': '🪙 Verkocht voor <b>{amount}</b>',
-    'toast.allDone': '🎉 Je stuga is helemaal af. Wat een thuis!',
+    'toast.allDone': '🎉 Alle meubels staan in je stuga. Wat een thuis!',
 
     'cat.1': 'Mjau! 🐾', 'cat.2': 'Kanelbulle spint tevreden.', 'cat.3': 'Kanelbulle kijkt naar een vlinder.', 'cat.4': 'Kanelbulle wil een stukje vis.', 'cat.5': 'Kanelbulle geeft kopjes.',
 
@@ -286,7 +286,7 @@ const S = {
     'toast.boughtTool': 'Köpt: <b>{name}</b>.',
     'toast.furn': '🏡 <b>{name}</b> står nu i din stuga.',
     'toast.sold': '🪙 Sålt för <b>{amount}</b>',
-    'toast.allDone': '🎉 Din stuga är helt klar. Vilket hem!',
+    'toast.allDone': '🎉 Alla möbler står i din stuga. Vilket hem!',
 
     'cat.1': 'Mjau! 🐾', 'cat.2': 'Kanelbulle spinner nöjt.', 'cat.3': 'Kanelbulle tittar på en fjäril.', 'cat.4': 'Kanelbulle vill ha en bit fisk.', 'cat.5': 'Kanelbulle stångar dig kärleksfullt.',
 
@@ -378,7 +378,7 @@ const S = {
     'toast.loppisSold': '🧺 {buyer} köpte din {name} för <b>{amount}</b>!', 'toast.quality': '{stars} {name}: <b>{q}</b>!',
     'sleep.loppis': '🧺 Sålt på din loppis:',
     // djuraffär och husdjur
-    'shop.djur': 'Djuraffär', 'shop.maja': 'Maja',
+    'shop.djur': 'Djur', 'shop.maja': 'Maja',
     'shop.majaSays': 'Hej! Här finns allt för Kanelbulle. Och på djurhemmet väntar en hund på ett hem.',
     'shop.majaDog': 'Hur mår {name}? En nöjd hund hjälper gärna till vid bäcken.',
     'shop.majaLow': 'Maten håller på att ta slut, ser jag. Ta med en säck direkt.',
@@ -509,7 +509,7 @@ const S = {
     'toast.boughtTool': 'Bought: <b>{name}</b>.',
     'toast.furn': '🏡 <b>{name}</b> is now in your cabin.',
     'toast.sold': '🪙 Sold for <b>{amount}</b>',
-    'toast.allDone': '🎉 Your cabin is complete. What a home!',
+    'toast.allDone': '🎉 All the furniture is in your cabin. What a home!',
 
     'cat.1': 'Meow! 🐾', 'cat.2': 'Kanelbulle purrs happily.', 'cat.3': 'Kanelbulle watches a butterfly.', 'cat.4': 'Kanelbulle wants a piece of fish.', 'cat.5': 'Kanelbulle gives you a head bump.',
 

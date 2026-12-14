@@ -45,7 +45,7 @@ function repair(p, name) {
 /** Zorgt dat een (oude) spelstand huisdieren heeft. Mag altijd opnieuw worden aangeroepen. */
 export function ensurePets(state) {
   if (!Array.isArray(state.owned)) state.owned = [];
-  if (!Array.isArray(state.stall)) state.stall = [];
+  state.stall = Array.isArray(state.stall) ? state.stall.filter((x) => x && typeof x === 'object') : []; // kapotte regels eruit
   if (!state.pets || typeof state.pets !== 'object') state.pets = { cat: newPet('Kanelbulle', 7), dog: null };
   state.pets.cat = repair(state.pets.cat && typeof state.pets.cat === 'object' ? state.pets.cat : newPet('Kanelbulle', 7), 'Kanelbulle');
   state.pets.dog = state.pets.dog && typeof state.pets.dog === 'object' ? repair(state.pets.dog, 'Bamse') : null;

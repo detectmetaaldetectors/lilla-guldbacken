@@ -77,7 +77,12 @@ export function startPetRoom(svg, { state, onPet }) {
     a.im = document.createElementNS(NS, 'image');
     a.im.setAttribute('preserveAspectRatio', 'xMidYMax meet');
     a.g.appendChild(a.im);
-    a.g.addEventListener('click', (e) => { e.stopPropagation(); hearts(a); onPet(who); });
+    a.g.addEventListener('click', (e) => {
+      e.stopPropagation();
+      // een lopend dier blijft even staan als je het aait
+      if (a.goal) { a.goal = null; a.pose = 'sit'; a.act = { pose: 'sit', x: a.x, y: a.y }; a.until = performance.now() / 1000 + 1.8; }
+      hearts(a); onPet(who);
+    });
     layer.appendChild(a.g);
     a.shown = null;
     list.push(a);

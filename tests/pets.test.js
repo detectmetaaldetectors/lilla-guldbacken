@@ -252,3 +252,10 @@ test('rescueNugget: vanaf 75, één keer per dag', () => {
   assert.equal(rescueNugget(s), true);
   assert.equal(rescueNugget(base()), false);
 });
+
+test('ensurePets: een kapot kraam-item gooit de spelstand niet weg', () => {
+  const s = ensurePets({ kr: 5, day: 2, owned: ['rug'], stall: [null, { id: 2, kind: 'furn', key: 'catbed', price: 42 }, 'x'] });
+  assert.equal(s.kr, 5);
+  assert.deepEqual(s.pets.cat.items, ['catbed']);
+  assert.equal(s.stall.some((x) => x && x.key === 'catbed'), false);
+});

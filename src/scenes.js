@@ -151,7 +151,7 @@ function petsImage(pets) {
     if (pets.dog) {
       const dx = cx - h * 1.05;
       s += pets.dog === 'sad' ? beastImage('scene-dog', 'dog-sad', dx, by, h * 1.25, h * 1.25 * 129 / 256, night)
-        : beastImage('scene-dog', 'dog', dx, by, h * 1.2 * 154 / 256, h * 1.2, night);
+        : beastImage('scene-dog idle', 'dog', dx, by, h * 1.2 * 154 / 256, h * 1.2, night);
     }
     s += pets.cat === 'sad' ? beastImage('scene-cat', 'cat-sad', cx, by, h * 0.95, h * 0.95 * 204 / 256, night)
       : beastImage('scene-cat', 'cat', cx, by, h * 150 / 256, h, night);
@@ -212,7 +212,7 @@ export function locationScene(locKey, scene, t, pets = { cat: 'ok', dog: null })
   s += `<path d="M0 134 Q100 128 200 134 T400 132 L400 170 L0 170Z" fill="url(#riv${u})"/>`;
   for (let i = 0; i < 7; i++) s += `<path d="M${r() * 380} ${142 + r() * 24} q10 -3 20 0" stroke="#cfeaf2" stroke-width="1.4" fill="none" opacity=".55"/>`;
   s += `<ellipse cx="350" cy="140" rx="20" ry="7" fill="#7b7f7a"/><ellipse cx="346" cy="137" rx="14" ry="4" fill="#9a9e98"/>`;
-  s += catImage([352, 139, 30]);
+  s += petsImage(pets)([352, 139, 30]);
   if (night > 0) s += `<rect width="400" height="170" fill="#0b1238" opacity="${night * 0.35}"/>`;
   s += '</svg>';
   return s;

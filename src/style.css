@@ -89,7 +89,11 @@ svg { display: block; }
 .scene-cat image, .scene-dog image { transform-box: fill-box; transform-origin: 50% 100%; }
 .scene-cat.hop image, .scene-dog.hop image { animation: beast-hop .5s ease-out; }
 @keyframes beast-hop { 0%, 100% { transform: translateY(0) scale(1, 1); } 20% { transform: translateY(0) scale(1.06, .92); } 50% { transform: translateY(-14%) scale(.97, 1.04); } }
-@media (prefers-reduced-motion: reduce) { .scene-cat.hop image, .scene-dog.hop image { animation: none; } }
+/* de hond snuffelt af en toe even (alleen als hij niet sip is) */
+.scene-dog.idle image { animation: dog-sniff 13s ease-in-out infinite; }
+.scene-dog.idle.hop image { animation: beast-hop .5s ease-out; }
+@keyframes dog-sniff { 0%, 84%, 100% { transform: none; } 87% { transform: scale(1.05, .94); } 90% { transform: translateY(-7%) scale(.98, 1.03); } 93% { transform: scale(1.04, .95); } 96% { transform: translateY(-4%); } }
+@media (prefers-reduced-motion: reduce) { .scene-cat.hop image, .scene-dog.hop image, .scene-dog.idle image { animation: none; } }
 
 .loc-row {
   display: flex;
@@ -534,7 +538,6 @@ body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none
   .chip { padding: 4px 8px; font-size: 12px; }
   .place { font-size: 14px; }
   .steps li { font-size: 10px; }
-  .seg button { font-size: 12px; padding: 9px 2px; }
   .btn.big { font-size: 16px; padding: 14px 10px; }
 }
 @media (max-height: 700px) {
@@ -794,7 +797,9 @@ body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none
 .petcard { display: flex; align-items: center; gap: 10px; background: #fff; border-radius: var(--radius); padding: 10px 12px; box-shadow: 0 2px 0 rgba(0, 0, 0, .06); }
 .petcard .pet-face { width: 46px; height: 52px; flex-shrink: 0; display: grid; place-items: center; }
 .petcard .pet-face img { max-width: 100%; max-height: 100%; object-fit: contain; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .25)); }
+.list.pets { grid-template-columns: minmax(0, 1fr); }
 .petcard .grow { flex: 1; min-width: 0; font-size: 14px; line-height: 1.3; }
+.petcard .grow b { overflow-wrap: anywhere; }
 .petcard small { color: var(--muted); font-size: 12px; }
 .petcard small.warn { color: #a0700f; font-weight: 800; }
 .petcard .pet-mood { font-weight: 800; color: var(--pine-3); }
@@ -802,9 +807,13 @@ body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none
 .bar.pet { height: 8px; margin: 5px 0 3px; }
 .pet-btns { display: grid; gap: 6px; flex-shrink: 0; }
 .pet-btns .btn.small { min-width: 104px; }
-.two { display: grid; gap: 8px; margin-top: 12px; }
+#s-stuga .two { margin-top: 12px; }
 .sleep .petnote { margin-top: 8px; }
 .sleep .petnote p { margin: 8px 0; font-size: 14px; }
 .room-pet { cursor: pointer; }
 .pet-float { font-size: 13px; font-weight: 800; text-anchor: middle; pointer-events: none; animation: pet-float 1.4s ease-out forwards; paint-order: stroke; stroke: rgba(0, 0, 0, .35); stroke-width: 1.5px; }
 @keyframes pet-float { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-22px); } }
+/* zes winkels naast elkaar: op smalle telefoons iets kleinere letters, zodat alles past */
+.seg button { min-width: 0; flex: 1 1 auto; }
+@media (max-width: 400px) { .seg { gap: 2px; padding: 8px 4px; } .seg button { font-size: 12px; padding: 9px 1px; letter-spacing: -.1px; } }
+@media (max-width: 345px) { .seg button { font-size: 10.5px; letter-spacing: -.3px; } }

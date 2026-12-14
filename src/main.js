@@ -848,7 +848,8 @@ function renderStuga() {
 function renderStugaPanel() {
   const n = mysPoints(state); const total = MYS_MAX;
   const pct = Math.round((n / total) * 100);
-  const msg = n === 0 ? t('stuga.m0') : n < 6 ? t('stuga.m1') : n < 12 ? t('stuga.m2') : n < total ? t('stuga.m3') : t('stuga.m4');
+  // een kamer zonder meubels blijft een leeg kamertje, ook al tellen de dieren al mee
+  const msg = n === 0 || !state.owned.length ? t('stuga.m0') : n < 6 ? t('stuga.m1') : n < 12 ? t('stuga.m2') : n < total ? t('stuga.m3') : t('stuga.m4');
   $('#s-stuga .panel').innerHTML = `
       <div class="mys"><span>${t('stuga.mys')}</span><b>${n}/${total}</b></div>
       <div class="bar"><span style="width:${pct}%"></span></div>
