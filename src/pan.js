@@ -163,7 +163,7 @@ export class Pan {
     this.panZones = !!o.pan.zones;
     this.rot = 0; this.rotTarget = 0;
     this.zoneTime = { coarse: 0, fine: 0, smooth: 0, snake: 0 }; this.zoneOrder = [];
-    this.dustPend = null;
+    this.dustPend = null; this.touchSide = 0;
     if (this.panZones) { const pool = randInt(26, 34); this.dust = { pool, loose: pool, held: 0 }; } else this.dust = null;
     this.snakeSpecks = Array.from({ length: 22 }, () => ({ a: rand(52, 120) * Math.PI / 180, r: rand(0.66, 0.9), s: rand(1.2, 2.2), tw: Math.random() * TAU }));
     const vol = this.panLarge ? LARGE.volume : 1;
@@ -314,7 +314,8 @@ export class Pan {
       if (!pr || pr.id !== e.pointerId) return;
       this.pointer = null;
       this.touchTilt = 0; // loslaten: de pan komt weer plat
-      this.touchSide = 0;
+      // behalve de zijwaartse kanteling bij het stof: die blijft staan tot je op de pan tikt
+      if (!(this.stage === 'reveal' && this.dustPend && this.dustPend.sep < 1)) this.touchSide = 0;
       if (pr.moved < 14) this.tap(pr.sx, pr.sy);
     };
     c.addEventListener('pointerup', end);
@@ -383,6 +384,8 @@ export class Pan {
       if (this.dustPend && this.dustPend.sep >= 1 && this.nearDustLine(x, y)) { this.collectDust(); return; }
       const f = near(this.finds, (f) => !f.taken && !f.lost && f.exposure > 0.7, 28, 2.4);
       if (f) { this.take(f); return; }
+      // tik op de pan: weer plat leggen na het opzij vegen
+      if (this.touchSide) { this.touchSide = 0; return; }
       const hidden = near(this.finds, (f) => !f.taken && !f.lost, 30, 2.4);
       if (hidden) this.hooks.onCovered?.();
     }
@@ -629,7 +632,7 @@ export class Pan {
     this.floaters.push({ x, y: y - 10, text: `+ ${D.n} ${t('find.dust')}`, t: 0, rare: true });
     audio.plink('rare');
     audio.buzz([10, 40, 20]);
-    this.dustPend = null;
+    this.dustPend = null; this.touchSide = 0;
     this.checkDone();
   }
 

@@ -55,7 +55,7 @@ const NL = {
         <li><b>👐 Til de pan op</b>: verschijnt als het lichte zand weg is.</li>
         <li><b>🧪 Zuig het zichtbare goud op</b>: pakt alles wat je al blootgelegd hebt.</li>
         <li><b>↶ ↷</b> (alleen de XP-pan): draait de pan. De zone bovenaan is de zone waar het water overheen stroomt als je kantelt. Je kunt ook op een zone tikken om hem naar boven te draaien.</li>
-        <li><b>👋 Tik</b>: verschijnt in de laatste stap als er stof tussen het zwarte zand zit en Bewegen uit staat. Houd de pan schuin (veeg hem opzij, of kantel je telefoon naar links of rechts) en tik snel, ongeveer tien keer per keer. Het lichte zwarte zand springt naar de lage kant, het zware goud blijft liggen als een gouden lijn. Plat tikken helpt maar een beetje, schudden helpt niet.</li>
+        <li><b>👋 Tik</b>: verschijnt in de laatste stap als er stof tussen het zwarte zand zit en Bewegen uit staat. Houd de pan schuin (veeg hem opzij, of kantel je telefoon naar links of rechts) en tik snel, ongeveer tien keer per keer. Het lichte zwarte zand springt naar de lage kant, het zware goud blijft liggen als een gouden lijn. Plat tikken helpt maar een beetje, schudden helpt niet. Als je de pan opzij veegt, blijft hij schuin staan, zodat je met één hand kunt tikken. Tik op de pan om hem weer plat te leggen.</li>
         <li><b>🌙 Naar huis om te slapen</b>: verschijnt laat op de avond.</li>
       </ul>
       <h4>📱 Bewegen</h4>
@@ -151,7 +151,7 @@ const SV = {
         <li><b>👐 Lyft pannan</b>: visas när den lätta sanden är borta.</li>
         <li><b>🧪 Sug upp det synliga guldet</b>: tar allt du redan har frilagt.</li>
         <li><b>↶ ↷</b> (bara XP-pannan): vrider pannan. Zonen överst är den som vattnet rinner över när du lutar. Du kan också trycka på en zon för att vrida den uppåt.</li>
-        <li><b>👋 Knacka</b>: visas i sista steget när det finns stoft i den svarta sanden och Rörelse är av. Håll pannan lutad (svep den åt sidan, eller luta telefonen åt vänster eller höger) och knacka snabbt, ungefär tio gånger i taget. Den lätta svarta sanden hoppar mot den låga sidan, det tunga guldet blir kvar som en gyllene linje. Att knacka med pannan plan hjälper bara lite, att skaka hjälper inte.</li>
+        <li><b>👋 Knacka</b>: visas i sista steget när det finns stoft i den svarta sanden och Rörelse är av. Håll pannan lutad (svep den åt sidan, eller luta telefonen åt vänster eller höger) och knacka snabbt, ungefär tio gånger i taget. Den lätta svarta sanden hoppar mot den låga sidan, det tunga guldet blir kvar som en gyllene linje. Att knacka med pannan plan hjälper bara lite, att skaka hjälper inte. Om du sveper pannan åt sidan förblir den lutad, så att du kan knacka med en hand. Tryck på pannan för att lägga den plan igen.</li>
         <li><b>🌙 Gå hem och sov</b>: visas sent på kvällen.</li>
       </ul>
       <h4>📱 Rörelse</h4>
@@ -247,7 +247,7 @@ const EN = {
         <li><b>👐 Lift the pan</b>: appears once the light sand is gone.</li>
         <li><b>🧪 Suck up the visible gold</b>: collects everything you have uncovered.</li>
         <li><b>↶ ↷</b> (XP pan only): turns the pan. The zone at the top is the one the water flows over when you tilt. You can also tap a zone to turn it to the top.</li>
-        <li><b>👋 Tap</b>: appears in the last step when there is dust in the black sand and Motion is off. Keep the pan tilted (swipe it sideways, or tilt your phone left or right) and tap quickly, about ten times in a row. The light black sand jumps to the low side, the heavy gold stays behind as a golden line. Tapping with the pan level only helps a little, shaking does not help.</li>
+        <li><b>👋 Tap</b>: appears in the last step when there is dust in the black sand and Motion is off. Keep the pan tilted (swipe it sideways, or tilt your phone left or right) and tap quickly, about ten times in a row. The light black sand jumps to the low side, the heavy gold stays behind as a golden line. Tapping with the pan level only helps a little, shaking does not help. When you swipe the pan sideways it stays tilted, so you can tap with one hand. Tap the pan to level it again.</li>
         <li><b>🌙 Go home to sleep</b>: appears late in the evening.</li>
       </ul>
       <h4>📱 Motion</h4>
