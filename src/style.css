@@ -801,3 +801,6 @@ body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none
 .two { display: grid; gap: 8px; margin-top: 12px; }
 .sleep .petnote { margin-top: 8px; }
 .sleep .petnote p { margin: 8px 0; font-size: 14px; }
+.room-pet { cursor: pointer; }
+.pet-float { font-size: 13px; font-weight: 800; text-anchor: middle; pointer-events: none; animation: pet-float 1.4s ease-out forwards; paint-order: stroke; stroke: rgba(0, 0, 0, .35); stroke-width: 1.5px; }
+@keyframes pet-float { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-22px); } }

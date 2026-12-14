@@ -8,6 +8,7 @@ import { rollQuality, qArr, valueOf, visit, LOPPIS_FINDS, STALL_SLOTS, MODES } f
 import { PET_ITEMS, PET_SHOP, PETS, MYS_MAX, ensurePets, adopt, buy as buyPetItem, owns, petNow, giveSnack, nightly, mood, mysPoints, dogFindChance, rescueNugget } from './pets.js';
 import { locationScene, villageScene, roomScene, findIcon, nightAmount } from './scenes.js';
 import { art, hasArt, preloadArt } from './art.js';
+import { startPetRoom } from './petroom.js';
 import { titleScene, preloadTitleScene, syncTitleFrame } from './titlescene.js';
 import { startTitleFx } from './titlefx.js';
 import * as audio from './audio.js';
@@ -448,7 +449,7 @@ function petAnimal(who) {
   audio.buzz([5, 30, 5, 30, 5]);
   const line = t(`${who}.${1 + Math.floor(Math.random() * 5)}`, { name: petName(who) });
   toast(who === 'dog' ? line : line.replaceAll('Kanelbulle', petName('cat')));
-  if (petNow(state, who)) { save(); if (tab === 'stuga') renderStuga(); }
+  if (petNow(state, who)) { save(); if (tab === 'stuga') renderStugaPanel(); }
 }
 const petCat = () => petAnimal('cat');
 
@@ -485,7 +486,7 @@ function show(name) {
   for (const s of ['beek', 'dorp', 'stuga', 'rugzak']) $(`#s-${s}`).hidden = s !== name;
   if (name === 'beek') { pan.resize(); pan.start(); renderControls(); } else pan.stop();
   if (name === 'dorp') renderDorp();
-  if (name === 'stuga') renderStuga();
+  if (name === 'stuga') renderStuga(); else stopPetRoom();
   if (name === 'rugzak') renderRugzak();
   renderTop();
   $('.screens').scrollTop = 0;
@@ -815,12 +816,29 @@ function petCard(who) {
 }
 function renderStuga() {
   const owned = new Set(state.owned);
+  $('#s-stuga').innerHTML = `
+    <div class="room"><div class="room-scroll">${roomScene(owned, state.t, t('stuga.aria'), roomPetItems())}</div><div class="room-dots" aria-hidden="true"><i></i><i></i><i></i></div></div>
+    <div class="panel"></div>`;
+  renderStugaPanel();
+  $('#s-stuga .panel').onclick = (e) => {
+    const b = e.target.closest('button');
+    if (!b || b.disabled) return;
+    if (b.id === 'b-sleep') sleep();
+    else if (b.id === 'b-shop') { shopTab = 'snickare'; show('dorp'); }
+    else if (b.id === 'b-petshop') { shopTab = 'djur'; show('dorp'); }
+    else if (b.dataset.pet) petAnimal(b.dataset.pet);
+    else if (b.dataset.snack) feedSnack(b.dataset.snack);
+  };
+  bindRoomScroll();
+  stopPetRoom();
+  stopPetRoom = startPetRoom($('#s-stuga .room svg'), { state, onPet: petAnimal });
+}
+// Het paneel onder de kamer (gezelligheid, slapen, huisdieren); de kamer zelf blijft staan
+function renderStugaPanel() {
   const n = mysPoints(state); const total = MYS_MAX;
   const pct = Math.round((n / total) * 100);
   const msg = n === 0 ? t('stuga.m0') : n < 6 ? t('stuga.m1') : n < 12 ? t('stuga.m2') : n < total ? t('stuga.m3') : t('stuga.m4');
-  $('#s-stuga').innerHTML = `
-    <div class="room"><div class="room-scroll">${roomScene(owned, state.t, t('stuga.aria'), roomPetItems())}</div><div class="room-dots" aria-hidden="true"><i></i><i></i><i></i></div></div>
-    <div class="panel">
+  $('#s-stuga .panel').innerHTML = `
       <div class="mys"><span>${t('stuga.mys')}</span><b>${n}/${total}</b></div>
       <div class="bar"><span style="width:${pct}%"></span></div>
       <p class="muted">${msg}</p>
@@ -828,19 +846,7 @@ function renderStuga() {
       <h3>${t('pet.title')}</h3>
       <ul class="list pets">${PETS.filter((w) => state.pets[w]).map(petCard).join('')}</ul>
       <div class="two"><button class="btn wide" id="b-petshop">${t('pet.shop')}</button>
-      ${owned.size < FURNITURE.length ? `<button class="btn wide" id="b-shop">${t('stuga.shop')}</button>` : ''}</div>
-    </div>`;
-  $('#b-sleep').onclick = sleep;
-  const bs = $('#b-shop');
-  if (bs) bs.onclick = () => { shopTab = 'snickare'; show('dorp'); };
-  $('#b-petshop').onclick = () => { shopTab = 'djur'; show('dorp'); };
-  bindRoomScroll();
-  $('#s-stuga .pets').onclick = (e) => {
-    const b = e.target.closest('button');
-    if (!b || b.disabled) return;
-    if (b.dataset.pet) petAnimal(b.dataset.pet);
-    else if (b.dataset.snack) feedSnack(b.dataset.snack);
-  };
+      ${state.owned.length < FURNITURE.length ? `<button class="btn wide" id="b-shop">${t('stuga.shop')}</button>` : ''}</div>`;
 }
 // Welke spullen van de dieren in de kamer staan
 function roomPetItems() {
@@ -848,6 +854,7 @@ function roomPetItems() {
   for (const k of state.pets.dog?.items || []) set.add(k);
   return set;
 }
+let stopPetRoom = () => {};
 // De brede kamer: begint in het midden en onthoudt waar je was (0 = links, 1 = rechts)
 let roomPos = 0.5;
 function bindRoomScroll() {
@@ -870,7 +877,7 @@ function feedSnack(who) {
   if (who === 'cat') audio.purr();
   toast(t(`toast.snack.${who}`, { name: petName(who) }));
   save();
-  renderStuga();
+  renderStugaPanel();
 }
 
 function sleep() {

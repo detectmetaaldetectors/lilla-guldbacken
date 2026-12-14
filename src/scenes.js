@@ -253,12 +253,12 @@ const FURN_SPOT = {
 // Spullen van de dieren. De dieren zelf (en wat ze met de spullen doen) tekent petroom.js.
 export const PET_SPOT = {
   catbed: [20, 234, 72, 66],
-  scratch: [92, 212, 42, 63],
-  waterbowl: [150, 277, 30, 21],
-  dogbowl: [188, 276, 32, 23],
+  scratch: [92, 214, 41, 62],
+  waterbowl: [150, 279, 25, 18],
+  dogbowl: [212, 278, 27, 19],
   mouse: [296, 272, 26, 19],
   ball: [404, 270, 21, 21],
-  dogbed: [556, 240, 86, 62],
+  dogbed: [566, 250, 70, 50],
   leash: [577, 84, 34, 30],
 };
 const PET_ART = { catbed: 'pet-catbed-empty' };
