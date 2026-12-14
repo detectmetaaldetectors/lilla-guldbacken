@@ -175,7 +175,7 @@ const pan = new Pan($('#pan'), {
   getOptions: () => {
     const loc = LOCATIONS[state.loc];
     return {
-      location: loc, pan: PANS[state.pan], large: state.large.includes(state.pan), sieve: state.tools.includes('sieve'), xpSieve: state.tools.includes('xpsieve'), light: activeLight(), loupe: state.tools.includes('loupe'),
+      location: loc, pan: PANS[state.pan], large: state.large.includes(state.pan), sieve: state.tools.includes('sieve'), xpSieve: state.tools.includes('xpsieve'), light: activeLight(), loupe: state.tools.includes('loupe'), dogFind: dogFindChance(state),
       night: nightAmount(state.t), water: WATER[loc.scene],
     };
   },
@@ -205,7 +205,12 @@ const pan = new Pan($('#pan'), {
     save();
     renderTop();
   },
-  onNuggetLost: () => toast(t('toast.nuggetLost')),
+  onNuggetLost: () => {
+    if (rescueNugget(state)) { audio.woof(); dogHop(); toast(t('toast.dogRescue', { name: petName('dog') })); return true; }
+    toast(t('toast.nuggetLost'));
+    return false;
+  },
+  onDogFind: () => { dogHop(); setTimeout(() => toast(t('toast.dogFind', { name: petName('dog') })), 400); },
   onDustFound: () => toast(state.motion && sensorSeen ? t('toast.dustSensor') : t('toast.dustButton')),
   onDustLoose: () => { toast(t('toast.dustLoose')); renderControls(); },
   onDone: ({ large, zones } = {}) => {
@@ -414,9 +419,9 @@ function disableMotion() {
 }
 
 function renderBeekScene() {
-  $('#beek-scene').innerHTML = locationScene(state.loc, LOCATIONS[state.loc].scene, state.t);
-  const catEl = $('#beek-scene .scene-cat');
-  if (catEl) catEl.addEventListener('click', petCat);
+  const sceneMood = (who) => (state.pets[who] ? (mood(state.pets[who]) === 'sad' ? 'sad' : 'ok') : null);
+  $('#beek-scene').innerHTML = locationScene(state.loc, LOCATIONS[state.loc].scene, state.t, { cat: sceneMood('cat'), dog: sceneMood('dog') });
+  for (const who of PETS) $(`#beek-scene .scene-${who}`)?.addEventListener('click', () => { petAnimal(who); beastHop(who); });
   const row = $('#loc-row');
   if (state.unlocked.length > 1) {
     row.hidden = false;
@@ -451,7 +456,13 @@ function petAnimal(who) {
   toast(who === 'dog' ? line : line.replaceAll('Kanelbulle', petName('cat')));
   if (petNow(state, who)) { save(); if (tab === 'stuga') renderStugaPanel(); }
 }
-const petCat = () => petAnimal('cat');
+// Een klein sprongetje van een dier bij de beek
+function beastHop(who) {
+  const el = $(`#beek-scene .scene-${who}`);
+  if (!el) return;
+  el.classList.remove('hop'); void el.getBoundingClientRect(); el.classList.add('hop');
+}
+const dogHop = () => beastHop('dog');
 
 // ---------- Bovenbalk ----------
 function renderTop() {

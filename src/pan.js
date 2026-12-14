@@ -215,6 +215,8 @@ export class Pan {
       }
     }
     this.panLight = L;
+    // een tevreden hond snuffelt af en toe iets extra's op
+    if (o.dogFind && Math.random() < o.dogFind) { this.finds.push(this.makeFind(pickWeighted(loc.table))); this.hooks.onDogFind?.(); }
     // kleiklonten en wortels voor stap 2
     this.lumps = [];
     for (let i = 0, m = randInt(3, 5) + (this.large ? 1 : 0); i < m; i++) {
@@ -415,8 +417,9 @@ export class Pan {
     const stone = { x: f.x, y: f.y, s: m.s, c: m.c, pts: m.pts, rot: m.rot, out: null };
     this.stones.push(stone);
     this.toss(stone);
-    this.lostThisPan++;
-    this.hooks.onNuggetLost?.();
+    // de hond kan het klompje terugbrengen: dan is het niet verloren
+    if (this.hooks.onNuggetLost?.() === true) this.hooks.onCollect?.('nugget', 1);
+    else this.lostThisPan++;
   }
 
   checkStones() {

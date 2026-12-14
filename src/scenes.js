@@ -109,7 +109,7 @@ const PAINTED = {
 
 const smooth01 = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
 
-function paintedScene(key, t, catSvg) {
+function paintedScene(key, t, petsSvg) {
   const P = PAINTED[key];
   const u = ++uid;
   const [x, y, w, h] = P.view;
@@ -136,21 +136,34 @@ function paintedScene(key, t, catSvg) {
   if (lit > 0.05) {
     for (const [wx, wy, r] of P.win) s += `<circle cx="${wx}" cy="${wy}" r="${r * 2}" fill="url(#pw${u})" opacity="${(lit * 0.85).toFixed(3)}" style="mix-blend-mode:screen"/><rect x="${wx - r * 0.6}" y="${wy - r * 0.6}" width="${r * 1.2}" height="${r * 1.2}" fill="#ffd77a" opacity="${(lit * 0.9).toFixed(3)}"/>`;
   }
-  if (P.cat && catSvg) s += catSvg(P.cat, night);
+  if (P.cat && petsSvg) s += petsSvg(P.cat, night);
   return s + '</svg>';
 }
 
-/** Kanelbulle als geschilderd plaatje: (onderkant-midden x, y, hoogte). */
-function catImage([cx, by, h], night = 0) {
-  const w = h * 150 / 256;
-  return `<g class="scene-cat" data-cat="1"><ellipse cx="${cx}" cy="${by - 2}" rx="${w * 0.55}" ry="${h * 0.07}" fill="#000" opacity=".25"/><image href="${art('cat')}" x="${cx - w / 2}" y="${by - h}" width="${w}" height="${h}"${night ? ` style="filter:brightness(${(1 - night * 0.45).toFixed(2)})"` : ''}/></g>`;
+/** Een dier bij de beek: (onderkant-midden x, y), breedte en hoogte. */
+function beastImage(cls, img, cx, by, w, h, night) {
+  return `<g class="${cls}"><ellipse cx="${cx}" cy="${by - 2}" rx="${w * 0.5}" ry="${Math.max(3, w * 0.09)}" fill="#000" opacity=".25"/><image href="${art(img)}" x="${cx - w / 2}" y="${by - h}" width="${w}" height="${h}"${night ? ` style="filter:brightness(${(1 - night * 0.45).toFixed(2)})"` : ''}/></g>`;
+}
+/** Kanelbulle en (als je hem hebt) de hond. pets = { cat: 'ok' | 'sad', dog: null | 'ok' | 'sad' }; h = hoogte van de zittende kat. */
+function petsImage(pets) {
+  return ([cx, by, h], night = 0) => {
+    let s = '';
+    if (pets.dog) {
+      const dx = cx - h * 1.05;
+      s += pets.dog === 'sad' ? beastImage('scene-dog', 'dog-sad', dx, by, h * 1.25, h * 1.25 * 129 / 256, night)
+        : beastImage('scene-dog', 'dog', dx, by, h * 1.2 * 154 / 256, h * 1.2, night);
+    }
+    s += pets.cat === 'sad' ? beastImage('scene-cat', 'cat-sad', cx, by, h * 0.95, h * 0.95 * 204 / 256, night)
+      : beastImage('scene-cat', 'cat', cx, by, h * 150 / 256, h, night);
+    return s;
+  };
 }
 
 /** Landschap boven de pan, per plek en tijdstip. */
 let uid = 0;
 
-export function locationScene(locKey, scene, t) {
-  if (PAINTED[locKey]) return paintedScene(locKey, t, catImage);
+export function locationScene(locKey, scene, t, pets = { cat: 'ok', dog: null }) {
+  if (PAINTED[locKey]) return paintedScene(locKey, t, petsImage(pets));
   const u = ++uid;
   const [top, bottom] = skyColors(t);
   const night = nightAmount(t);
