@@ -87,7 +87,6 @@ export const FURNITURE = [
   { id: 'curtains',  sv: 'gardiner',       price: 80 },
   { id: 'chairs',    sv: 'stolar',         price: 110 },
   { id: 'table',     sv: 'bord',           price: 150 },
-  { id: 'catbed',    sv: 'kattkorg',       price: 70 },
   { id: 'dalahorse', sv: 'dalahäst',       price: 75 },
   { id: 'shelf',     sv: 'hylla',          price: 110 },
   { id: 'lamp',      sv: 'lampa',          price: 95 },
