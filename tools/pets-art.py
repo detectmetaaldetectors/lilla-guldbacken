@@ -171,7 +171,13 @@ def main(src_dir, sheet=None):
     im = np.asarray(Image.open(p('room')).convert('RGB')).astype(float)
     d = np.linalg.norm(im - np.array([255, 0, 255.]), axis=2)
     a = np.clip((d - 60) / 80, 0, 1)
-    room = Image.fromarray(np.dstack([im, a * 255]).astype(np.uint8), 'RGBA').resize((1400, 600), Image.LANCZOS)
+    # halfdoorzichtige randjes ontdoen van magenta (anders een roze lijntje langs de ruiten)
+    aa = np.maximum(a, 0.05)[..., None]
+    c = np.clip((im - (1 - aa) * np.array([255, 0, 255.])) / aa, 0, 255)
+    m = a < 0.999
+    spill = np.clip(np.minimum(c[..., 0], c[..., 2]) - c[..., 1], 0, None)
+    c[..., 0] = np.where(m, c[..., 0] - spill, c[..., 0]); c[..., 2] = np.where(m, c[..., 2] - spill, c[..., 2])
+    room = Image.fromarray(np.dstack([c, a * 255]).astype(np.uint8), 'RGBA').resize((1400, 600), Image.LANCZOS)
     out['room-wide'] = room
 
     for n, i in out.items():

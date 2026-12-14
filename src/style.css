@@ -236,7 +236,14 @@ svg { display: block; }
 /* ---- stuga ---- */
 #s-stuga { background: var(--cream); }
 .room { background: #3a2a1e; cursor: pointer; }
-.room svg { width: 100%; height: auto; }
+.room { position: relative; --room-h: clamp(240px, 80vw, 340px); }
+.room-scroll { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+.room-scroll::-webkit-scrollbar { display: none; }
+.room svg { display: block; height: var(--room-h); width: calc(var(--room-h) * 7 / 3); max-width: none; margin: 0 auto; }
+.room-dots { position: absolute; left: 0; right: 0; bottom: 6px; display: flex; justify-content: center; gap: 6px; pointer-events: none; }
+.room-dots[hidden] { display: none; }
+.room-dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, .45); box-shadow: 0 0 0 1px rgba(0, 0, 0, .25); }
+.room-dots i.on { background: #fff; }
 .mys { display: flex; justify-content: space-between; font-weight: 800; color: var(--pine); }
 .bar { height: 12px; background: var(--cream-2); border-radius: 999px; overflow: hidden; margin: 8px 0; }
 .bar span { display: block; height: 100%; background: linear-gradient(90deg, var(--gold), var(--falu)); border-radius: 999px; transition: width .4s; }

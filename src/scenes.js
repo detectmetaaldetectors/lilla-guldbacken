@@ -230,70 +230,96 @@ export function villageScene(t) {
   return s + '</svg>';
 }
 
-/** De kamer in de stuga. owned = Set met meubel-id's. */
-// Geschilderde meubels: [x, y, breedte, hoogte] in de kamer (360 x 300).
-// De lege kamer (room-empty) heeft het raam op 119..241 x 46..165 en de plint tot y = 234.
-const PANE = [141, 63, 78, 83];
+/** De kamer in de stuga: een brede kamer (700 x 300) waar je doorheen kunt vegen. */
+// De geschilderde kamer (room-wide): achterwand van x = 110 tot 580, plint tot y = 234, daaronder de vloer.
+// Het raam zit op 293..407 x 46..158, de haak bij de deur op (593, 85), de deur op 612..680.
+export const ROOM = { w: 700, h: 300, floor: [284, 297] };
+const PANE = [311, 63, 78, 83];
+// Geschilderde meubels: [x, y, breedte, hoogte]
 const FURN_SPOT = {
-  rug: [70, 226, 176, 94],
-  stove: [2, 86, 104, 156],
-  books: [242, 138, 82, 106],
-  shelf: [244, 66, 74, 50],
-  dalahorse: [286, 48, 28, 30],
-  painting: [250, 8, 58, 48],
-  clock: [304, 88, 54, 156],
-  curtains: [110, 34, 140, 128],
-  advent: [166, 52, 28, 40],
-  plant: [194, 120, 28, 34],
-  table: [104, 190, 104, 86],
-  bed: [206, 160, 156, 140],
-  catbed: [4, 230, 74, 68],
+  stove: [116, 86, 104, 156],
+  painting: [224, 50, 60, 50],
+  curtains: [280, 34, 140, 128],
+  advent: [336, 52, 28, 40],
+  plant: [366, 118, 28, 34],
+  shelf: [424, 66, 74, 50],
+  dalahorse: [466, 48, 28, 30],
+  books: [420, 138, 82, 106],
+  clock: [514, 88, 54, 156],
+  rug: [262, 226, 176, 94],
+  table: [298, 190, 104, 86],
+  bed: [396, 160, 156, 140],
 };
+// Spullen van de dieren. De dieren zelf (en wat ze met de spullen doen) tekent petroom.js.
+export const PET_SPOT = {
+  catbed: [20, 234, 72, 66],
+  scratch: [92, 212, 42, 63],
+  waterbowl: [150, 277, 30, 21],
+  dogbowl: [188, 276, 32, 23],
+  mouse: [296, 272, 26, 19],
+  ball: [404, 270, 21, 21],
+  dogbed: [556, 240, 86, 62],
+  leash: [577, 84, 34, 30],
+};
+const PET_ART = { catbed: 'pet-catbed-empty' };
 
 function sprite(name, [x, y, w, h], extra = '') {
   return `<image href="${art(name)}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="xMidYMax meet"${extra}/>`;
 }
 
-export function roomScene(owned, t, label) {
+/** owned = Set met meubel-id's, petItems = Set met spullen van de dieren die in de kamer staan. */
+export function roomScene(owned, t, label, petItems = new Set()) {
   const has = (k) => owned.has(k);
   const [top, bottom] = skyColors(t);
   const night = nightAmount(t);
   const warm = has('lamp') || has('advent') || has('stove');
   const [px, py, pw, ph] = PANE;
-  let s = `<svg viewBox="0 0 360 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${label || ''}">
+  const { w: W, h: H } = ROOM;
+  let s = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${label || ''}">
   <defs>
     <linearGradient id="win" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${top}"/><stop offset="1" stop-color="${bottom}"/></linearGradient>
     <pattern id="paper" width="96" height="96" patternUnits="userSpaceOnUse"><image href="${art('wallpaper')}" width="96" height="96"/></pattern>
-    <clipPath id="wallonly"><path clip-rule="evenodd" d="M0 0H360V221H0Z M119 46H241V165H119Z"/></clipPath>
+    <clipPath id="wallonly"><path clip-rule="evenodd" d="M110 0H580V221H110Z M293 46H407V158H293Z"/></clipPath>
+    <clipPath id="wallL"><path d="M0 0H110V220L0 263Z"/></clipPath>
+    <clipPath id="wallR"><path d="M580 0H700V267L681 259V26H676L611 47V233L580 220Z"/></clipPath>
     <radialGradient id="glow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ffd98a" stop-opacity=".55"/><stop offset="1" stop-color="#ffd98a" stop-opacity="0"/></radialGradient>
     <linearGradient id="wallshade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a2410" stop-opacity=".22"/><stop offset=".75" stop-color="#3a2410" stop-opacity="0"/><stop offset="1" stop-color="#3a2410" stop-opacity=".15"/></linearGradient>
   </defs>`;
   // uitzicht door het raam (achter de doorzichtige ruitjes van de geschilderde kamer)
-  s += `<rect x="${px}" y="${py}" width="${pw}" height="${ph}" fill="url(#win)"/>`;
+  s += `<rect x="${px - 2}" y="${py - 2}" width="${pw + 4}" height="${ph + 4}" fill="url(#win)"/>`;
   s += stars(10, 5, night).replace(/cx="([\d.]+)" cy="([\d.]+)"/g, (m, x, y) => `cx="${px + (x / 400) * pw}" cy="${py + (y / 80) * ph * 0.55}"`);
   s += `<path d="M${px} ${py + ph - 16} q20 -14 39 -4 t39 -6 v26 h-78z" fill="#3b6a4a"/>${pine(px + 16, py + ph - 2, 26, '#24503a')}${pine(px + 62, py + ph, 22, '#2b583b')}`;
-  s += `<image href="${art('room-empty')}" width="360" height="300"/>`;
-  if (has('wallpaper')) s += `<g clip-path="url(#wallonly)"><rect width="360" height="221" fill="url(#paper)"/><rect width="360" height="221" fill="url(#wallshade)"/></g>`;
-  if (has('advent')) s += `<circle cx="180" cy="74" r="26" fill="url(#glow)"/>`;
+  s += `<image href="${art('room-wide')}" width="${W}" height="${H}"/>`;
+  if (has('wallpaper')) {
+    s += `<g clip-path="url(#wallonly)"><rect x="110" width="470" height="221" fill="url(#paper)"/><rect x="110" width="470" height="221" fill="url(#wallshade)"/></g>`;
+    // de zijmuren lopen schuin weg: het behang loopt mee
+    s += `<g clip-path="url(#wallL)"><rect x="0" y="-60" width="110" height="340" fill="url(#paper)" transform="translate(110 0) skewY(-21.4) translate(-110 0)"/><rect width="110" height="300" fill="#3a2410" opacity=".16"/></g>`;
+    s += `<g clip-path="url(#wallR)"><rect x="580" y="-60" width="120" height="340" fill="url(#paper)" transform="translate(580 0) skewY(21.4) translate(-580 0)"/><rect x="580" width="120" height="300" fill="#3a2410" opacity=".16"/></g>`;
+  }
+  if (has('advent')) s += `<circle cx="350" cy="74" r="26" fill="url(#glow)"/>`;
   // aan de muur en tegen de muur, van achter naar voor
   for (const k of ['curtains', 'advent', 'plant', 'painting', 'stove', 'books', 'shelf', 'dalahorse', 'clock']) if (has(k)) s += sprite('furn-' + k, FURN_SPOT[k]);
+  if (petItems.has('leash')) s += sprite('pet-leash', PET_SPOT.leash, ' data-item="leash"');
   if (has('rug')) s += sprite('furn-rug', FURN_SPOT.rug, ' preserveAspectRatio="none"');
   if (has('lamp')) {
-    const [lx, ly] = has('table') ? [156, 202] : [118, 272];
+    const [lx, ly] = has('table') ? [350, 202] : [250, 272];
     s += `<circle cx="${lx}" cy="${ly - 20}" r="44" fill="url(#glow)"/>`;
     if (!has('table')) s += sprite('furn-lamp', [lx - 12, ly - 38, 24, 38]);
   }
-  if (has('chairs')) s += sprite('furn-chairs', [72, 204, 50, 78]);
+  if (has('chairs')) s += sprite('furn-chairs', [266, 204, 50, 78]);
   if (has('table')) {
     s += sprite('furn-table', FURN_SPOT.table);
-    if (has('lamp')) s += sprite('furn-lamp', [144, 164, 24, 38]);
+    if (has('lamp')) s += sprite('furn-lamp', [338, 164, 24, 38]);
   }
-  if (has('chairs')) s += sprite('furn-chairs', [-240, 204, 50, 78], ' transform="scale(-1 1)"');
+  if (has('chairs')) s += sprite('furn-chairs', [-434, 204, 50, 78], ' transform="scale(-1 1)"');
   if (has('bed')) s += sprite('furn-bed', FURN_SPOT.bed);
-  if (has('catbed')) s += sprite('furn-catbed', FURN_SPOT.catbed);
-  else s += `<ellipse cx="56" cy="290" rx="18" ry="4" fill="#000" opacity=".25"/>` + sprite('cat', [38, 238, 36, 54]);
-  if (night > 0) s += `<rect width="360" height="300" fill="#0b1238" opacity="${night * (warm ? 0.2 : 0.4)}"/>`;
-  if (night > 0 && warm) s += `<rect width="360" height="300" fill="#ffb347" opacity="${night * 0.08}"/>`;
+  // spullen van de dieren op de vloer, van achter naar voor
+  const floorItems = ['scratch', 'dogbed', 'catbed', 'mouse', 'ball', 'dogbowl', 'waterbowl'].filter((k) => petItems.has(k))
+    .sort((a, b) => (PET_SPOT[a][1] + PET_SPOT[a][3]) - (PET_SPOT[b][1] + PET_SPOT[b][3]));
+  for (const k of floorItems) s += sprite(PET_ART[k] || 'pet-' + k, PET_SPOT[k], ` data-item="${k}"`);
+  s += '<g id="room-pets"></g>';
+  if (night > 0) s += `<rect width="${W}" height="${H}" fill="#0b1238" opacity="${night * (warm ? 0.2 : 0.4)}" pointer-events="none"/>`;
+  if (night > 0 && warm) s += `<rect width="${W}" height="${H}" fill="#ffb347" opacity="${night * 0.08}" pointer-events="none"/>`;
   return s + '</svg>';
 }
 

@@ -819,7 +819,7 @@ function renderStuga() {
   const pct = Math.round((n / total) * 100);
   const msg = n === 0 ? t('stuga.m0') : n < 6 ? t('stuga.m1') : n < 12 ? t('stuga.m2') : n < total ? t('stuga.m3') : t('stuga.m4');
   $('#s-stuga').innerHTML = `
-    <div class="room">${roomScene(owned, state.t, t('stuga.aria'))}</div>
+    <div class="room"><div class="room-scroll">${roomScene(owned, state.t, t('stuga.aria'), roomPetItems())}</div><div class="room-dots" aria-hidden="true"><i></i><i></i><i></i></div></div>
     <div class="panel">
       <div class="mys"><span>${t('stuga.mys')}</span><b>${n}/${total}</b></div>
       <div class="bar"><span style="width:${pct}%"></span></div>
@@ -834,17 +834,34 @@ function renderStuga() {
   const bs = $('#b-shop');
   if (bs) bs.onclick = () => { shopTab = 'snickare'; show('dorp'); };
   $('#b-petshop').onclick = () => { shopTab = 'djur'; show('dorp'); };
-  $('#s-stuga .room').onclick = (e) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    const x = ((e.clientX - r.left) / r.width) * 360; const y = ((e.clientY - r.top) / r.height) * 300;
-    if (Math.hypot(x - 52, y - 262) < 40) petAnimal('cat');
-  };
+  bindRoomScroll();
   $('#s-stuga .pets').onclick = (e) => {
     const b = e.target.closest('button');
     if (!b || b.disabled) return;
     if (b.dataset.pet) petAnimal(b.dataset.pet);
     else if (b.dataset.snack) feedSnack(b.dataset.snack);
   };
+}
+// Welke spullen van de dieren in de kamer staan
+function roomPetItems() {
+  const set = new Set(state.pets.cat.items);
+  for (const k of state.pets.dog?.items || []) set.add(k);
+  return set;
+}
+// De brede kamer: begint in het midden en onthoudt waar je was (0 = links, 1 = rechts)
+let roomPos = 0.5;
+function bindRoomScroll() {
+  const sc = $('#s-stuga .room-scroll'); const dots = [...document.querySelectorAll('#s-stuga .room-dots i')];
+  const max = () => Math.max(0, sc.scrollWidth - sc.clientWidth);
+  const mark = () => {
+    const f = max() ? sc.scrollLeft / max() : 0.5;
+    const on = f < 0.33 ? 0 : f > 0.67 ? 2 : 1;
+    dots.forEach((d, i) => d.classList.toggle('on', i === on));
+    $('#s-stuga .room-dots').hidden = !max();
+  };
+  sc.scrollLeft = roomPos * max();
+  mark();
+  sc.onscroll = () => { if (max()) roomPos = sc.scrollLeft / max(); mark(); };
 }
 function feedSnack(who) {
   audio.unlock();
