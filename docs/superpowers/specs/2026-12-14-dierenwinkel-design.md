@@ -128,6 +128,42 @@ Spullen koop je één keer. Hetzelfde spul nog eens kopen kan niet, de knop toon
   - "Voer: N nachten";
   - de knoppen *Aaien* en *Snack (N)*.
 
+## De kamer in de stuga (breder, met diepte)
+
+- **Brede kamer:** de kamer wordt een brede stuga, ongeveer 2,4 keer zo breed als het scherm (nieuw plaatje `room-wide`, 2400x1000, met de ruiten van het raam in magenta). Bij het openen zie je het midden met het raam. Met vegen schuif je naar links en naar rechts, en een paar stipjes onderaan tonen waar je bent. De positie blijft onthouden zolang het spel open is.
+- **Indeling:**
+  - links de keukenhoek met kakelugn, kast en klok;
+  - in het midden raam, tafel, stoelen, lamp en kleed;
+  - rechts de slaaphoek met bed en boekenkast, de deur, en de haak met riem en reflectievest.
+- **Diepte:** zachte perspectief: een diepere vloer, en zijwanden aan de uiterste randen. Meubels blijven recht van voren getekend, en wat verder naar voren staat is iets groter en ligt over wat erachter staat.
+- **Huisdierspullen:** gekochte spullen staan op een vaste plek in de kamer:
+  - de bakjes bij de kakelugn;
+  - de kattenmand en de krabpaal links;
+  - de hondenmand rechts bij het bed;
+  - de bal en de muis op het kleed;
+  - de riem met het vest aan de haak bij de deur.
+
+  De voerzakken staan niet in de kamer.
+- **Lege kattenmand:** als Kanelbulle niet in zijn mand ligt, is de mand leeg (nieuw plaatje).
+
+## Animaties van de dieren
+
+Er zijn losse houdingen geschilderd. De beweging maakt het spel zelf: verschuiven, een huppeltje bij elke stap, ademen, en wisselen tussen twee loopplaatjes.
+
+- **Kanelbulle:** zitten, twee loopplaatjes, eten, spelen met de muis, krabben aan de krabpaal, opgerold slapen, slapen in de mand, en sip liggen.
+- **De hond:** zitten, twee loopplaatjes, eten, speels buigen met de bal, blij liggen, slapen in zijn mand, en sip liggen.
+- **Gedrag in de kamer:** elk dier kiest om de paar seconden iets te doen, maar alleen wat kan.
+  - Naar de bak lopen en eten, als er voer is.
+  - Spelen, als het speeltje gekocht is.
+  - Krabben, als de krabpaal er is.
+  - Bij het raam zitten.
+  - Liggen.
+
+  's Nachts slapen ze in hun mand, of op de vloer als er geen mand is. Een sip dier (tevredenheid onder 40) ligt stil.
+- **Aaien:** tik je op een dier, dan blijft het staan, komen er hartjes en hoor je spinnen of een blafje.
+- **Bij de beek:** Kanelbulle zit of ligt. De hond zit, ligt, of snuffelt af en toe (een korte huppel en een snuffelwolkje), en bij een gevonden extra vondst springt hij even op. Een sippe hond ligt.
+- **Beweging verminderen:** staat op de telefoon "minder beweging" aan, dan blijven de dieren stil in hun houding.
+
 ## Winkel
 
 - **Tabbladvolgorde in het dorp:** goudsmid, ijzerwaren, timmerman, **dierenwinkel**, station, loppis.
@@ -163,12 +199,14 @@ Spullen koop je één keer. Hetzelfde spul nog eens kopen kan niet, de knop toon
   - de pan laat bij `scoop()` een extra vondst toe, zoals de lamp dat al doet;
   - `discardNugget` krijgt via een hook de kans om het klompje te redden.
 - **Plaatjes:**
-  - de nieuwe plaatjes: `shop-maja`, `dog`, `dog-sad`, `cat-sad` en `pet-*` (12 artikelen);
+  - al binnen: `shop-maja`, `dog`, `cat-sad` en `pet-*` (12 artikelen);
+  - nog onderweg: `room-wide`, de houdingen van de kat (6), de houdingen van de hond (6), de lege kattenmand en een nieuwe sippe Vallhund;
   - zolang die er niet zijn, gebruik ik emoji als tijdelijke vervanging, zoals bij de loppis;
   - de hond in de beekscène staat naast de kat, met een per-plek positie in `scenes.js`.
 
 ## Wat de bouwer zelf invult
 
-- De precieze plek van de hond per beekscène en in de stuga.
+- De precieze plek van de hond per beekscène, en de plekken van meubels en spullen in de brede kamer.
+- Hoe snel de dieren lopen, en hoe lang ze iets blijven doen.
 - De teksten van Maja en de meldingen (vriendelijk, kort, in drie talen).
 - Hoe de tevredenheidsbalk eruitziet (in de stijl van de bestaande balken).
