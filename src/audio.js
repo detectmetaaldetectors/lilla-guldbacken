@@ -155,6 +155,25 @@ export function purr() {
   o.stop(t + 1.3); lfo.stop(t + 1.3);
 }
 
+/** Een kort, vriendelijk blafje (twee korte stoten die in toon zakken). */
+export function woof() {
+  if (!ensure()) return;
+  const t0 = ctx.currentTime;
+  for (const [dt, f0] of [[0, 420], [0.16, 380]]) {
+    const t = t0 + dt;
+    const o = ctx.createOscillator(); const g = ctx.createGain(); const f = ctx.createBiquadFilter();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(f0 * 0.55, t + 0.11);
+    f.type = 'bandpass'; f.frequency.value = 700; f.Q.value = 1.2;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.16, t + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+    o.connect(f).connect(g).connect(master);
+    o.start(t); o.stop(t + 0.15);
+  }
+}
+
 export function chime() {
   if (!ensure()) return;
   const t = ctx.currentTime;

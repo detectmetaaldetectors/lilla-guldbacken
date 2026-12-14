@@ -5,6 +5,7 @@ import { helpHtml, helpLabel } from './help.js';
 import { FINDS, FIND_ORDER, LOCATIONS, LOCATION_ORDER, PANS, PAN_ORDER, TOOLS, LIGHTS, LIGHT_ORDER, SUPPLIES, CHARGE_PANS, UV_DAY_COST, FURNITURE, MORNING_NOTE_COUNT, goldRate, priceOf } from './data.js';
 import { Pan } from './pan.js';
 import { rollQuality, qArr, valueOf, visit, LOPPIS_FINDS, STALL_SLOTS, MODES } from './loppis.js';
+import { PET_ITEMS, PET_SHOP, PETS, MYS_MAX, ensurePets, adopt, buy as buyPetItem, owns, petNow, giveSnack, nightly, mood, mysPoints, dogFindChance, rescueNugget } from './pets.js';
 import { locationScene, villageScene, roomScene, findIcon, nightAmount } from './scenes.js';
 import { art, hasArt, preloadArt } from './art.js';
 import { titleScene, preloadTitleScene, syncTitleFrame } from './titlescene.js';
@@ -14,7 +15,7 @@ import { t, LANGS, getLang, setLang, locale, onLangChange, applyDocument, hasSav
 
 const SAVE_KEY = 'lilla-guldbacken-v1';
 
-const fresh = () => ({
+const fresh = () => ensurePets({
   kr: 0, day: 1, t: 0.03, loc: 'adelfors', unlocked: ['adelfors'], pan: 'tin', pans: ['tin'], large: [], tools: [],
   inv: {}, seen: {}, owned: [], stats: { pans: 0, earned: 0, gold: 0 }, sound: true, vib: true,
   introDone: false, eveningWarned: false, lateWarned: false, motion: false, tapSens: 'mid',
@@ -46,7 +47,7 @@ function load() {
       for (const k of LIGHT_ORDER) if (s.tools.includes(k) && s.lampFuel[k] === undefined) s.lampFuel[k] = LIGHTS[k].pans;
       // de XP-classifier hoort gratis bij de XP-pan (ook bij een oudere spelstand)
       if (s.pans.includes('xp') && !s.tools.includes('xpsieve')) s.tools.push('xpsieve');
-      return s;
+      return ensurePets(s);
     }
   } catch { /* geen opslag beschikbaar */ }
   return fresh();
@@ -56,6 +57,9 @@ function save() {
 }
 
 const $ = (sel, root = document) => root.querySelector(sel);
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Naam van een huisdier, veilig om in HTML te zetten (de hondennaam typt de speler zelf)
+const petName = (who) => esc(state.pets[who]?.name ?? '');
 const kr = (n) => `${n.toLocaleString(locale())} kr`;
 const clock = (tt) => {
   const mins = Math.round((7 * 60 + tt * 15 * 60) / 10) * 10;
@@ -436,12 +440,17 @@ function travel(k) {
   toast(t('toast.welcome', { name: locName(k), region: LOCATIONS[k].region }));
 }
 
-function petCat() {
+// Aaien: mag altijd, maar telt één keer per dag mee voor de tevredenheid
+function petAnimal(who) {
+  if (!state.pets[who]) return;
   audio.unlock();
-  audio.purr();
+  if (who === 'cat') audio.purr(); else audio.woof();
   audio.buzz([5, 30, 5, 30, 5]);
-  toast(t(`cat.${1 + Math.floor(Math.random() * 5)}`));
+  const line = t(`${who}.${1 + Math.floor(Math.random() * 5)}`, { name: petName(who) });
+  toast(who === 'dog' ? line : line.replaceAll('Kanelbulle', petName('cat')));
+  if (petNow(state, who)) { save(); if (tab === 'stuga') renderStuga(); }
 }
+const petCat = () => petAnimal('cat');
 
 // ---------- Bovenbalk ----------
 function renderTop() {
@@ -483,7 +492,7 @@ function show(name) {
 }
 
 // ---------- Dorp ----------
-const SHOPS = ['guldsmed', 'jarn', 'snickare', 'station', 'loppis'];
+const SHOPS = ['guldsmed', 'jarn', 'snickare', 'djur', 'station', 'loppis'];
 function renderDorp() {
   const el = $('#s-dorp');
   const keepScroll = $('.screens').scrollTop;
@@ -533,6 +542,8 @@ function renderDorp() {
         return `<li class="row">${hasArt('furn-' + f.id) ? `<img class="shop-ico" src="${art('furn-' + f.id)}" alt="" width="40" height="40" loading="lazy">` : `<span class="emoji">${FURN_EMOJI[f.id]}</span>`}<div class="grow"><b>${t(`furn.${f.id}`)}</b>${svTag(f.sv)}</div>${own ? `<span class="tag">${t('shop.inStuga')}</span>`
           : `<button class="btn small ${state.kr >= f.price ? 'primary' : ''}" data-buyfurn="${f.id}" ${state.kr < f.price ? 'disabled' : ''}>${kr(f.price)}</button>`}</li>`;
       }).join('') + '</ul>';
+  } else if (shopTab === 'djur') {
+    body = djurBody();
   } else if (shopTab === 'loppis') {
     body = loppisBody();
   } else {
@@ -550,6 +561,31 @@ function renderDorp() {
   return keepScroll;
 }
 
+// ---------- Dierenwinkel ----------
+const PET_EMOJI = { catfood: '🐟', shrimp: '🦐', mouse: '🐭', scratch: '🪵', waterbowl: '💧', catbed: '🧺', brush: '🪮', dogfood: '🦴', antler: '🦌', ball: '🎾', leash: '🦺', dogbed: '🛏️', dogbowl: '🥣' };
+const petArt = (id) => (id === 'catbed' ? 'pet-catbed-empty' : 'pet-' + id);
+function petItemRow(id, who) {
+  const it = PET_ITEMS[id]; const p = state.pets[who];
+  const ico = hasArt(petArt(id)) ? `<img class="shop-ico" src="${art(petArt(id))}" alt="" width="40" height="40" loading="lazy">` : `<span class="emoji">${PET_EMOJI[id]}</span>`;
+  const stock = it.kind === 'food' ? `<small class="lamp-st">${t('pet.stockFood', { n: p.food })}</small>` : it.kind === 'snack' ? `<small class="lamp-st">${t('pet.stockSnack', { n: p.snacks })}</small>` : '';
+  const btn = it.kind === 'item' && owns(state, who, id) ? `<span class="tag">${t('shop.have')}</span>`
+    : `<button class="btn small ${state.kr >= it.price ? 'primary' : ''}" data-buypet="${id}" ${state.kr < it.price ? 'disabled' : ''}>${kr(it.price)}</button>`;
+  return `<li class="row">${ico}<div class="grow"><b>${t(`petitem.${id}`)}</b>${svTag(it.sv)}<small>${t(`petdesc.${id}`)}</small>${stock}</div>${btn}</li>`;
+}
+function djurBody() {
+  const { cat, dog } = state.pets;
+  const low = PETS.some((w) => state.pets[w] && state.pets[w].food <= 2);
+  const says = low ? t('shop.majaLow') : dog ? t('shop.majaDog', { name: petName('dog') }) : t('shop.majaSays');
+  const keeper = hasArt('shop-maja') ? `<img class="keeper" src="${art('shop-maja')}" alt="" width="52" height="52">` : '<span class="keeper emoji-keeper">🐾</span>';
+  let html = `<p class="shopkeep">${keeper}<span><b>${t('shop.maja')}:</b> “${says}”</span></p>
+    <h3>${t('pet.forPet', { name: petName('cat') })}</h3><ul class="list">${PET_SHOP.cat.map((id) => petItemRow(id, 'cat')).join('')}</ul>`;
+  if (dog) html += `<h3>${t('pet.forPet', { name: petName('dog') })}</h3><ul class="list">${PET_SHOP.dog.filter((id) => id !== 'brush').map((id) => petItemRow(id, 'dog')).join('')}</ul>`;
+  else html += `<h3>${t('pet.adoptTitle')}</h3><div class="adopt">${hasArt('dog') ? `<img src="${art('dog')}" alt="" width="72" height="120" loading="lazy">` : '<span class="emoji">🐕</span>'}
+    <div class="grow"><p>${t('pet.adoptDesc')}</p><label>${t('pet.adoptName')} <input id="dog-name" type="text" maxlength="16" value="Bamse" autocomplete="off" enterkeyhint="done"></label>
+    <button class="btn primary wide" data-adopt>${t('pet.adoptBtn')}</button></div></div>`;
+  return html;
+}
+
 // 'Blikken pan' -> 'blikken pan', maar 'XP goudpan' blijft 'XP goudpan'
 const lowerFirst = (name) => name.replace(/^([A-ZÅÄÖ])(?![A-ZÅÄÖ])/, (c) => c.toLowerCase());
 
@@ -565,7 +601,7 @@ function upgradeRows() {
 }
 
 const FURN_EMOJI = {
-  rug: '🧶', plant: '🌺', curtains: '🪟', chairs: '🪑', table: '🍽️', catbed: '🧺', dalahorse: '🐴', shelf: '🫙',
+  rug: '🧶', plant: '🌺', curtains: '🪟', chairs: '🪑', table: '🍽️', dalahorse: '🐴', shelf: '🫙',
   lamp: '💡', painting: '🖼️', advent: '⭐', bed: '🛏️', books: '📚', wallpaper: '🌸', stove: '🔥', clock: '🕰️',
 };
 
@@ -626,6 +662,17 @@ $('#s-dorp').addEventListener('click', (e) => {
       audio.buzz(15);
       toast(t('toast.furn', { name: t(`furn.${f.id}`) }));
       if (state.owned.length === FURNITURE.length) setTimeout(() => toast(t('toast.allDone')), 900);
+    }
+  } else if (d.buypet) {
+    if (buyPetItem(state, d.buypet)) {
+      audio.chime();
+      toast(t('toast.boughtTool', { name: t(`petitem.${d.buypet}`) }));
+    }
+  } else if ('adopt' in d) {
+    if (adopt(state, $('#dog-name')?.value)) {
+      audio.chime();
+      audio.buzz([10, 40, 20]);
+      toast(t('toast.adopted', { name: petName('dog') }));
     }
   } else if (d.ticket) {
     const l = LOCATIONS[d.ticket];
@@ -751,9 +798,24 @@ function loppisSale(res, quiet = false) {
 }
 
 // ---------- Stuga ----------
+function petCard(who) {
+  const p = state.pets[who];
+  const m = mood(p);
+  const face = art(m === 'sad' ? `${who}-sad` : who);
+  const petted = p.pettedDay === state.day; const snacked = p.snackDay === state.day;
+  const food = p.food > 0 ? t(p.food === 1 ? 'pet.food1' : 'pet.food', { n: p.food }) : t('pet.foodNone');
+  const snackBtn = snacked ? `<button class="btn small" disabled>${t('pet.snackDone')}</button>`
+    : p.snacks > 0 ? `<button class="btn small primary" data-snack="${who}">${t('pet.snack', { n: p.snacks })}</button>`
+    : `<button class="btn small" disabled>${t('pet.snackNone')}</button>`;
+  return `<li class="petcard ${m}"><span class="pet-face"><img src="${face}" alt=""></span>
+    <div class="grow"><b>${petName(who)}</b> <small class="pet-mood">${t(`pet.mood.${m}`)}</small>
+      <div class="bar pet" role="img" aria-label="${p.happy}%"><span style="width:${p.happy}%"></span></div>
+      <small class="${p.food > 2 ? '' : 'warn'}">${food}</small></div>
+    <div class="pet-btns"><button class="btn small ${petted ? '' : 'primary'}" data-pet="${who}">${petted ? t('pet.petted') : t('pet.pet')}</button>${snackBtn}</div></li>`;
+}
 function renderStuga() {
   const owned = new Set(state.owned);
-  const n = owned.size; const total = FURNITURE.length;
+  const n = mysPoints(state); const total = MYS_MAX;
   const pct = Math.round((n / total) * 100);
   const msg = n === 0 ? t('stuga.m0') : n < 6 ? t('stuga.m1') : n < 12 ? t('stuga.m2') : n < total ? t('stuga.m3') : t('stuga.m4');
   $('#s-stuga').innerHTML = `
@@ -763,20 +825,40 @@ function renderStuga() {
       <div class="bar"><span style="width:${pct}%"></span></div>
       <p class="muted">${msg}</p>
       <button class="btn primary wide" id="b-sleep">${t('stuga.sleep')}</button>
-      ${n < total ? `<button class="btn wide" id="b-shop">${t('stuga.shop')}</button>` : ''}
+      <h3>${t('pet.title')}</h3>
+      <ul class="list pets">${PETS.filter((w) => state.pets[w]).map(petCard).join('')}</ul>
+      <div class="two"><button class="btn wide" id="b-petshop">${t('pet.shop')}</button>
+      ${owned.size < FURNITURE.length ? `<button class="btn wide" id="b-shop">${t('stuga.shop')}</button>` : ''}</div>
     </div>`;
   $('#b-sleep').onclick = sleep;
   const bs = $('#b-shop');
   if (bs) bs.onclick = () => { shopTab = 'snickare'; show('dorp'); };
+  $('#b-petshop').onclick = () => { shopTab = 'djur'; show('dorp'); };
   $('#s-stuga .room').onclick = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
     const x = ((e.clientX - r.left) / r.width) * 360; const y = ((e.clientY - r.top) / r.height) * 300;
-    if (Math.hypot(x - 52, y - 262) < 40) petCat();
+    if (Math.hypot(x - 52, y - 262) < 40) petAnimal('cat');
   };
+  $('#s-stuga .pets').onclick = (e) => {
+    const b = e.target.closest('button');
+    if (!b || b.disabled) return;
+    if (b.dataset.pet) petAnimal(b.dataset.pet);
+    else if (b.dataset.snack) feedSnack(b.dataset.snack);
+  };
+}
+function feedSnack(who) {
+  audio.unlock();
+  if (giveSnack(state, who) !== 'ok') return;
+  audio.plink();
+  if (who === 'cat') audio.purr();
+  toast(t(`toast.snack.${who}`, { name: petName(who) }));
+  save();
+  renderStuga();
 }
 
 function sleep() {
   audio.unlock();
+  const night = nightly(state); // de dieren eten en hun tevredenheid schuift mee
   state.day++;
   state.t = 0.03;
   state.eveningWarned = false;
@@ -789,7 +871,10 @@ function sleep() {
   if (sold.length) audio.coins();
   save();
   const soldHtml = sold.length ? `<div class="sold"><p><b>${t('sleep.loppis')}</b></p><ul>${sold.map(({ item, buyer }) => `<li>${itemName(item)} → ${t(`buyer.${buyer}`)}: <b>${kr(item.price)}</b></li>`).join('')}</ul></div>` : '';
-  modal(`<div class="sleep"><div class="moon">🌙 ✨</div><h2>${t('sleep.day', { n: state.day })}</h2><p>${note}</p>${soldHtml}
+  const petLines = night.map((r) => (!r.fed ? t('sleep.hungry', { name: petName(r.who) })
+    : r.food <= 2 ? t(r.food === 1 ? 'sleep.foodLow1' : r.food === 0 ? 'sleep.foodLast' : 'sleep.foodLow', { name: petName(r.who), n: r.food }) : '')).filter(Boolean);
+  const petHtml = petLines.length ? `<div class="sold petnote">${petLines.map((l) => `<p>🐾 ${l}</p>`).join('')}</div>` : '';
+  modal(`<div class="sleep"><div class="moon">🌙 ✨</div><h2>${t('sleep.day', { n: state.day })}</h2><p>${note}</p>${soldHtml}${petHtml}
     <p class="rate-line">${t('shop.rate')}: <b>${rate > 1 ? '▲' : rate < 1 ? '▼' : '●'} ${Math.round(rate * 100)}%</b></p>
     <button class="btn primary wide" data-close>${t('sleep.ok')}</button></div>`);
   audio.chime();

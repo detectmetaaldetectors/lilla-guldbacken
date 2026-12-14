@@ -772,3 +772,25 @@ body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none
 .sleep .sold { background: #fff; border-radius: 12px; padding: 4px 14px; text-align: left; }
 .sleep .sold ul { margin: 0 0 8px; padding-left: 18px; font-size: 14px; }
 .seg.lmodes { position: static; }
+
+/* ---- dierenwinkel en huisdieren ---- */
+.adopt { display: flex; gap: 12px; align-items: flex-end; background: #fff; border-radius: var(--radius); padding: 12px; box-shadow: 0 2px 0 rgba(0, 0, 0, .06); }
+.adopt img { width: 72px; height: auto; flex-shrink: 0; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .25)); }
+.adopt .grow { flex: 1; min-width: 0; }
+.adopt p { margin: 0 0 10px; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.adopt label { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 14px; color: var(--pine); margin-bottom: 10px; }
+.adopt input { flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 8px 10px; border: 2px solid var(--cream-2); border-radius: 10px; background: var(--cream); color: var(--ink, #2b2118); }
+.petcard { display: flex; align-items: center; gap: 10px; background: #fff; border-radius: var(--radius); padding: 10px 12px; box-shadow: 0 2px 0 rgba(0, 0, 0, .06); }
+.petcard .pet-face { width: 46px; height: 52px; flex-shrink: 0; display: grid; place-items: center; }
+.petcard .pet-face img { max-width: 100%; max-height: 100%; object-fit: contain; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .25)); }
+.petcard .grow { flex: 1; min-width: 0; font-size: 14px; line-height: 1.3; }
+.petcard small { color: var(--muted); font-size: 12px; }
+.petcard small.warn { color: #a0700f; font-weight: 800; }
+.petcard .pet-mood { font-weight: 800; color: var(--pine-3); }
+.petcard.sad .pet-mood { color: #a0700f; }
+.bar.pet { height: 8px; margin: 5px 0 3px; }
+.pet-btns { display: grid; gap: 6px; flex-shrink: 0; }
+.pet-btns .btn.small { min-width: 104px; }
+.two { display: grid; gap: 8px; margin-top: 12px; }
+.sleep .petnote { margin-top: 8px; }
+.sleep .petnote p { margin: 8px 0; font-size: 14px; }
