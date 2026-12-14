@@ -75,11 +75,21 @@ const NL = {
         <li><b>Goudsmid</b>: verkoop je vondsten. De goudprijs verschilt per dag (▲ hoog, ▼ laag). Voor edelstenen en schatten krijg je altijd hetzelfde.</li>
         <li><b>IJzerwaren</b>: betere pannen geven meer vondsten per pan. Met <b>Gebruik</b> wissel je van pan. Met de grote zeef zeef je sneller, en met de loep zie je goud eerder glinsteren. Elke pan die je hebt, kun je upgraden naar een <b>grote</b> versie: meer grind, dus meer vondsten per pan, maar zeven en wassen duurt wat langer. De upgrade kost de helft van de prijs van de volgende pan. Bij de XP-pan krijg je gratis de XP-classifier: daarmee zeef je het snelst. Onder <b>Licht</b> koop je lampen voor 's avonds en 's nachts: de stormlamp, de hoofdlamp (meer goud en goudstof) en de hoofdlamp met UV (ook meer edelstenen). Er brandt er één tegelijk: kies hem met de lampknop onder de pan. De stormlamp gaat het langst mee (lampolie), de hoofdlamp korter en de UV-lamp het kortst (batterijen). Zonder reservebatterijen moet een lege hoofdlamp 20 pannen aan de oplader.</li>
         <li><b>Meubels</b>: alles voor je stuga.</li>
+        <li><b>Dieren</b>: de dierenwinkel van Maja. Hier koop je voer, snacks en spullen voor Kanelbulle. Je kunt er ook gratis een hond adopteren; die eet daarna wel elke nacht mee.</li>
         <li><b>Station</b>: koop een kaartje naar een nieuwe beek.</li>
         <li><b>Loppis</b>: je eigen tweedehandskraam. Leg vondsten, oude pannen, lampen en meubels neer en kies een prijs: snel, eerlijk of hoog. Kopers komen langs terwijl je werkt en vooral 's ochtends. Vondsten hebben een kwaliteit van één tot vijf sterren; op de loppis brengt een mooie steen of een bijzonder klompje veel meer op dan bij de goudsmid.</li>
       </ul>
       <h4>Stuga</h4>
-      <p>Je huisje. Elk meubelstuk maakt het gezelliger (<i>mys</i>). Tik op de kat Kanelbulle om hem te aaien. Met <b>Slapen tot morgen</b> begin je een nieuwe dag.</p>
+      <p>Je huisje. De kamer is breder dan je scherm: veeg naar links en rechts om alles te zien. Elk meubelstuk maakt het gezelliger (<i>mys</i>), en tevreden huisdieren ook. Het hoogste is 23 punten: 15 voor de meubels en 4 voor elk dier. Met <b>Slapen tot morgen</b> begin je een nieuwe dag.</p>
+      <h4>Huisdieren</h4>
+      <p>Kanelbulle de kat woont al in je stuga. In de dierenwinkel kun je er een hond bij adopteren.</p>
+      <ul>
+        <li><b>Eten</b>: elke nacht eet elk dier één portie uit de voorraad. In de stuga zie je voor hoeveel nachten er nog voer is. Is het op, dan wordt het dier minder tevreden.</li>
+        <li><b>Aaien en snacks</b>: tik op een dier, of gebruik de knoppen in de stuga. Aaien en een snack tellen elk één keer per dag mee.</li>
+        <li><b>Spullen</b>: een mand, speelgoed, een bakje en de borstel maken een dier blijvend wat tevredener. Je ziet ze terug in de kamer, en de dieren gebruiken ze ook.</li>
+        <li><b>Tevredenheid</b>: verandert 's nachts een stukje. Eén vergeten dag maakt weinig uit. Een dier wordt nooit ziek en loopt nooit weg; het kijkt hooguit sip.</li>
+        <li><b>De hond bij de beek</b>: een tevreden hond snuffelt af en toe een extra vondst op. Is hij heel tevreden, dan brengt hij één keer per dag een klompje terug dat je per ongeluk weggooide.</li>
+      </ul>
       <h4>Rugzak</h4>
       <p>Je buidel met vondsten en hun waarde, je verzameling, je statistieken en de instellingen: taal, geluid, trillen, op je beginscherm zetten en opnieuw beginnen. Het getal op de rugzak is het aantal vondsten in je buidel.</p>`],
     ['💎', 'Wat je kunt vinden', `
@@ -171,11 +181,21 @@ const SV = {
         <li><b>Guldsmed</b>: sälj dina fynd. Guldpriset ändras varje dag (▲ högt, ▼ lågt). Ädelstenar och skatter har alltid samma pris.</li>
         <li><b>Järnhandel</b>: bättre pannor ger fler fynd per panna. Med <b>Använd</b> byter du panna. Det stora sållet går snabbare, och med luppen ser du guldet glittra tidigare. Varje panna du har kan uppgraderas till en <b>stor</b> version: mer grus, alltså fler fynd per panna, men att såll och skölja tar lite längre tid. Uppgraderingen kostar hälften av priset på nästa panna. Med XP-pannan får du XP-klassificeraren gratis: med den sållar du snabbast. Under <b>Ljus</b> köper du lampor för kväll och natt: stormlyktan, pannlampan (mer guld och guldstoft) och pannlampan med UV (även fler ädelstenar). En lampa lyser åt gången: välj den med lampknappen under pannan. Stormlyktan räcker längst (lampolja), pannlampan kortare och UV-lampan kortast (batterier). Utan reservbatterier måste en tom pannlampa laddas i 20 pannor.</li>
         <li><b>Snickare</b>: möbler till stugan.</li>
+        <li><b>Djuraffär</b>: Majas djuraffär. Här köper du mat, godbitar och saker till Kanelbulle. Du kan också adoptera en hund gratis; sedan äter han varje natt.</li>
         <li><b>Station</b>: köp biljett till en ny bäck.</li>
         <li><b>Loppis</b>: ditt eget second hand-bord. Lägg fram fynd, gamla pannor, lampor och möbler och välj ett pris: snabbt, rättvist eller högt. Köpare kommer förbi medan du arbetar och mest på morgonen. Fynd har en kvalitet på en till fem stjärnor; på loppisen ger en fin sten eller en speciell klimp mycket mer än hos guldsmeden.</li>
       </ul>
       <h4>Stugan</h4>
-      <p>Ditt hus. Varje möbel gör det mysigare. Tryck på katten Kanelbulle för att klappa honom. Med <b>Sov till i morgon</b> börjar en ny dag.</p>
+      <p>Ditt hus. Rummet är bredare än skärmen: svep åt vänster och höger för att se allt. Varje möbel gör det mysigare, och nöjda husdjur också. Högst blir det 23 poäng: 15 för möblerna och 4 för varje djur. Med <b>Sov till i morgon</b> börjar en ny dag.</p>
+      <h4>Husdjur</h4>
+      <p>Katten Kanelbulle bor redan i stugan. I djuraffären kan du adoptera en hund också.</p>
+      <ul>
+        <li><b>Mat</b>: varje natt äter varje djur en portion ur förrådet. I stugan ser du hur många nätter maten räcker. Tar den slut blir djuret mindre nöjt.</li>
+        <li><b>Klappa och godbitar</b>: tryck på ett djur, eller använd knapparna i stugan. Att klappa och en godbit räknas en gång per dag vardera.</li>
+        <li><b>Saker</b>: en korg, leksaker, en skål och borsten gör ett djur lite nöjdare för alltid. Du ser dem i rummet, och djuren använder dem.</li>
+        <li><b>Nöjdhet</b>: ändras lite varje natt. En glömd dag gör inte mycket. Ett djur blir aldrig sjukt och springer aldrig bort; det ser bara lite ledset ut.</li>
+        <li><b>Hunden vid bäcken</b>: en nöjd hund nosar ibland upp ett extra fynd. Är han riktigt nöjd hämtar han en gång per dag tillbaka en klimp som du råkade kasta.</li>
+      </ul>
       <h4>Ryggsäck</h4>
       <p>Din pung med fynd och deras värde, din samling, din statistik och inställningarna: språk, ljud, vibration, lägg på hemskärmen och börja om. Siffran på ryggsäcken är antalet fynd i pungen.</p>`],
     ['💎', 'Vad du kan hitta', `
@@ -267,11 +287,21 @@ const EN = {
         <li><b>Goldsmith</b>: sell your finds. The gold price changes daily (▲ high, ▼ low). Gems and treasures always fetch the same.</li>
         <li><b>Hardware</b>: better pans give more finds per pan. Tap <b>Use</b> to switch pans. The big sieve is faster, and with the loupe you see gold glitter sooner. Every pan you own can be upgraded to a <b>large</b> version: more gravel, so more finds per pan, but sieving and washing take a bit longer. The upgrade costs half the price of the next pan. The XP pan comes with a free XP classifier: it sieves the fastest. Under <b>Light</b> you buy lamps for the evening and night: the storm lantern, the head torch (more gold and gold dust) and the head torch with UV (more gems too). One lamp burns at a time: choose it with the lamp button under the pan. The storm lantern lasts longest (lamp oil), the head torch shorter and the UV torch shortest (batteries). Without spare batteries an empty head torch has to charge for 20 pans.</li>
         <li><b>Furniture</b>: everything for your stuga.</li>
+        <li><b>Pets</b>: Maja's pet shop. Buy food, treats and things for Kanelbulle here. You can also adopt a dog for free; after that he eats every night.</li>
         <li><b>Station</b>: buy a ticket to a new stream.</li>
         <li><b>Flea market</b>: your own second-hand stall. Put out finds, old pans, lamps and furniture and choose a price: quick, fair or high. Buyers come by while you work and mostly in the morning. Finds have a quality of one to five stars; at the flea market a fine stone or a special nugget fetches much more than at the goldsmith.</li>
       </ul>
       <h4>Cabin</h4>
-      <p>Your cottage. Every piece of furniture makes it cosier (<i>mys</i>). Tap Kanelbulle the cat to pet him. <b>Sleep until morning</b> starts a new day.</p>
+      <p>Your cottage. The room is wider than your screen: swipe left and right to see it all. Every piece of furniture makes it cosier (<i>mys</i>), and so do happy pets. The maximum is 23 points: 15 for the furniture and 4 for each pet. <b>Sleep until morning</b> starts a new day.</p>
+      <h4>Pets</h4>
+      <p>Kanelbulle the cat already lives in your cabin. At the pet shop you can adopt a dog as well.</p>
+      <ul>
+        <li><b>Food</b>: every night each pet eats one portion from the supply. In the cabin you can see how many nights the food will last. When it runs out, the pet becomes less happy.</li>
+        <li><b>Petting and treats</b>: tap a pet, or use the buttons in the cabin. Petting and a treat each count once a day.</li>
+        <li><b>Things</b>: a basket, toys, a bowl and the brush make a pet a little happier for good. You can see them in the room, and the pets use them.</li>
+        <li><b>Happiness</b>: changes a little every night. One forgotten day hardly matters. A pet never gets ill and never runs away; at worst it looks glum.</li>
+        <li><b>The dog at the stream</b>: a happy dog sometimes sniffs out an extra find. When he is very happy, once a day he brings back a nugget you threw away by accident.</li>
+      </ul>
       <h4>Backpack</h4>
       <p>Your pouch of finds and their value, your collection, your stats and the settings: language, sound, vibration, add to home screen and start over. The number on the backpack is how many finds are in your pouch.</p>`],
     ['💎', 'What you can find', `

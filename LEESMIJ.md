@@ -12,6 +12,9 @@ npm run build
 ```
 De nieuwe versie staat dan in `dist`. Spelers krijgen automatisch een melding "nieuwe versie, tik om te verversen".
 
+## Testen
+`npm test` controleert de regels voor de huisdieren (voer, tevredenheid, gezelligheid, hulp van de hond). De plaatjes voor de dierenwinkel maak je opnieuw met `python3 tools/pets-art.py <map met bronplaatjes>`.
+
 ## Via Git (optioneel)
 `netlify.toml` staat al klaar: build-commando `npm run build`, publicatiemap `dist`.
 
