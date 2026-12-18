@@ -10,14 +10,19 @@ import handLeftUrl from './assets/models/hand-left.glb?url';
 import handRightUrl from './assets/models/hand-right.glb?url';
 import { FINDS } from './data.js';
 import { art } from './art.js';
+import { H, FLAT, RIM_Y, MAX_TILT, SIDE_TILT, bowlH } from './water.js';
 
-const H = 0.3; // hoogte van de rand boven de bodem
-const FLAT = 0.46; // straal van de vlakke bodem
+export { bowlH };
+
 const TAU = Math.PI * 2;
-const BASE_Y = -0.2; // bodem van de pan onder het wateroppervlak (water = 0)
+const BASE_Y = -0.2; // klei losmaken: de pan ligt in de beek (wateroppervlak = 0)
+const WASH_Y = 0.2; // schudden en spoelen: de pan net boven het water, zodat het water er echt uit kan vallen
+const DIP_Y = -0.36; // bijvullen: even helemaal onder
+const GRAV = 11; // valversnelling voor het vallende water (iets trager dan echt, zodat je het kunt volgen)
+const SHEET_A = 40; const SHEET_L = 12; // het vallende vlies: banen langs de rand x stappen in de val
+const DROPS_MAX = 110;
 const LIFT_Y = 0.42; // opgetilde pan in de laatste stap
 const SIEVE_Y = 0.2;
-const MAX_TILT = 0.42;
 const GRID = 36;
 const GRIT_MAX = 2600; // losse korrels: zand, plus de fijne spikkels van het zwarte zand
 // Camera: hoe groot de pan in beeld staat (deel van de breedte en hoogte van het beeld),
@@ -43,11 +48,6 @@ const HAND = {
   thumb: [[0, 1.1, 0], [-0.5, 0, 0], [-0.4, 0, 0]], thumbMirror: 1, // duim omhoog en over de rand
 };
 
-/** Hoogte van de binnenkant van de pan op afstand r van het midden. */
-export function bowlH(r) {
-  if (r <= FLAT) return 0;
-  return H * Math.pow(Math.min(1.15, (r - FLAT) / (1 - FLAT)), 1.25);
-}
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
@@ -94,24 +94,38 @@ function canvasTex(size, draw, color = true) {
   return tx;
 }
 
-const WATER_VERT = /* glsl */`
-varying vec3 vW;
-void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
-
-const WATER_FRAG = /* glsl */`
-precision highp float;
-varying vec3 vW;
-uniform float uTime, uShake, uSwirl, uMud, uNight, uFlow, uPanOn, uSed;
-uniform vec3 uShallow, uDeep, uSun, uSky, uLampCol, uLampPos, uSedCol;
-uniform mat4 uPanInv;
-const float H = ${H.toFixed(3)};
-const float FLAT = ${FLAT.toFixed(3)};
+// Gedeelde stukjes voor de watershaders: ruis, en de spiegeling van lucht en boomkruinen.
+const GLSL_NOISE = /* glsl */`
 // hash zonder sinus: blijft ook op zwakke grafische chips overal even nauwkeurig
 float hash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-}
+}`;
+const GLSL_BOWL = /* glsl */`
+const float H = ${H.toFixed(3)};
+const float FLAT = ${FLAT.toFixed(3)};
+const float RIMY = ${RIM_Y.toFixed(3)};
+// binnenkant van de pan: hoogte op afstand r van het midden (voorbij de rand: de bovenkant van de rand)
+float bowl(float r) { if (r <= FLAT) return 0.0; if (r >= 1.0) return RIMY; return H * pow((r - FLAT) / (1.0 - FLAT), 1.25); }`;
+
+const WATER_VERT = /* glsl */`
+varying vec3 vW;
+void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
+
+// De beek. De pan verdringt het water: binnen de pan is er geen beekoppervlak.
+// Wat uit de pan valt, maakt kringen, een onrustig plekje en een wolk zand die wegdrijft.
+const WATER_FRAG = /* glsl */`
+precision highp float;
+varying vec3 vW;
+uniform float uTime, uNight, uPanOn, uSed;
+uniform vec3 uShallow, uDeep, uSun, uSky, uLampCol, uLampPos, uSedCol;
+uniform mat4 uPanInv;
+uniform vec4 uRip[8];   // kringen: x, z, begintijd, sterkte
+uniform vec4 uPour;     // waar het water in de beek valt: x, z, halve breedte, sterkte
+uniform vec2 uPourDir;  // richting waarin het water de pan verlaat
+${GLSL_NOISE}
+${GLSL_BOWL}
 float height(vec2 p) {
   float t = uTime;
   vec2 q = p + 0.35 * vec2(noise(p * 0.9 + t * 0.07), noise(p * 0.9 + 7.3 - t * 0.06));
@@ -126,37 +140,42 @@ float height(vec2 p) {
 }
 void main() {
   vec2 p = vW.xz;
-  // binnen de pan? (in de ruimte van de gekantelde pan)
+  // waar staat dit punt ten opzichte van de pan?
   vec4 lp = uPanInv * vec4(vW, 1.0);
   float rl = length(lp.xz);
-  float rimR = lp.y <= 0.0 ? -1.0 : (lp.y >= H ? 1.0 : FLAT + (1.0 - FLAT) * pow(lp.y / H, 0.8));
-  float inside = uPanOn * (1.0 - smoothstep(rimR - 0.006, rimR + 0.006, rl));
-  float calm = mix(1.0, 0.22, inside);
+  float rOut = FLAT + (1.0 - FLAT) * pow(clamp((lp.y + 0.04) / H, 0.0, 1.0), 0.8) + 0.03; // buitenkant van de pan op deze hoogte
+  float inBody = uPanOn * step(-0.045, lp.y) * step(lp.y, RIMY);
+  if (inBody > 0.5 && rl < rOut - 0.012) discard;
+
   float e = 0.02;
   float h0 = height(p);
   vec2 d = vec2(height(p + vec2(e, 0.0)) - h0, height(p + vec2(0.0, e)) - h0) / e;
-  vec3 N = vec3(-d.x * 0.11 * calm, 1.0, -d.y * 0.11 * calm);
-  vec2 rad = lp.xz / max(rl, 1e-3);
-  float ang = atan(lp.z, lp.x);
-  N.xz += inside * rad * (uShake * 0.3 * cos(rl * 44.0 - uTime * 15.0) + uSwirl * 0.16 * cos(ang * 3.0 + rl * 9.0 - uTime * 6.0));
-  // Uitgieten: het water stroomt over de voorrand (-z in de pan) de beek in.
-  // df = afstand voorbij de rand, lat = hoe ver uit het midden van de stroom.
-  // De stroom begint boven het voorste deel van de pan en waaiert voorbij de rand uit.
-  float zf = -lp.z;
-  float df = max(zf - 1.0, 0.0);
-  float fan = 0.55 + df * 0.6;
-  float lat = exp(-(lp.x * lp.x) / (fan * fan) * 1.4);
-  float along = smoothstep(0.05, 0.6, zf) * exp(-df * 0.9);
-  float turbA = noise(vec2(lp.x * 3.2, zf * 2.0 - uTime * 0.85));
-  float turbB = noise(vec2(lp.x * 7.5 + 3.0, zf * 4.6 - uTime * 1.5));
-  float outFlow = uPanOn * uFlow * along * lat;
-  // in de pan trekt het water in banen naar de voorrand
-  float toLip = inside * uFlow * smoothstep(0.05, 0.95, -lp.z);
-  float streakA = noise(vec2(lp.x * 8.0, lp.z * 2.4 + uTime * 2.2));
-  float streakB = noise(vec2(lp.x * 19.0 + 5.0, lp.z * 4.5 + uTime * 3.4));
-  N.x += (outFlow * 0.5 + toLip * 0.22) * (turbB - 0.5 + streakB - 0.5);
-  N.z += outFlow * 0.5 * (turbA - 0.5) + toLip * 0.3 * (streakA - 0.5);
+  vec3 N = vec3(-d.x * 0.11, 1.0, -d.y * 0.11);
+
+  // kringen van water en druppels die in de beek vallen
+  for (int i = 0; i < 8; i++) {
+    vec4 r = uRip[i];
+    float age = uTime - r.z;
+    if (r.w <= 0.0 || age < 0.0 || age > 2.8) continue;
+    vec2 dv = p - r.xy; float dist = length(dv);
+    float rr = 0.05 + age * 0.62;
+    float dr = (dist - rr) * 6.0;
+    float env = exp(-dr * dr) * exp(-age * 1.5) * r.w;
+    N.xz += (dv / max(dist, 1e-3)) * cos((dist - rr) * 40.0) * env * 0.4;
+  }
+
+  // de plek waar de straal de beek raakt: een smalle, onrustige band
+  vec2 q = p - uPour.xy;
+  vec2 perp = vec2(-uPourDir.y, uPourDir.x);
+  float al = dot(q, uPourDir); float ac = dot(q, perp);
+  float band = uPour.w * exp(-(al * al) / (0.085 * 0.085)) * (1.0 - smoothstep(uPour.z * 0.85, uPour.z * 1.1 + 0.03, abs(ac)));
+  N.xz += band * 1.1 * (vec2(noise(p * 34.0 + uTime * 7.0), noise(p * 34.0 - uTime * 6.0 + 5.0)) - 0.5);
+
+  // waar de pan in het water steekt: een rustige natte rand, geen schuimkraag
+  float contact = inBody * (1.0 - smoothstep(0.0, 0.05, rl - rOut));
+  N.xz += contact * 0.12 * (lp.xz / max(rl, 1e-3)) * sin(rl * 60.0 - uTime * 3.0);
   N = normalize(N);
+
   vec3 V = normalize(cameraPosition - vW);
   float fres = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
   vec3 R = reflect(-V, N);
@@ -167,39 +186,157 @@ void main() {
   float sparkle = smoothstep(0.62, 0.92, noise(p * 46.0 + vec2(uTime * 2.1, -uTime * 1.3)));
   float spec = (pow(sd, 400.0) * 1.2 + pow(sd, 60.0) * 1.6 * sparkle) * (1.0 - uNight);
   float glit = pow(sd, 14.0) * 0.10 * (1.0 - uNight);
-  vec3 body = mix(uDeep, uShallow, noise(p * 0.8 + 3.0) * 0.5 + 0.15) * 0.8;
+  vec3 col = mix(uDeep, uShallow, noise(p * 0.8 + 3.0) * 0.5 + 0.15) * 0.8;
   // lichtvlekken (caustics) op de bodem, gezien door het water
   float ca = sin(p.x * 9.0 + N.x * 30.0 + uTime * 1.1) * sin(p.y * 8.0 + N.z * 30.0 - uTime * 0.9);
-  body += smoothstep(0.55, 1.0, ca) * 0.16 * uShallow * (1.0 - uNight);
-  float aOut = 0.58;
-  vec3 mud = vec3(0.33, 0.23, 0.14);
-  vec3 inCol = mix(uShallow * 1.1, mud, uMud);
-  float aIn = mix(0.14, 0.86, uMud);
-  vec3 col = mix(body, inCol, inside);
-  float a = mix(aOut, aIn, inside);
-  // stroomdraden in de pan, een dunne glanzende laag over de voorrand
-  float pour = toLip * smoothstep(0.52, 0.9, streakA * 0.6 + streakB * 0.5);
-  col += pour * 0.16; a += pour * 0.16;
-  float lip = uPanOn * uFlow * step(H, lp.y) * smoothstep(0.25, 0.9, -lp.z / max(rl, 1e-3)) * (1.0 - smoothstep(0.0, 0.06, abs(rl - 1.03)));
-  col += lip * (0.1 + 0.3 * streakB); a += lip * 0.3;
-  // en voorbij de rand een troebele wolk zand die met de beek wegdrijft en uitwaaiert
-  float cloud = outFlow * smoothstep(0.3, 0.85, turbA * 0.62 + turbB * 0.45 + 0.1);
-  // boven de pan blijft het zand eronder zichtbaar; in de beek is de wolk dichter
-  float sedA = clamp(cloud * uSed * 1.6, 0.0, 1.0) * mix(1.0, 0.62, inside);
-  // opgewerveld zand in water is donkerder en bruiner dan droog zand in de zon
+  col += smoothstep(0.55, 1.0, ca) * 0.16 * uShallow * (1.0 - uNight);
+  float a = 0.58;
+
+  // opgewerveld zand: een wolk die vanaf de inslag met de stroom (van de speler af) wegdrijft en uitwaaiert
+  float zf = uPour.y - p.y;
+  float df = max(zf, 0.0);
+  float fan = uPour.z * 0.8 + 0.14 + df * 0.5;
+  float lx = (p.x - uPour.x) / fan;
+  float lat = exp(-lx * lx * 1.4);
+  float along = smoothstep(-0.06, 0.1, zf) * exp(-df * 0.75);
+  float turbA = noise(vec2(p.x * 2.3, zf * 2.6 - uTime * 0.85));
+  float turbB = noise(vec2(p.x * 5.5 + 3.0, zf * 5.2 - uTime * 1.5));
+  float cloud = uPanOn * along * lat * smoothstep(0.15, 0.95, turbA * 0.62 + turbB * 0.45 + 0.1);
+  float sedA = clamp(cloud * uSed * 1.5, 0.0, 1.0);
   vec3 sedCol = mix(uSedCol, vec3(0.36, 0.26, 0.16), 0.5) * (0.6 + 0.3 * turbB);
-  col = mix(col, sedCol, sedA * 0.9);
-  a = mix(a, 0.93, sedA * 0.8);
-  col += outFlow * (1.0 - sedA) * 0.05 * (0.4 + turbB);
-  // schuimrandje waar de pan door het water steekt
-  float nearRim = step(0.0, rimR) * (1.0 - smoothstep(0.0, 0.045, abs(rl - rimR)));
-  // ruis rond de rand zonder naad: cos/sin van de hoek in plaats van de hoek zelf
-  float edge = uPanOn * nearRim * (0.3 + 0.7 * noise(rad * 4.0 + uTime * 1.6));
+  col = mix(col, sedCol, sedA * 0.72);
+  a = mix(a, 0.9, sedA * 0.7);
+
+  col *= 1.0 - 0.22 * contact;
   col = mix(col, refl, fres) + spec + glit * uSky;
-  col += edge * 0.55; a = clamp(mix(a, 1.0, fres) + spec + edge * 0.6, 0.0, 1.0);
+  // een paar belletjes waar de straal inslaat
+  float bub = band * smoothstep(0.68, 0.92, noise(p * 52.0 + vec2(uTime * 1.3, -uTime * 2.6)));
+  col += bub * 0.22;
+  a = clamp(mix(a, 1.0, fres) + spec + bub * 0.3, 0.0, 1.0);
   col *= mix(1.0, 0.2, uNight);
   float lampD = distance(vW, uLampPos);
   col += uLampCol * (0.22 / (1.0 + lampD * lampD)) * (0.6 + 0.4 * canopy);
+  gl_FragColor = vec4(col, a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+// Het water in de pan: een eigen oppervlak dat waterpas blijft. De hoogte en de helling komen uit
+// de simulatie (water.js); waar het oppervlak onder de pan zelf valt, is er geen water.
+const PANW_VERT = /* glsl */`
+uniform float uH, uTime, uShake, uSlosh;
+uniform vec2 uSlope;
+varying vec3 vW; varying vec2 vL; varying float vY;
+${GLSL_BOWL}
+void main() {
+  vec3 p = position;
+  float r = length(p.xz);
+  float y = uH + dot(uSlope, p.xz);
+  float amp = clamp((y - bowl(r)) * 10.0, 0.0, 1.0); // in dun water zijn de golfjes klein
+  y += amp * (uShake * 0.009 * sin(r * 26.0 - uTime * 13.0) + uSlosh * 0.012 * sin(dot(p.xz, vec2(5.0, 3.0)) - uTime * 7.0));
+  p.y = y; vY = y; vL = p.xz;
+  vec4 w = modelMatrix * vec4(p, 1.0); vW = w.xyz;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+
+const PANW_FRAG = /* glsl */`
+precision highp float;
+varying vec3 vW; varying vec2 vL; varying float vY;
+uniform float uTime, uShake, uSlosh, uMud, uNight, uFlow, uSed;
+uniform vec2 uPourDirL; // richting van de overloop, in de pan
+uniform vec3 uShallow, uSun, uSky, uLampCol, uLampPos, uSedCol;
+${GLSL_NOISE}
+${GLSL_BOWL}
+float wave(vec2 q) {
+  float t = uTime;
+  float h = 0.0;
+  h += sin(dot(q, vec2(7.1, 2.3)) - t * 2.3) * 0.5;
+  h += sin(dot(q, vec2(-4.2, 9.4)) - t * 3.1 + 1.7) * 0.35;
+  h += sin(dot(q, vec2(13.0, -7.0)) - t * 4.4) * 0.2;
+  h += (noise(q * 9.0 + t * 0.6) - 0.5) * 0.7;
+  h += uShake * 0.4 * sin(length(q) * 30.0 - t * 14.0); // staande golfjes bij het schudden
+  h += uSlosh * 0.6 * sin(dot(q, vec2(6.0, 4.0)) - t * 8.0); // klotsen als de pan snel van stand verandert
+  return h;
+}
+void main() {
+  float depth = vY - bowl(length(vL));
+  if (depth <= 0.0) discard;
+  float e = 0.012;
+  float h0 = wave(vL);
+  vec2 d = vec2(wave(vL + vec2(e, 0.0)) - h0, wave(vL + vec2(0.0, e)) - h0) / e;
+  float calm = clamp(depth * 14.0, 0.15, 1.0);
+  vec3 N = vec3(-d.x * 0.03 * calm, 1.0, -d.y * 0.03 * calm);
+  // het water trekt in banen naar de plek waar het over de rand loopt
+  vec2 perp = vec2(-uPourDirL.y, uPourDirL.x);
+  float al = dot(vL, uPourDirL); float ac = dot(vL, perp);
+  float toLip = uFlow * smoothstep(0.15, 1.0, al);
+  float sA = noise(vec2(ac * 9.0, al * 2.6 - uTime * 2.6));
+  float sB = noise(vec2(ac * 21.0 + 5.0, al * 5.0 - uTime * 4.0));
+  N.xz += toLip * 0.45 * (uPourDirL * (sA - 0.5) + perp * (sB - 0.5));
+  N = normalize(N);
+
+  vec3 V = normalize(cameraPosition - vW);
+  float fres = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+  vec3 R = reflect(-V, N);
+  float canopy = smoothstep(0.3, 0.7, noise(R.xz * 3.2 + vW.xz * 0.22) * 0.65 + noise(R.xz * 7.0 - vW.xz * 0.4) * 0.35);
+  vec3 refl = mix(vec3(0.04, 0.10, 0.07), uSky, canopy * 0.7 + 0.08);
+  float sd = max(dot(R, uSun), 0.0);
+  float spec = (pow(sd, 320.0) * 1.3 + pow(sd, 48.0) * 0.35) * (1.0 - uNight);
+
+  // dun water is glashelder, dieper water kleurt iets; klei en opgewerveld zand maken het troebel
+  float thick = 1.0 - exp(-depth * 7.0);
+  vec3 sedC = mix(uSedCol, vec3(0.36, 0.26, 0.16), 0.5) * 0.75;
+  float sed = clamp(uSed * (0.25 + 0.75 * toLip) * 0.6, 0.0, 1.0);
+  vec3 col = mix(uShallow * 0.85, vec3(0.33, 0.23, 0.14), uMud);
+  col = mix(col, sedC, sed);
+  float a = mix(0.02 + 0.2 * thick, 0.45 + 0.45 * thick, uMud) + sed * 0.35 * thick;
+  a *= smoothstep(0.0, 0.006, depth); // de waterrand loopt dun uit, zonder lijn
+  a *= 1.0 - smoothstep(1.0, 1.04, length(vL)); // over de rand heen gaat het over in het vallende water
+  col = mix(col, refl, fres) + spec;
+  a = clamp(mix(a, 1.0, fres * 0.85) + spec, 0.0, 1.0);
+  col *= mix(1.0, 0.2, uNight);
+  float lampD = distance(vW, uLampPos);
+  col += uLampCol * (0.16 / (1.0 + lampD * lampD));
+  gl_FragColor = vec4(col, a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+// Het water dat over de rand valt: een dun, doorzichtig vlies dat onderweg in straaltjes uiteenvalt.
+const SHEET_VERT = /* glsl */`
+attribute float aAcross; attribute float aAlong; attribute float aThick;
+varying vec3 vW; varying float vAcross; varying float vAlong; varying float vThick;
+void main() { vW = position; vAcross = aAcross; vAlong = aAlong; vThick = aThick; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`;
+
+const SHEET_FRAG = /* glsl */`
+precision highp float;
+varying vec3 vW; varying float vAcross; varying float vAlong; varying float vThick;
+uniform float uTime, uNight, uSed, uStreams;
+uniform vec3 uShallow, uSun, uSky, uSedCol;
+${GLSL_NOISE}
+void main() {
+  float n1 = noise(vec2(vAcross * uStreams, vAlong * 2.4 - uTime * 5.0));
+  float n2 = noise(vec2(vAcross * uStreams * 2.6 + 7.0, vAlong * 6.0 - uTime * 8.5));
+  // bovenaan een gesloten vlies, verder naar beneden steeds meer gaten: losse straaltjes
+  float brk = smoothstep(0.0, 0.75, vAlong);
+  float body = smoothstep(0.2 + brk * 0.55, 0.42 + brk * 0.55, n1 * 0.6 + n2 * 0.4 + (1.0 - brk) * 0.5);
+  // onderaan lost het vlies op in druppels: geen scherpe rand waar het de beek raakt
+  float thick = clamp(vThick * 8.0, 0.0, 1.0) * (1.0 - 0.45 * vAlong) * (1.0 - smoothstep(0.65, 1.0, vAlong));
+  if (body * thick < 0.01) discard;
+  vec3 N = normalize(cross(dFdx(vW), dFdy(vW)));
+  vec3 V = normalize(cameraPosition - vW);
+  if (dot(N, V) < 0.0) N = -N;
+  N = normalize(N + vec3(n2 - 0.5, 0.0, n1 - 0.5) * 0.7);
+  float fres = 0.03 + 0.97 * pow(1.0 - max(dot(N, V), 0.0), 4.0);
+  vec3 R = reflect(-V, N);
+  vec3 refl = mix(vec3(0.05, 0.11, 0.08), uSky, smoothstep(-0.2, 0.6, R.y) * 0.8);
+  float sd = max(dot(R, uSun), 0.0);
+  float spec = (pow(sd, 120.0) * 0.9 + pow(sd, 18.0) * 0.18) * (1.0 - uNight);
+  vec3 sedC = mix(uSedCol, vec3(0.36, 0.26, 0.16), 0.5) * 0.8;
+  vec3 col = mix(mix(uShallow * 0.9, sedC, clamp(uSed * 0.55, 0.0, 1.0)), refl, fres) + spec;
+  // nauwelijks eigen kleur: je ziet het vallende water vooral aan de glinstering en aan wat het meeneemt
+  float a = body * thick * clamp(0.07 + fres * 0.9 + spec * 1.3 + uSed * 0.3, 0.0, 0.85);
+  col *= mix(1.0, 0.2, uNight);
   gl_FragColor = vec4(col, a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -233,6 +370,7 @@ export class Pan3DView {
     this.buildPanRig();
     this.buildBed();
     this.buildInstances();
+    this.buildPanWater();
     this.buildHands();
     this.geo = {
       rocks: [1, 2, 3, 4].map((s) => lumpGeometry(s * 7.3, 0.22, 1.2)),
@@ -286,7 +424,9 @@ export class Pan3DView {
     this.scene.add(this.streamBed);
 
     this.waterU = {
-      uTime: { value: 0 }, uShake: { value: 0 }, uSwirl: { value: 0 }, uMud: { value: 0 }, uNight: { value: 0 }, uFlow: { value: 0 }, uPanOn: { value: 1 }, uSed: { value: 0 }, uSedCol: { value: new THREE.Color('#b89c74') },
+      uTime: { value: 0 }, uNight: { value: 0 }, uPanOn: { value: 1 }, uSed: { value: 0 }, uSedCol: { value: new THREE.Color('#b89c74') },
+      uRip: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, -99, 0)) },
+      uPour: { value: new THREE.Vector4(0, -1.2, 0.1, 0) }, uPourDir: { value: new THREE.Vector2(0, -1) },
       uShallow: { value: new THREE.Color('#3f7f8f') }, uDeep: { value: new THREE.Color('#24505c') },
       uSun: { value: new THREE.Vector3(-2.6, 5.2, -2.2).normalize() }, uSky: { value: new THREE.Color('#bcd9e8') },
       uLampCol: { value: new THREE.Color(0, 0, 0) }, uLampPos: { value: new THREE.Vector3(0, 1, 0) },
@@ -352,10 +492,6 @@ export class Pan3DView {
       for (let i = 0; i < 26; i++) { const x = R() * S; const y = R() * S; const rr = 4 + R() * 12; const gr = c.createRadialGradient(x, y, 0, x, y, rr); gr.addColorStop(0, 'rgba(40,40,40,0.5)'); gr.addColorStop(1, 'rgba(40,40,40,0)'); c.fillStyle = gr; c.fillRect(x - rr, y - rr, rr * 2, rr * 2); }
     }, false);
     this.brushed.repeat.set(5, 1);
-    // een laagje water dat in de opgetilde pan blijft staan
-    this.puddle = new THREE.Mesh(new THREE.CircleGeometry(0.62, 40), new THREE.MeshStandardMaterial({ color: 0x9fd0dd, transparent: true, opacity: 0.2, roughness: 0.03, metalness: 0.2, depthWrite: false, envMapIntensity: 2 }));
-    this.puddle.rotation.x = -Math.PI / 2; this.puddle.position.y = 0.035; this.puddle.renderOrder = 4;
-    this.spinG.add(this.puddle);
     this.armsMat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, alphaTest: 0.5, transparent: false });
     this.arms = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.armsMat);
     this.arms.rotation.x = -Math.PI / 2; this.arms.castShadow = true; this.arms.visible = false;
@@ -522,6 +658,173 @@ export class Pan3DView {
     this.specks.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.specks.frustumCulled = false;
   }
 
+  // ---------- Water in de pan, de straal over de rand, druppels en kringen ----------
+  buildPanWater() {
+    // het wateroppervlak in de pan: een schijf tot en met de rand, hoogte komt uit de simulatie
+    const rings = 34; const segs = 80; const RMAX = 1.04;
+    const pos = new Float32Array((rings + 1) * segs * 3); const idx = [];
+    for (let i = 0; i <= rings; i++) for (let j = 0; j < segs; j++) {
+      const r = Math.pow(i / rings, 0.85) * RMAX; const a = (j / segs) * TAU; const k = i * segs + j;
+      pos[k * 3] = Math.cos(a) * r; pos[k * 3 + 2] = Math.sin(a) * r;
+      if (i < rings) { const a1 = i * segs + ((j + 1) % segs); idx.push(k, a1, k + segs, a1, a1 + segs, k + segs); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(idx);
+    const WU = this.waterU;
+    this.panWU = {
+      uH: { value: -1 }, uSlope: { value: new THREE.Vector2() }, uTime: WU.uTime, uShake: { value: 0 }, uSlosh: { value: 0 },
+      uMud: { value: 0 }, uNight: WU.uNight, uFlow: { value: 0 }, uSed: WU.uSed, uPourDirL: { value: new THREE.Vector2(0, -1) },
+      uShallow: WU.uShallow, uSun: WU.uSun, uSky: WU.uSky, uLampCol: WU.uLampCol, uLampPos: WU.uLampPos, uSedCol: WU.uSedCol,
+    };
+    this.panWater = new THREE.Mesh(g, new THREE.ShaderMaterial({ vertexShader: PANW_VERT, fragmentShader: PANW_FRAG, uniforms: this.panWU, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    this.panWater.frustumCulled = false; this.panWater.renderOrder = 6;
+    this.tiltG.add(this.panWater);
+
+    // het vlies water dat over de rand valt: een strook die elk beeld opnieuw wordt gelegd
+    const NA = SHEET_A; const NL = SHEET_L;
+    const sg = new THREE.BufferGeometry();
+    const sp = new Float32Array(NA * NL * 3); const sa = new Float32Array(NA * NL); const sl = new Float32Array(NA * NL); const stt = new Float32Array(NA * NL);
+    const si = [];
+    for (let a = 0; a < NA; a++) for (let l = 0; l < NL; l++) {
+      const k = a * NL + l; sa[k] = a / (NA - 1); sl[k] = l / (NL - 1);
+      if (a < NA - 1 && l < NL - 1) si.push(k, k + NL, k + 1, k + 1, k + NL, k + NL + 1);
+    }
+    sg.setAttribute('position', new THREE.BufferAttribute(sp, 3).setUsage(THREE.DynamicDrawUsage));
+    sg.setAttribute('aAcross', new THREE.BufferAttribute(sa, 1));
+    sg.setAttribute('aAlong', new THREE.BufferAttribute(sl, 1));
+    sg.setAttribute('aThick', new THREE.BufferAttribute(stt, 1).setUsage(THREE.DynamicDrawUsage));
+    sg.setIndex(si);
+    this.sheetU = { uTime: WU.uTime, uNight: WU.uNight, uSed: WU.uSed, uStreams: { value: 8 }, uShallow: WU.uShallow, uSun: WU.uSun, uSky: WU.uSky, uSedCol: WU.uSedCol };
+    this.sheet = new THREE.Mesh(sg, new THREE.ShaderMaterial({ vertexShader: SHEET_VERT, fragmentShader: SHEET_FRAG, uniforms: this.sheetU, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    this.sheet.frustumCulled = false; this.sheet.renderOrder = 7; this.sheet.visible = false;
+    this.scene.add(this.sheet);
+    this.sheetEnd = new Float32Array(NA * 7); // per baan: landingsplek (x, z), snelheid bij de rand (x, y, z), valtijd, waterhoogte
+
+    // losse druppels
+    this.drops = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 7, 5), new THREE.MeshStandardMaterial({ color: 0xcfe6ea, roughness: 0.06, metalness: 0, transparent: true, opacity: 0.66, envMapIntensity: 1.6, depthWrite: false }), DROPS_MAX);
+    this.drops.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.drops.frustumCulled = false; this.drops.count = 0; this.drops.renderOrder = 8;
+    this.scene.add(this.drops);
+    this.dropList = [];
+    this.ripN = 0; this._ripT = 0; this._dropT = 0; this._lastDip = 0; this._ripAt = -9;
+  }
+
+  /** Een kring in de beek, op de plek waar iets in het water valt. */
+  addRipple(x, z, strength, time) {
+    const r = this.waterU.uRip.value[this.ripN++ % 8];
+    r.set(x, z, time, strength);
+    this._ripAt = time;
+  }
+
+  addDrop(x, y, z, vx, vy, vz, s) {
+    if (this.dropList.length >= DROPS_MAX) return;
+    this.dropList.push({ x, y, z, vx, vy, vz, s, t: 0 });
+  }
+
+  updateWater(pan, dt, st, sieve) {
+    const W = pan.water; const U = this.waterU; const PU = this.panWU;
+    const washing = (st === 'pan' || st === 'ready');
+    const k = (pan.Rp || 1) / (pan.Rl || 1);
+    const t = U.uTime.value;
+    // het water in de pan
+    const under = pan.dip > 0 && Math.sin(Math.PI * Math.min(1, pan.dip)) > 0.8;
+    this.panWater.visible = !sieve && st !== 'empty' && W.v > 1e-4 && !under;
+    PU.uH.value = W.h; PU.uSlope.value.set(W.ax, W.az);
+    PU.uShake.value = washing ? Math.min(1, pan.shake || 0) : 0;
+    PU.uSlosh.value = W.slosh;
+    PU.uFlow.value = washing ? Math.min(1, W.flow) : 0;
+    PU.uPourDirL.value.set(Math.cos(W.dir), Math.sin(W.dir));
+
+    // de straal: van elk stukje rand waar het water overheen komt, een baan door de lucht tot in de beek
+    const NA = SHEET_A; const NL = SHEET_L;
+    const pouring = washing && !(pan.dip > 0) && W.head > 0.004 && W.half > 0.02;
+    this.sheet.visible = pouring;
+    let lx = 0; let lz = 0; let lw = 0; let dx = 0; let dz = 0; let minX = 1e9; let maxX = -1e9; let minZ = 1e9; let maxZ = -1e9;
+    if (pouring) {
+      const pos = this.sheet.geometry.attributes.position; const th = this.sheet.geometry.attributes.aThick;
+      const M = this.tiltG.matrixWorld; const v = this._v; const d = this._s; const E = this.sheetEnd;
+      const half = Math.min(W.half, 2.6);
+      for (let a = 0; a < NA; a++) {
+        const u = (a / (NA - 1)) * 2 - 1;
+        const ang = W.dir + u * half;
+        const hd = W.headAt(ang) * (1 - Math.pow(Math.abs(u), 6)); // de zijkanten lopen dun uit
+        const c = Math.cos(ang); const s = Math.sin(ang);
+        // eerst als dun laagje over de omgekrulde rand heen (binnenkant -> buitenkant), daarna vrije val
+        v.set(c * 1.0, RIM_Y + hd * 0.7, s * 1.0).applyMatrix4(M);
+        pos.setXYZ(a * NL, v.x, v.y, v.z); th.setX(a * NL, hd);
+        v.set(c * 1.105, H + 0.004 + hd * 0.4, s * 1.105).applyMatrix4(M);
+        d.set(c, 0, s).transformDirection(M); // naar buiten, langs de (gekantelde) rand
+        const v0 = (0.3 + 1.7 * Math.sqrt(hd)) * k;
+        const vx = d.x * v0; const vy = d.y * v0; const vz = d.z * v0;
+        const y0 = Math.max(0.002, v.y);
+        const tEnd = (vy + Math.sqrt(vy * vy + 2 * GRAV * y0)) / GRAV;
+        for (let l = 1; l < NL; l++) {
+          const tt = tEnd * ((l - 1) / (NL - 2)); const q = a * NL + l;
+          pos.setXYZ(q, v.x + vx * tt, v.y + vy * tt - 0.5 * GRAV * tt * tt, v.z + vz * tt);
+          th.setX(q, hd);
+        }
+        const ex = v.x + vx * tEnd; const ez = v.z + vz * tEnd;
+        E[a * 7] = ex; E[a * 7 + 1] = ez; E[a * 7 + 2] = vx; E[a * 7 + 3] = vy; E[a * 7 + 4] = vz; E[a * 7 + 5] = tEnd; E[a * 7 + 6] = hd;
+        lx += ex * hd; lz += ez * hd; lw += hd; dx += d.x * hd; dz += d.z * hd;
+        if (hd > 0.0005) { minX = Math.min(minX, ex); maxX = Math.max(maxX, ex); minZ = Math.min(minZ, ez); maxZ = Math.max(maxZ, ez); }
+      }
+      pos.needsUpdate = true; th.needsUpdate = true;
+      // straaltjes van ongeveer gelijke breedte, hoe breed de overloop ook is
+      this.sheetU.uStreams.value = Math.max(4, half * 2 * 14);
+    }
+    const flow = pouring ? Math.min(1, W.flow) : 0;
+    if (pouring && lw > 0) {
+      const dl = Math.hypot(dx, dz) || 1;
+      U.uPour.value.set(lx / lw, lz / lw, Math.max(0.04, Math.hypot(maxX - minX, maxZ - minZ) * 0.5), flow);
+      U.uPourDir.value.set(dx / dl, dz / dl);
+      // kringen en druppels, vaker naarmate er meer water valt
+      const E = this.sheetEnd;
+      const pick = () => { for (let i = 0; i < 6; i++) { const a = (Math.random() * NA) | 0; if (E[a * 7 + 6] > 0.0008) return a; } return -1; };
+      this._ripT += dt * (1.6 + 2.2 * flow);
+      while (this._ripT >= 1) { this._ripT--; const a = pick(); if (a >= 0) this.addRipple(E[a * 7], E[a * 7 + 1], 0.25 + 0.5 * flow, t); }
+      this._dropT += dt * (14 + 70 * flow);
+      while (this._dropT >= 1) {
+        this._dropT--;
+        const a = pick(); if (a < 0) continue;
+        const o = a * 7; const sz = (0.007 + Math.random() * 0.012) * k;
+        if (Math.random() < 0.6) {
+          // een druppel die halverwege uit het vlies loskomt
+          const tt = E[o + 5] * (0.25 + Math.random() * 0.6);
+          const p = this.sheet.geometry.attributes.position; const q = a * NL + 1;
+          this.addDrop(p.getX(q) + E[o + 2] * tt, p.getY(q) + E[o + 3] * tt - 0.5 * GRAV * tt * tt, p.getZ(q) + E[o + 4] * tt,
+            E[o + 2] + (Math.random() - 0.5) * 0.3, E[o + 3] - GRAV * tt + (Math.random() - 0.5) * 0.2, E[o + 4] + (Math.random() - 0.5) * 0.3, sz);
+        } else {
+          // een spatje dat opspringt waar de straal de beek raakt
+          const sp = (0.25 + Math.random() * 0.5) * (0.5 + flow);
+          const an = Math.random() * TAU;
+          this.addDrop(E[o], 0.005, E[o + 1], Math.cos(an) * sp * 0.6 + E[o + 2] * 0.25, 0.5 + Math.random() * 1.1 * (0.4 + flow), Math.sin(an) * sp * 0.6 + E[o + 4] * 0.25, sz * 0.8);
+        }
+      }
+    } else {
+      U.uPour.value.w += (0 - U.uPour.value.w) * Math.min(1, dt * 8);
+    }
+    // bijvullen: de pan gaat even de beek in en komt er vol weer uit
+    const dip = pan.dip || 0;
+    if (dip > 0.3 && this._lastDip <= 0.3) {
+      const c = this.panRoot.position;
+      this.addRipple(c.x, c.z, 1, t);
+      for (let i = 0; i < 10; i++) { const an = Math.random() * TAU; const r = 0.9 * k; this.addDrop(c.x + Math.cos(an) * r, 0.01, c.z + Math.sin(an) * r, Math.cos(an) * 0.5, 0.8 + Math.random() * 0.9, Math.sin(an) * 0.5, (0.01 + Math.random() * 0.012) * k); }
+    }
+    this._lastDip = dip;
+
+    // druppels: vrije val, weg zodra ze het water raken
+    const m = this._m; const q = this._q.identity(); const s = this._s; const v = this._v;
+    let n = 0;
+    for (const dr of this.dropList) {
+      dr.t += dt; dr.vy -= GRAV * dt; dr.x += dr.vx * dt; dr.y += dr.vy * dt; dr.z += dr.vz * dt;
+      if (dr.y < 0 && dr.vy < 0) { dr.dead = true; if (t - this._ripAt > 0.4 && Math.random() < 0.3) this.addRipple(dr.x, dr.z, 0.16, t); continue; }
+      if (dr.t > 2.5) { dr.dead = true; continue; }
+      const st2 = 1 + Math.min(1.4, Math.abs(dr.vy) * 0.35); // uitgerekt in de valrichting
+      s.set(dr.s, dr.s * st2, dr.s); v.set(dr.x, dr.y, dr.z); m.compose(v, q, s); this.drops.setMatrixAt(n++, m);
+    }
+    if (this.dropList.some((dr) => dr.dead)) this.dropList = this.dropList.filter((dr) => !dr.dead);
+    this.drops.count = n; this.drops.instanceMatrix.needsUpdate = true;
+  }
+
   color(str) {
     let c = this.colors.get(str);
     if (!c) { c = new THREE.Color(); try { c.setStyle(str.startsWith('rgba') ? str.replace(/rgba\(([^,]+),([^,]+),([^,]+),[^)]+\)/, 'rgb($1,$2,$3)') : str); } catch { c.set('#888'); } this.colors.set(str, c); }
@@ -553,8 +856,11 @@ export class Pan3DView {
     const Rl = pan?.Rl || Math.min(this.w * 0.37, this.h * 0.46) / 1.12;
     const d = (this.h / 2) / (Math.tan((cam.fov * Math.PI) / 360) * Rl * (this.zoom || 1));
     const el = (CAM_ELEV * Math.PI) / 180;
-    cam.position.set(0, 0.05 + d * Math.sin(el), d * Math.cos(el));
-    cam.lookAt(0, 0.05, 0);
+    // de camera volgt de hoogte van de pan; bij het spoelen kijkt hij iets verder de beek in,
+    // zodat je ziet waar het water voorbij de rand terechtkomt
+    const oy = this.camY || 0; const oz = this.camZ || 0;
+    cam.position.set(0, 0.05 + oy + d * Math.sin(el), oz + d * Math.cos(el));
+    cam.lookAt(0, 0.05 + oy, oz);
     cam.setViewOffset(this.w, this.h, 0, this.h * CAM_SHIFT, this.w, this.h);
     cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
   }
@@ -571,8 +877,10 @@ export class Pan3DView {
     this.sieveG.rotation.z = -wx * 0.9;
     const k = (pan.Rp || Rl) / Rl;
     this.panRoot.scale.setScalar(k);
-    this.panRoot.position.set(wx, this.panY * k, wz);
-    this.tiltG.rotation.set(-(pan.tilt || 0) * MAX_TILT, 0, -(pan.side || 0) * 0.3 - wx * 0.25);
+    // bijvullen: de pan zakt even onder water en komt weer omhoog
+    const dip = pan.dip > 0 ? Math.sin(Math.PI * Math.min(1, pan.dip)) : 0;
+    this.panRoot.position.set(wx, (this.panY + (DIP_Y - this.panY) * dip * dip) * k, wz);
+    this.tiltG.rotation.set(-(pan.tilt || 0) * MAX_TILT, 0, -(pan.side || 0) * SIDE_TILT - wx * 0.25);
     this.spinG.rotation.y = -(pan.rot || 0);
     this.sieveG.updateMatrixWorld(true); this.panRoot.updateMatrixWorld(true);
   }
@@ -664,8 +972,8 @@ export class Pan3DView {
     this.bedThick = reveal ? 0.035 : 0.115;
     for (const g of pan.grains) {
       let w = (g.s * g.s) / 6;
-      // zwart zand is fijn: in de laatste stap alleen losse spikkels, daarvoor een dun laagje
-      if (g.kind === 'black' && !sieve) { if (reveal) continue; w *= 0.25; }
+      // zwart zand is fijn: losse spikkels, geen laag in het zandbed
+      if (g.kind === 'black' && !sieve) continue;
       if (sieve) { if (g.fall !== null) w *= Math.max(0, 1 - g.fall / 0.35) * (pan.stage === 'stones' ? 0.2 : 1); } else w *= Math.max(0, g.a ?? 1);
       if (w <= 0) continue;
       const c = this.color(g.c);
@@ -714,10 +1022,15 @@ export class Pan3DView {
     const sieve = st === 'sieve' || st === 'stones';
     const dt = Math.min(0.05, Math.max(0, pan.time - (this._lastT ?? pan.time))); this._lastT = pan.time;
     if (this.panKey !== o.pan.key) this.buildPan(o.pan);
-    const target = st === 'reveal' ? LIFT_Y : BASE_Y;
+    const target = st === 'reveal' ? LIFT_Y : st === 'pan' || st === 'ready' ? WASH_Y : BASE_Y;
     this.panY += (target - this.panY) * Math.min(1, dt * 4.5);
     const zt = this.zoomFor(pan);
-    if (Math.abs(zt - this.zoom) > 0.0005) { this.zoom += (zt - this.zoom) * Math.min(1, dt * 6); if (Math.abs(zt - this.zoom) < 0.002) this.zoom = zt; this.placeCamera(pan); }
+    if (Math.abs(zt - this.zoom) > 0.0005) { this.zoom += (zt - this.zoom) * Math.min(1, dt * 6); if (Math.abs(zt - this.zoom) < 0.002) this.zoom = zt; }
+    const kc = (pan.Rp || 1) / (pan.Rl || 1); const washCam = st === 'pan' || st === 'ready' ? 1 : 0;
+    this.camWash = (this.camWash || 0) + (washCam - (this.camWash || 0)) * Math.min(1, dt * 3);
+    this.camY = sieve ? 0 : (clamp(this.panY, BASE_Y, WASH_Y) - BASE_Y) * kc;
+    this.camZ = -0.2 * kc * this.camWash;
+    this.placeCamera(pan);
     this._syncT = -1; this.sync(pan);
     const parent = sieve ? this.sieveG : this.spinG;
     const px = 1 / R; // schermpunten naar pan-eenheden
@@ -820,7 +1133,6 @@ export class Pan3DView {
       const kk = 1.12 / a.r; const S = 1024 * kk;
       this.arms.scale.set(S, S, 1); this.arms.position.set((512 - a.cx) * kk, H + 0.07, (512 - a.cy) * kk); this.arms.visible = !handsReady;
     }
-    this.puddle.visible = st === 'reveal';
 
     // licht: dag, avond, lampen
     const night = o.night || 0; const L = pan.lightNow(o);
@@ -836,18 +1148,19 @@ export class Pan3DView {
     if (L?.key === 'stormlamp') { U.uLampCol.value.set(0xffa64a).multiplyScalar(lampA * 2.2); U.uLampPos.value.copy(this.lamp.position); } else if (L) { U.uLampCol.value.set(L.key === 'uvlamp' ? 0x9a78ff : 0xfff6e0).multiplyScalar(lampA * 1.6); U.uLampPos.value.set(0, 0.9, 0); } else U.uLampCol.value.set(0, 0, 0);
 
     // water
-    U.uTime.value = pan.time % 600;
-    U.uShake.value = st === 'pan' || st === 'ready' ? Math.min(1, pan.shake) : sieve ? 0 : 0;
-    U.uSwirl.value = st === 'reveal' ? 0 : Math.min(1, (pan.shake || 0) * 0.4);
-    U.uMud.value += ((st === 'soak' ? 0.35 + 0.5 * (pan.lumps.filter((l) => l.hp > 0).length / Math.max(1, pan.lumps.length)) : st === 'pan' ? 0.12 * pan.meters().sand : 0) - U.uMud.value) * Math.min(1, dt * 3);
+    const wt = pan.time % 3600;
+    if (wt < U.uTime.value) { for (const r of U.uRip.value) r.z -= 3600; this._ripAt -= 3600; }
+    U.uTime.value = wt;
+    const mud = this.panWU.uMud;
+    mud.value += ((st === 'soak' ? 0.35 + 0.5 * (pan.lumps.filter((l) => l.hp > 0).length / Math.max(1, pan.lumps.length)) : st === 'pan' ? 0.12 * pan.meters().sand : 0) - mud.value) * Math.min(1, dt * 3);
     U.uNight.value = night;
-    U.uFlow.value = st === 'pan' || st === 'ready' ? clamp(((pan.tilt || 0) - 0.25) / 0.75, 0, 1) : 0;
     U.uSed.value = pan.sed || 0;
     if (o.location?.sand) U.uSedCol.value.copy(this.color(o.location.sand[0]));
     U.uPanOn.value = sieve ? 0 : 1;
     U.uPanInv.value.copy(this.tiltG.matrixWorld).invert();
     if (o.water) { U.uShallow.value.copy(this.color(o.water[0])); U.uDeep.value.copy(this.color(o.water[1])); }
     this.streamBed.material.color.copy(U.uShallow.value).lerp(this._c.set(0xffffff), 0.45);
+    this.updateWater(pan, dt, st, sieve);
 
     this.renderer.render(this.scene, this.camera);
 

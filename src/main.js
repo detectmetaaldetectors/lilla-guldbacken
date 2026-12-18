@@ -195,6 +195,7 @@ const pan = new Pan($('#pan'), {
   onMeter: (m) => updateMeters(m),
   onLoss: () => toast(t('toast.loss')),
   onWashedOut: () => toast(t('toast.washedOut')),
+  onDry: () => toast(t('toast.dry')),
   onCovered: () => {
     if (Date.now() - lastCoveredToast > 2500) { lastCoveredToast = Date.now(); toast(t('toast.covered')); }
   },

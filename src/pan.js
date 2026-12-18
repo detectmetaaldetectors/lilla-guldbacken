@@ -3,6 +3,7 @@
 // (water en licht zand stromen over de voorrand), 5 rondjes draaien en het goud opzuigen.
 import { FINDS, LIGHTS } from './data.js';
 import { artImage } from './art.js';
+import { PanWater, MAX_TILT, SIDE_TILT } from './water.js';
 
 // De armen van de speler: twee tekeningen, passend bij de kleine en de grote pan.
 // cx, cy, r = midden en straal van de pan in de tekening (1024 x 1024).
@@ -101,6 +102,7 @@ export class Pan {
     this.stage = 'empty';
     this.grains = []; this.pebbles = []; this.finds = []; this.stones = []; this.lumps = []; this.roots = [];
     this.fx = []; this.floaters = []; this.plume = []; this.sed = 0;
+    this.water = new PanWater(); this.dip = 0; this.flow = 0;
     this.time = 0;
     this.shake = 0; this.tilt = 0; this.touchTilt = 0; this.holdShake = false; this.holdTilt = false; this.holdSieve = false; this.holdKnead = false;
     this.sensorTilt = 0;
@@ -166,7 +168,7 @@ export class Pan {
   /** 3D-weergave aan (een Pan3DView) of uit (null): dan tekent de pan weer in 2D. */
   setView(view) { this.view = view || null; this._needView = true; }
 
-  stop() { this.running = false; cancelAnimationFrame(this.raf); audio.setSwirl(0); }
+  stop() { this.running = false; cancelAnimationFrame(this.raf); audio.setSwirl(0); audio.setPour(0); }
 
   setStage(s) {
     if (s === this.stage) return;
@@ -258,6 +260,7 @@ export class Pan {
     this.lostThisPan = 0;
     this.warnedLoss = false;
     clearTimeout(this._washT); this._washT = null;
+    this.water.fill(0); this.dip = 0; this._dryT = 0; this._dryAt = -99;
     this.shake = 0; this.tilt = 0; this.touchTilt = 0; this.energy = 0; this.swirlTotal = 0;
     audio.scoop();
     this.splash(this.cx, this.cy, 14, '#b89c74');
@@ -449,6 +452,7 @@ export class Pan {
     for (const g of this.grains) { const [x, y] = inDisk(0.8); g.x = x; g.y = y; g.fall = null; g.a = 1; }
     this.splash(this.cx, this.cy, 22, '#9fc7d6');
     audio.scoop();
+    this.water.fill(1);
     this.setStage('soak');
   }
 
@@ -502,6 +506,7 @@ export class Pan {
       }
     }
     this.tilt = 0; this.touchTilt = 0; this.shake = 0;
+    this.water.fill(0.1); this.dip = 0;
     this.swirlTotal = 0;
     this.rotTarget = this.rot + angDiff(0, this.rot);
     if (this.zones && this.dust) this.startDust();
@@ -701,6 +706,13 @@ export class Pan {
   }
 
 
+  // Het water in de pan volgt de stand van de pan (dezelfde hoeken als waarmee de pan getekend wordt).
+  stepWater(dt, shake, level = false) {
+    const rx = level ? 0 : -(this.tilt || 0) * MAX_TILT;
+    const rz = -(this.side || 0) * SIDE_TILT - ((this.wobX || 0) / (this.Rl || 1)) * 0.25;
+    this.water.step(dt, rx, rz, shake, this.time);
+  }
+
   // ---------- Natuurkunde ----------
   update(dt) {
     this.time += dt;
@@ -749,10 +761,23 @@ export class Pan {
       const target = Math.max(this.touchTilt, this.holdTilt ? 1 : 0, this.sensorTilt || 0);
       this.tilt += (target - this.tilt) * Math.min(1, dt * 6);
       const T = this.tilt;
-      const f = clamp((T - 0.25) / 0.75, 0, 1);
+      // Bijvullen: ligt de pan weer vlak en is er water uit, dan dompel je hem even in de beek.
+      if (this.dip > 0) {
+        this.dip += dt / 0.9;
+        if (this.dip >= 0.45 && !this._dipFilled) { this._dipFilled = true; this.water.fill(1); audio.scoop(); audio.buzz(8); }
+        if (this.dip >= 1) this.dip = 0;
+      } else if (target < 0.08 && T < 0.1 && this.water.frac < 0.97) { this.dip = 0.001; this._dipFilled = false; }
+      // zonder 3D-beeld is de onderdompeling niet te zien: dan gaat bijvullen vlot
+      if (this.dip > 0 && !this.view) this.dip += dt / 0.4;
+      this.stepWater(dt, S, this.dip > 0);
+      // Het zand spoelt alleen mee met water dat echt over de rand stroomt: geen water, geen spoelen.
+      const f = this.dip > 0 ? 0 : clamp(this.water.flow, 0, 1);
+      // gekanteld, maar er komt geen water meer: na een seconde een hint (hooguit eens per 25 seconden)
+      this._dryT = target > 0.2 && T > 0.2 && this.dip === 0 && this.water.flow < 0.03 ? (this._dryT || 0) + dt : 0;
+      if (this._dryT > 1.1 && this.time - (this._dryAt ?? -99) > 25) { this._dryAt = this.time; this.hooks.onDry?.(); }
       this.wobX = Math.sin(this.time * 32) * Math.min(7, S * 5);
       this.wobY = 0;
-      const wash = 0.55 * o.pan.wash * (this.large ? LARGE.washSpeed : 1);
+      const wash = 0.85 * o.pan.wash * (this.large ? LARGE.washSpeed : 1);
       const zonesOn = this.zones;
       const uvGems = this.lightNow(o)?.key === 'uvlamp';
       // het water stroomt op het scherm naar boven; in de (gedraaide) pan is dat een andere richting
@@ -828,7 +853,8 @@ export class Pan {
           if (Math.random() < 0.35) this.plume.push({ x: x + rand(-6, 6) * u, y, vx: Math.cos(a) * rand(6, 20) * u, vy: -rand(34, 70) * u, r0: rand(0.8, 1.6), r1: 0, life: rand(0.7, 1.3), t: 0, fleck: true, ph: Math.random() * TAU });
         }
       }
-      audio.setSwirl(Math.min(1, S * 0.7 + f));
+      audio.setSwirl(Math.min(1, S * 0.7 + this.water.slosh * 0.5));
+      audio.setPour(this.dip > 0 ? 0 : this.water.flow);
       const m = this.meters();
       if (zonesOn && this.dust) this.updateDust(f, m.sand, dt);
       const ready = m.sand < 0.12 && !this.pebbles.some((p) => !p.out);
@@ -916,7 +942,11 @@ export class Pan {
     for (const fd of this.finds) { if (fd.taken) fd.taken.t += dt; if (fd.lost) fd.lost.t += dt; }
     if (this.sieveFinds) for (const fd of this.sieveFinds) if (fd.taken) fd.taken.t += dt;
     for (const e of this.fx) { e.t += dt; e.x += e.vx * dt; e.y += e.vy * dt; e.vy += 300 * dt; }
-    if (st !== 'pan' && st !== 'ready') { this.flow = 0; this.sed *= Math.exp(-dt * 1.1); }
+    if (st !== 'pan' && st !== 'ready') {
+      this.flow = 0; this.dip = 0; this.sed *= Math.exp(-dt * 1.1);
+      if (st === 'soak' || st === 'reveal') this.stepWater(dt, 0);
+      audio.setPour(0);
+    }
     for (const e of this.plume) { e.t += dt; e.x += (e.vx + Math.sin(this.time * 1.7 + e.ph) * 5) * dt; e.y += e.vy * dt; e.vx *= Math.exp(-dt * 0.5); e.vy *= Math.exp(-dt * 0.35); }
     if (this.plume.length) this.plume = this.plume.filter((e) => e.t < e.life);
     this.fx = this.fx.filter((e) => e.t < e.life);

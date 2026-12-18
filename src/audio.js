@@ -71,6 +71,62 @@ export function setSwirl(amount) {
   waterGain.gain.setTargetAtTime(v, ctx.currentTime, 0.08);
 }
 
+// Water dat uit de pan in de beek valt: een dun straaltje klinkt hoog en zacht,
+// een volle straal voller en lager. Gemaakt van dezelfde ruis, met een eigen filter.
+let pour = null; let pourGain = null; let pourFilter = null; let pourSet = -1; let nextDrip = 0;
+function startPour() {
+  if (pour || !ensure()) return;
+  pour = ctx.createBufferSource();
+  pour.buffer = noiseBuffer(2.3);
+  pour.loop = true;
+  pourFilter = ctx.createBiquadFilter();
+  pourFilter.type = 'bandpass';
+  pourFilter.frequency.value = 2600;
+  pourFilter.Q.value = 0.9;
+  const hp = ctx.createBiquadFilter();
+  hp.type = 'highpass'; hp.frequency.value = 500;
+  pourGain = ctx.createGain();
+  pourGain.gain.value = 0;
+  pour.connect(pourFilter).connect(hp).connect(pourGain).connect(master);
+  pour.start();
+}
+
+/** Hoeveel water er over de rand stroomt (0 = niets, 1 = volle straal). */
+export function setPour(amount) {
+  if (!ctx) return;
+  let a = Math.max(0, Math.min(1.2, amount));
+  if (a < 0.03) a = 0; // een laatste dun laagje maakt geen geluid
+  if (a === 0 && !pour) return;
+  startPour();
+  const t = ctx.currentTime;
+  if (Math.abs(a - pourSet) > 0.01 || (a === 0 && pourSet !== 0)) {
+    pourSet = a;
+    pourGain.gain.setTargetAtTime(a === 0 ? 0 : 0.04 + 0.3 * Math.min(1, a), t, 0.07);
+    pourFilter.frequency.setTargetAtTime(3000 - 1500 * Math.min(1, a), t, 0.1);
+  }
+  // losse druppels: vooral bij een dun straaltje, als de straal uiteenvalt
+  if (a > 0.01 && t >= nextDrip) {
+    nextDrip = t + (0.05 + Math.random() * 0.22) / (0.4 + a);
+    drip(0.35 + 0.65 * (1 - Math.min(1, a)));
+  }
+}
+
+/** Eén druppel die in het water valt: een kort, snel stijgend toontje. */
+export function drip(vol = 0.5) {
+  if (!ensure()) return;
+  const t = ctx.currentTime;
+  const o = ctx.createOscillator(); const g = ctx.createGain();
+  const f0 = 700 + Math.random() * 900;
+  o.type = 'sine';
+  o.frequency.setValueAtTime(f0, t);
+  o.frequency.exponentialRampToValueAtTime(f0 * (1.5 + Math.random() * 0.5), t + 0.05);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.035 * vol, t + 0.006);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
+  o.connect(g).connect(master);
+  o.start(t); o.stop(t + 0.09);
+}
+
 function tone(freq, start, dur, type = 'sine', vol = 0.25) {
   const o = ctx.createOscillator();
   const g = ctx.createGain();
