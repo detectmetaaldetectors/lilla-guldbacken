@@ -1,10 +1,14 @@
-# Bouwt het spel bij elke push naar main en zet het op GitHub Pages.
+# Zet beide versies van het spel op GitHub Pages, elk in een eigen map:
+#   /3d/  = tak LillaGuldbacken_3d
+#   /2d/  = tak LillaGuldbacken_2d
+# met een keuzepagina ervoor. Draait bij elke push naar LillaGuldbacken_3d,
+# of met de hand via Actions > GitHub Pages > Run workflow.
 # (Netlify bouwt los hiervan via netlify.toml.)
 name: GitHub Pages
 
 on:
   push:
-    branches: [main]
+    branches: [LillaGuldbacken_3d]
   workflow_dispatch:
 
 permissions:
@@ -21,15 +25,49 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: LillaGuldbacken_3d
+          path: v3d
+      - uses: actions/checkout@v4
+        with:
+          ref: LillaGuldbacken_2d
+          path: v2d
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: npm
-      - run: npm ci
-      - run: npm run build
+
+      - name: Bouw de 3D-versie
+        working-directory: v3d
+        run: npm ci && npm run build
+
+      - name: Bouw de 2D-versie
+        working-directory: v2d
+        run: npm ci && npm run build
+
+      # Beide versies staan op hetzelfde adres. Zonder deze stap zouden ze dezelfde
+      # spelstand, taalkeuze en offline-opslag delen. De 2D-versie krijgt daarom
+      # eigen namen; de broncode van de 2D-tak blijft ongewijzigd.
+      - name: Geef de 2D-versie een eigen spelstand en offline-opslag
+        working-directory: v2d/dist
+        run: |
+          grep -q "lilla-guldbacken-v1" assets/*.js
+          grep -q "guldbacken-" sw.js
+          sed -i -E 's/lilla-guldbacken-(v1|lang)/lilla-guldbacken-2d-\1/g' assets/*.js
+          sed -i 's/guldbacken-/guldbacken2d-/g' sw.js
+          grep -q "lilla-guldbacken-2d-v1" assets/*.js
+          ! grep -q "lilla-guldbacken-v1" assets/*.js
+          grep -q "guldbacken2d-" sw.js
+
+      - name: Zet de site in elkaar
+        run: |
+          mkdir site
+          cp -r v3d/dist site/3d
+          cp -r v2d/dist site/2d
+          cp v3d/.github/pages/index.html site/index.html
+
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: site
 
   deploy:
     needs: build
