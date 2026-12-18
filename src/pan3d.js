@@ -19,6 +19,7 @@ const LIFT_Y = 0.42; // opgetilde pan in de laatste stap
 const SIEVE_Y = 0.2;
 const MAX_TILT = 0.42;
 const GRID = 36;
+const GRIT_MAX = 2600; // losse korrels: zand, plus de fijne spikkels van het zwarte zand
 // Camera: hoe groot de pan in beeld staat (deel van de breedte en hoogte van het beeld),
 // de kijkhoek van boven (graden) en hoeveel het beeld omhoog schuift zodat de handen eronder passen.
 const FILL_W = 0.43;
@@ -100,8 +101,8 @@ void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Positio
 const WATER_FRAG = /* glsl */`
 precision highp float;
 varying vec3 vW;
-uniform float uTime, uShake, uSwirl, uMud, uNight, uFlow, uPanOn;
-uniform vec3 uShallow, uDeep, uSun, uSky, uLampCol, uLampPos;
+uniform float uTime, uShake, uSwirl, uMud, uNight, uFlow, uPanOn, uSed;
+uniform vec3 uShallow, uDeep, uSun, uSky, uLampCol, uLampPos, uSedCol;
 uniform mat4 uPanInv;
 const float H = ${H.toFixed(3)};
 const float FLAT = ${FLAT.toFixed(3)};
@@ -138,7 +139,23 @@ void main() {
   vec2 rad = lp.xz / max(rl, 1e-3);
   float ang = atan(lp.z, lp.x);
   N.xz += inside * rad * (uShake * 0.3 * cos(rl * 44.0 - uTime * 15.0) + uSwirl * 0.16 * cos(ang * 3.0 + rl * 9.0 - uTime * 6.0));
-  N.xz *= 1.0 + 0.0 * ang;
+  // Uitgieten: het water stroomt over de voorrand (-z in de pan) de beek in.
+  // df = afstand voorbij de rand, lat = hoe ver uit het midden van de stroom.
+  // De stroom begint boven het voorste deel van de pan en waaiert voorbij de rand uit.
+  float zf = -lp.z;
+  float df = max(zf - 1.0, 0.0);
+  float fan = 0.55 + df * 0.6;
+  float lat = exp(-(lp.x * lp.x) / (fan * fan) * 1.4);
+  float along = smoothstep(0.05, 0.6, zf) * exp(-df * 0.9);
+  float turbA = noise(vec2(lp.x * 3.2, zf * 2.0 - uTime * 0.85));
+  float turbB = noise(vec2(lp.x * 7.5 + 3.0, zf * 4.6 - uTime * 1.5));
+  float outFlow = uPanOn * uFlow * along * lat;
+  // in de pan trekt het water in banen naar de voorrand
+  float toLip = inside * uFlow * smoothstep(0.05, 0.95, -lp.z);
+  float streakA = noise(vec2(lp.x * 8.0, lp.z * 2.4 + uTime * 2.2));
+  float streakB = noise(vec2(lp.x * 19.0 + 5.0, lp.z * 4.5 + uTime * 3.4));
+  N.x += (outFlow * 0.5 + toLip * 0.22) * (turbB - 0.5 + streakB - 0.5);
+  N.z += outFlow * 0.5 * (turbA - 0.5) + toLip * 0.3 * (streakA - 0.5);
   N = normalize(N);
   vec3 V = normalize(cameraPosition - vW);
   float fres = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
@@ -160,9 +177,20 @@ void main() {
   float aIn = mix(0.14, 0.86, uMud);
   vec3 col = mix(body, inCol, inside);
   float a = mix(aOut, aIn, inside);
-  // water dat over de voorrand stroomt
-  float pour = inside * uFlow * smoothstep(0.25, 1.0, -lp.z) * (0.5 + 0.5 * sin(lp.z * 42.0 + uTime * 18.0 + noise(p * 9.0) * 4.0));
-  col += pour * 0.35; a += pour * 0.3;
+  // stroomdraden in de pan, een dunne glanzende laag over de voorrand
+  float pour = toLip * smoothstep(0.52, 0.9, streakA * 0.6 + streakB * 0.5);
+  col += pour * 0.16; a += pour * 0.16;
+  float lip = uPanOn * uFlow * step(H, lp.y) * smoothstep(0.25, 0.9, -lp.z / max(rl, 1e-3)) * (1.0 - smoothstep(0.0, 0.06, abs(rl - 1.03)));
+  col += lip * (0.1 + 0.3 * streakB); a += lip * 0.3;
+  // en voorbij de rand een troebele wolk zand die met de beek wegdrijft en uitwaaiert
+  float cloud = outFlow * smoothstep(0.3, 0.85, turbA * 0.62 + turbB * 0.45 + 0.1);
+  // boven de pan blijft het zand eronder zichtbaar; in de beek is de wolk dichter
+  float sedA = clamp(cloud * uSed * 1.6, 0.0, 1.0) * mix(1.0, 0.62, inside);
+  // opgewerveld zand in water is donkerder en bruiner dan droog zand in de zon
+  vec3 sedCol = mix(uSedCol, vec3(0.36, 0.26, 0.16), 0.5) * (0.6 + 0.3 * turbB);
+  col = mix(col, sedCol, sedA * 0.9);
+  a = mix(a, 0.93, sedA * 0.8);
+  col += outFlow * (1.0 - sedA) * 0.05 * (0.4 + turbB);
   // schuimrandje waar de pan door het water steekt
   float nearRim = step(0.0, rimR) * (1.0 - smoothstep(0.0, 0.045, abs(rl - rimR)));
   // ruis rond de rand zonder naad: cos/sin van de hoek in plaats van de hoek zelf
@@ -258,7 +286,7 @@ export class Pan3DView {
     this.scene.add(this.streamBed);
 
     this.waterU = {
-      uTime: { value: 0 }, uShake: { value: 0 }, uSwirl: { value: 0 }, uMud: { value: 0 }, uNight: { value: 0 }, uFlow: { value: 0 }, uPanOn: { value: 1 },
+      uTime: { value: 0 }, uShake: { value: 0 }, uSwirl: { value: 0 }, uMud: { value: 0 }, uNight: { value: 0 }, uFlow: { value: 0 }, uPanOn: { value: 1 }, uSed: { value: 0 }, uSedCol: { value: new THREE.Color('#b89c74') },
       uShallow: { value: new THREE.Color('#3f7f8f') }, uDeep: { value: new THREE.Color('#24505c') },
       uSun: { value: new THREE.Vector3(-2.6, 5.2, -2.2).normalize() }, uSky: { value: new THREE.Color('#bcd9e8') },
       uLampCol: { value: new THREE.Color(0, 0, 0) }, uLampPos: { value: new THREE.Vector3(0, 1, 0) },
@@ -487,10 +515,10 @@ export class Pan3DView {
 
   buildInstances() {
     const g = new THREE.IcosahedronGeometry(1, 0);
-    this.grit = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ roughness: 0.85, flatShading: true }), 1100);
+    this.grit = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ roughness: 0.85, flatShading: true }), GRIT_MAX);
     this.grit.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.grit.frustumCulled = false;
     this.grit.setColorAt(0, new THREE.Color(1, 1, 1));
-    this.specks = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ color: 0xffc94f, metalness: 1, roughness: 0.25, flatShading: true, emissive: 0x4a3200, envMapIntensity: 2 }), 160);
+    this.specks = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ color: 0xffc94f, metalness: 1, roughness: 0.25, flatShading: true, emissive: 0x4a3200, envMapIntensity: 2 }), 200);
     this.specks.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.specks.frustumCulled = false;
   }
 
@@ -595,7 +623,7 @@ export class Pan3DView {
     const i = Math.floor((f.glint || 0) * 10);
     if (info.kind === 'gold') {
       m = new THREE.Mesh(this.geo.gold[i % 3], this.goldMat);
-      m.userData.shape = f.type === 'flake' ? [1.35, 0.28, 1.1] : f.type === 'grain' ? [1, 0.7, 0.9] : [1.15, 0.8, 1];
+      m.userData.shape = f.type === 'flake' ? [1.35, 0.28, 1.1] : f.type === 'grain' ? [1, 0.7, 0.9] : f.type === 'picker' ? [1.2, 0.6, 0.95] : [1.15, 0.8, 1];
     } else if (info.kind === 'gem') {
       m = new THREE.Mesh(this.geo.gem, new THREE.MeshStandardMaterial({ color: info.color, roughness: 0.06, metalness: 0.15, flatShading: true, transparent: true, opacity: 0.9, envMapIntensity: 2.4, emissive: 0x000000 }));
       m.userData.shape = [0.8, 1.15, 0.8]; m.userData.gem = true;
@@ -633,8 +661,11 @@ export class Pan3DView {
     dens.fill(0); cr.fill(0); cg.fill(0); cb.fill(0);
     const N = GRID; const reveal = pan.stage === 'reveal';
     const K = [0.0625, 0.125, 0.0625, 0.125, 0.25, 0.125, 0.0625, 0.125, 0.0625];
+    this.bedThick = reveal ? 0.035 : 0.115;
     for (const g of pan.grains) {
       let w = (g.s * g.s) / 6;
+      // zwart zand is fijn: in de laatste stap alleen losse spikkels, daarvoor een dun laagje
+      if (g.kind === 'black' && !sieve) { if (reveal) continue; w *= 0.25; }
       if (sieve) { if (g.fall !== null) w *= Math.max(0, 1 - g.fall / 0.35) * (pan.stage === 'stones' ? 0.2 : 1); } else w *= Math.max(0, g.a ?? 1);
       if (w <= 0) continue;
       const c = this.color(g.c);
@@ -660,7 +691,7 @@ export class Pan3DView {
       const fx = (x * 0.5 + 0.5) * (N - 1); const fy = (z * 0.5 + 0.5) * (N - 1);
       const d = sample(dens, fx, fy);
       const edge = 1 - smooth((r - 0.86) / 0.095);
-      const thick = 0.115 * (1 - Math.exp(-d / 0.4)) * edge;
+      const thick = this.bedThick * (1 - Math.exp(-d / 0.4)) * edge;
       const base = sieve ? 0.03 : bowlH(r);
       pos.setY(k, base + thick - 0.014 * (1 - smooth(d / 0.06)));
       if (d > 1e-4) col.setXYZ(k, (cr ? sample(cr, fx, fy) / d : 0.6) * wet, (sample(cg, fx, fy) / d) * wet, (sample(cb, fx, fy) / d) * wet);
@@ -674,7 +705,7 @@ export class Pan3DView {
     const N = GRID;
     const gx = clamp(Math.round((x * 0.5 + 0.5) * (N - 1)), 0, N - 1); const gy = clamp(Math.round((y * 0.5 + 0.5) * (N - 1)), 0, N - 1);
     const r = Math.hypot(x, y);
-    return (sieve ? 0.03 : bowlH(r)) + 0.115 * (1 - Math.exp(-this.dens[gy * N + gx] / 0.4)) * (1 - smooth((r - 0.86) / 0.095));
+    return (sieve ? 0.03 : bowlH(r)) + (this.bedThick ?? 0.115) * (1 - Math.exp(-this.dens[gy * N + gx] / 0.4)) * (1 - smooth((r - 0.86) / 0.095));
   }
 
   render(pan) {
@@ -698,8 +729,15 @@ export class Pan3DView {
     this.updateBed(pan, sieve);
     let n = 0; const m = this._m; const q = this._q.identity(); const s = this._s; const v = this._v;
     const put = (mesh, x, y, z, sc, c) => { if (n >= mesh.count0) return; s.set(sc, sc * 0.7, sc); v.set(x, y, z); m.compose(v, q, s); mesh.setMatrixAt(n, m); if (c) mesh.setColorAt(n, c); n++; };
-    this.grit.count0 = 1100;
+    this.grit.count0 = GRIT_MAX;
     for (const g of pan.grains) {
+      if (g.sp && !sieve) {
+        // zwart zand: een plukje heel fijne spikkels
+        const al = Math.min(1, g.a ?? 1); if (al <= 0) continue;
+        const col = this.color(g.c);
+        for (const sp of g.sp) { const x = g.x + sp[0]; const z = g.y + sp[1]; put(this.grit, x, this.bedTop(x, z, false) + 0.003, z, 0.0075 * sp[2] * al, col); }
+        continue;
+      }
       let sc = g.s * 0.62 * px; let y = this.bedTop(g.x, g.y, sieve) + sc * 0.2 - (1 - (g.z ?? 1)) * 0.012;
       if (sieve && g.fall !== null) { const kf = Math.max(0, 1 - g.fall / 0.35); sc *= kf; y = 0.03 - (1 - kf) * 0.45; }
       if ((g.a ?? 1) <= 0) continue;
@@ -708,17 +746,17 @@ export class Pan3DView {
     const D = st === 'reveal' ? pan.dustPend : null;
     if (D) {
       const e = D.sep * D.sep * (3 - 2 * D.sep);
-      for (const c of D.cover) { const sd = Math.abs(D.sideS) > 0.05 ? D.sideS : (c.hx < 0 ? -0.6 : 0.6); const x = c.hx + sd * c.dx * e; const y = c.hy + c.dy * e; put(this.grit, x, bowlH(Math.hypot(x, y)) + 0.016, y, c.s * 0.45 * px, this.color(c.c)); }
+      for (const c of D.cover) { const sd = Math.abs(D.sideS) > 0.05 ? D.sideS : (c.hx < 0 ? -0.6 : 0.6); const x = c.hx + sd * c.dx * e; const y = c.hy + c.dy * e; put(this.grit, x, bowlH(Math.hypot(x, y)) + 0.012, y, 0.0085 * c.s, this.color(c.c)); }
     }
     this.grit.count = n; this.grit.instanceMatrix.needsUpdate = true; if (this.grit.instanceColor) this.grit.instanceColor.needsUpdate = true;
 
     // goudstof (XP-pan)
-    n = 0; this.specks.count0 = 160;
+    n = 0; this.specks.count0 = 200;
     if (this.specks.parent !== this.spinG) this.spinG.add(this.specks);
-    if (D) { const e = D.sep * D.sep * (3 - 2 * D.sep); for (const p of D.line) put(this.specks, p.x, bowlH(Math.hypot(p.x, p.y)) + 0.004 + 0.012 * e, p.y, p.s * 0.5 * px * (0.5 + 0.5 * e)); }
+    if (D) { const e = D.sep * D.sep * (3 - 2 * D.sep); for (const p of D.line) put(this.specks, p.x, bowlH(Math.hypot(p.x, p.y)) + 0.004 + 0.01 * e, p.y, 0.0062 * p.s * (0.5 + 0.5 * e)); }
     if (pan.dust && pan.dust.held > 0.5 && (st === 'pan' || st === 'ready')) {
       const cnt = Math.ceil(pan.snakeSpecks.length * Math.min(1, pan.dust.held / pan.dust.pool));
-      for (let i = 0; i < cnt; i++) { const sp = pan.snakeSpecks[i]; put(this.specks, Math.sin(sp.a) * sp.r, bowlH(sp.r) + 0.012, -Math.cos(sp.a) * sp.r, sp.s * 0.5 * px); }
+      for (let i = 0; i < cnt; i++) { const sp = pan.snakeSpecks[i]; put(this.specks, Math.sin(sp.a) * sp.r, bowlH(sp.r) + 0.01, -Math.cos(sp.a) * sp.r, 0.0062 * sp.s); }
     }
     this.specks.count = n; this.specks.instanceMatrix.needsUpdate = true;
 
@@ -733,7 +771,7 @@ export class Pan3DView {
       if (f.type === 'nugget') { const nug = new THREE.Mesh(this.geo.gold[0], this.goldMat); nug.castShadow = true; g.add(nug); g.userData.nug = nug; }
       return g;
     }, (g, f) => {
-      const r = (f.s * 1.5) / (pan.Rl || 1); const dirt = f.type === 'nugget' ? (f.dirt ?? 0) : 1;
+      const r = (f.mudS || f.s * 1.5) / (pan.Rl || 1); const dirt = f.type === 'nugget' ? (f.dirt ?? 0) : 1;
       g.position.set(f.x, 0.03 + r * 0.42, f.y); g.rotation.y = f.rot;
       const a = f.type === 'nugget' ? clamp((0.85 - dirt) / 0.5, 0, 1) : 0;
       g.userData.mud.scale.set(r, r * 0.66, r * 0.86).multiplyScalar(1 - a * 0.55);
@@ -764,7 +802,7 @@ export class Pan3DView {
     // vondsten: pas zichtbaar als het zwarte zand eraf is
     const uv = pan.lightNow(o)?.key === 'uvlamp';
     this.pool('finds', this.spinG, pan.finds, (f) => st === 'reveal' && !f.taken && !f.lost && f.exposure > 0.3, (f) => this.findMesh(f), (mesh, f) => {
-      const a = smooth((f.exposure - 0.3) / 0.4); const sh = mesh.userData.shape; const r = f.s * px * (FINDS[f.type].kind === 'gold' ? 2.0 : 1.5) * (0.4 + 0.6 * a);
+      const a = smooth((f.exposure - 0.3) / 0.4); const sh = mesh.userData.shape; const r = f.s * px * (FINDS[f.type].kind === 'gold' ? 1.15 : 1.5) * (0.4 + 0.6 * a);
       mesh.scale.set(r * sh[0], r * sh[1], r * sh[2]);
       mesh.position.set(f.x, bowlH(Math.hypot(f.x, f.y)) + r * sh[1] * 0.55 * a, f.y);
       mesh.rotation.y = f.rot;
@@ -803,7 +841,9 @@ export class Pan3DView {
     U.uSwirl.value = st === 'reveal' ? 0 : Math.min(1, (pan.shake || 0) * 0.4);
     U.uMud.value += ((st === 'soak' ? 0.35 + 0.5 * (pan.lumps.filter((l) => l.hp > 0).length / Math.max(1, pan.lumps.length)) : st === 'pan' ? 0.12 * pan.meters().sand : 0) - U.uMud.value) * Math.min(1, dt * 3);
     U.uNight.value = night;
-    U.uFlow.value = clamp(((pan.tilt || 0) - 0.25) / 0.75, 0, 1);
+    U.uFlow.value = st === 'pan' || st === 'ready' ? clamp(((pan.tilt || 0) - 0.25) / 0.75, 0, 1) : 0;
+    U.uSed.value = pan.sed || 0;
+    if (o.location?.sand) U.uSedCol.value.copy(this.color(o.location.sand[0]));
     U.uPanOn.value = sieve ? 0 : 1;
     U.uPanInv.value.copy(this.tiltG.matrixWorld).invert();
     if (o.water) { U.uShallow.value.copy(this.color(o.water[0])); U.uDeep.value.copy(this.color(o.water[1])); }
