@@ -94,7 +94,7 @@ const NL = {
       <p>Je buidel met vondsten en hun waarde, je verzameling, je statistieken en de instellingen: taal, geluid, trillen, op je beginscherm zetten en opnieuw beginnen. Het getal op de rugzak is het aantal vondsten in je buidel.</p>`],
     ['💎', 'Wat je kunt vinden', `
       <ul>
-        <li><b>Goud</b>: stof, schilfertjes, korrels en zeldzame klompjes. Hoe lichter, hoe moeilijker vast te houden: stof is het lichtst en komt het meest voor, een klompje is het zwaarst en het zeldzaamst. De prijs hangt af van de goudprijs van de dag. Goudstof vang je alleen met de XP-pan.</li>
+        <li><b>Goud</b>: vijf maten, van klein naar groot: stof (spikkels), korrels, flakes, pickers en zeldzame klompjes. Hoe lichter, hoe moeilijker vast te houden: stof is het lichtst en komt het meest voor, een klompje is het zwaarst en het zeldzaamst. Een picker is een stukje dat je net met je vingers kunt oppakken. De prijs hangt af van de goudprijs van de dag. Goudstof vang je alleen met de XP-pan.</li>
         <li><b>Edelstenen</b>: granaat, bergkristal en amethist.</li>
         <li><b>Erts</b>: kopererts en ijzererts.</li>
         <li><b>Schatten</b>: een orthoceras-fossiel, een oude öre-munt, een vikingkraal en, hoog in het noorden, soms een stukje meteoriet.</li>
@@ -200,7 +200,7 @@ const SV = {
       <p>Din pung med fynd och deras värde, din samling, din statistik och inställningarna: språk, ljud, vibration, lägg på hemskärmen och börja om. Siffran på ryggsäcken är antalet fynd i pungen.</p>`],
     ['💎', 'Vad du kan hitta', `
       <ul>
-        <li><b>Guld</b>: stoft, flagor, korn och sällsynta klimpar. Ju lättare, desto svårare att hålla kvar: stoft är lättast och vanligast, en klimp är tyngst och sällsyntast. Priset följer dagens guldpris. Guldstoft fångar du bara med XP-pannan.</li>
+        <li><b>Guld</b>: fem storlekar, från minst till störst: stoft (prickar), korn, flagor, pickers och sällsynta klimpar. Ju lättare, desto svårare att hålla kvar: stoft är lättast och vanligast, en klimp är tyngst och sällsyntast. En picker är en bit som du precis kan plocka upp med fingrarna. Priset följer dagens guldpris. Guldstoft fångar du bara med XP-pannan.</li>
         <li><b>Ädelstenar</b>: granat, bergkristall och ametist.</li>
         <li><b>Malm</b>: kopparmalm och järnmalm (magnetit).</li>
         <li><b>Skatter</b>: ortocerkalk, ett gammalt öre, en vikingapärla och, högt i norr, ibland en bit meteorit.</li>
@@ -306,7 +306,7 @@ const EN = {
       <p>Your pouch of finds and their value, your collection, your stats and the settings: language, sound, vibration, add to home screen and start over. The number on the backpack is how many finds are in your pouch.</p>`],
     ['💎', 'What you can find', `
       <ul>
-        <li><b>Gold</b>: dust, flakes, grains and rare nuggets. The lighter it is, the harder to hold on to: dust is the lightest and most common, a nugget is the heaviest and rarest. The price follows the gold price of the day. You can only catch gold dust with the XP pan.</li>
+        <li><b>Gold</b>: five sizes, from small to large: dust (specks), grains, flakes, pickers and rare nuggets. The lighter it is, the harder to hold on to: dust is the lightest and most common, a nugget is the heaviest and rarest. A picker is a piece you can just pick up with your fingers. The price follows the gold price of the day. You can only catch gold dust with the XP pan.</li>
         <li><b>Gems</b>: garnet, rock crystal and amethyst.</li>
         <li><b>Ore</b>: copper ore and iron ore.</li>
         <li><b>Treasures</b>: an orthoceras fossil, an old öre coin, a Viking bead and, far up north, sometimes a piece of meteorite.</li>

@@ -29,14 +29,14 @@ function zoneAtDeg(a) {
 // Hoe snel iets (per seconde, bij vol kantelen) over de voorrand spoelt als die zone voorop ligt.
 // 60 = meteen weg, zoals bij een gewone pan. Ribbels houden het zware spul vast.
 const EXIT_RATE = {
-  coarse: { sand: 60, black: 12, pebble: 60, flake: 0.8, grain: 0.25, nugget: 0.05, other: 0.4 },
-  fine: { sand: 12, black: 20, pebble: 60, flake: 0.3, grain: 0.15, nugget: 0.05, other: 0.3 },
-  snake: { sand: 0.4, black: 8, pebble: 60, flake: 0.3, grain: 0.15, nugget: 0.05, other: 0.3 },
+  coarse: { sand: 60, black: 12, pebble: 60, grain: 0.8, flake: 0.25, picker: 0.1, nugget: 0.05, other: 0.4 },
+  fine: { sand: 12, black: 20, pebble: 60, grain: 0.3, flake: 0.15, picker: 0.08, nugget: 0.05, other: 0.3 },
+  snake: { sand: 0.4, black: 8, pebble: 60, grain: 0.3, flake: 0.15, picker: 0.08, nugget: 0.05, other: 0.3 },
   smooth: null, // glad: alles spoelt meteen weg, net als bij een gewone pan
 };
 function partClass(p) {
   if (p.kind === 'sand' || p.kind === 'black' || p.kind === 'pebble') return p.kind;
-  if (p.type === 'flake' || p.type === 'grain' || p.type === 'nugget') return p.type;
+  if (p.type === 'flake' || p.type === 'grain' || p.type === 'picker' || p.type === 'nugget') return p.type;
   return p.type ? 'other' : 'sand';
 }
 // Goudstof (alleen de XP-pan): hoe snel los stof per zone wegspoelt, hoe snel snakeskin het vangt
@@ -75,7 +75,15 @@ function inDisk(rMax) {
 }
 
 // Hoe makkelijk iets meespoelt (1 = licht zand) en hoe diep het wil zakken bij schudden (0 = bodem).
-const MOBILITY = { gold_flake: 0.35, gold_grain: 0.22, gold_nugget: 0.05, gem: 0.4, ore: 0.3, relic: 0.25 };
+// Goud: hoe kleiner, hoe makkelijker het meespoelt (korrel < flake < picker < klompje).
+const MOBILITY = { gold_grain: 0.35, gold_flake: 0.22, gold_picker: 0.12, gold_nugget: 0.05, gem: 0.4, ore: 0.3, relic: 0.25 };
+// Zwart zand is heel fijn: elke korrel in de simulatie is een plukje van een paar spikkels.
+// sp = [dx, dy, grootte] per spikkel, in pan-eenheden rond de korrel.
+function blackGrain(x, y, i, z = Math.random(), k = rand(0.7, 1.3)) {
+  const sp = [];
+  for (let j = 0; j < 9; j++) { const a = Math.random() * TAU; const r = Math.sqrt(Math.random()) * 0.04; sp.push([Math.cos(a) * r, Math.sin(a) * r, rand(0.5, 1)]); }
+  return { x, y, z, kind: 'black', c: i % 2 ? '#24211e' : '#34302b', s: rand(1.3, 2.1), w: 0.3, k, fall: null, a: 1, sp };
+}
 const BIG_RELICS = ['fossil', 'meteorite'];
 
 export class Pan {
@@ -85,7 +93,7 @@ export class Pan {
     this.hooks = hooks;
     this.stage = 'empty';
     this.grains = []; this.pebbles = []; this.finds = []; this.stones = []; this.lumps = []; this.roots = [];
-    this.fx = []; this.floaters = [];
+    this.fx = []; this.floaters = []; this.plume = []; this.sed = 0;
     this.time = 0;
     this.shake = 0; this.tilt = 0; this.touchTilt = 0; this.holdShake = false; this.holdTilt = false; this.holdSieve = false; this.holdKnead = false;
     this.sensorTilt = 0;
@@ -163,18 +171,18 @@ export class Pan {
     this.panZones = !!o.pan.zones;
     this.rot = 0; this.rotTarget = 0;
     this.zoneTime = { coarse: 0, fine: 0, smooth: 0, snake: 0 }; this.zoneOrder = [];
-    this.dustPend = null; this.touchSide = 0;
+    this.dustPend = null; this.touchSide = 0; this.side = 0;
     if (this.panZones) { const pool = randInt(26, 34); this.dust = { pool, loose: pool, held: 0 }; } else this.dust = null;
-    this.snakeSpecks = Array.from({ length: 22 }, () => ({ a: rand(52, 120) * Math.PI / 180, r: rand(0.66, 0.9), s: rand(1.2, 2.2), tw: Math.random() * TAU }));
+    this.snakeSpecks = Array.from({ length: 30 }, () => ({ a: rand(52, 120) * Math.PI / 180, r: rand(0.66, 0.9), s: rand(0.7, 1.2), tw: Math.random() * TAU }));
     const vol = this.panLarge ? LARGE.volume : 1;
     this.grains = [];
     for (let i = 0, n = Math.round(330 * vol); i < n; i++) {
       const [x, y] = inDisk(0.82);
       this.grains.push({ x, y, z: Math.random(), kind: 'sand', c: loc.sand[i % loc.sand.length], s: rand(1.6, 3.3), w: 1, k: rand(0.7, 1.3), fall: null, a: 1 });
     }
-    for (let i = 0, n = Math.round(46 * vol); i < n; i++) {
+    for (let i = 0, n = Math.round(34 * vol); i < n; i++) {
       const [x, y] = inDisk(0.8);
-      this.grains.push({ x, y, z: Math.random(), kind: 'black', c: i % 2 ? '#24211e' : '#34302b', s: rand(1.3, 2.1), w: 0.3, k: rand(0.7, 1.3), fall: null, a: 1 });
+      this.grains.push(blackGrain(x, y, i));
     }
     this.initialSand = Math.round(330 * vol);
     // grote stenen blijven in de zeef liggen
@@ -200,9 +208,13 @@ export class Pan {
       if (FINDS[type].kind === 'gold') hasGold = true;
       const f = this.makeFind(type);
       // grote schatten en klompjes blijven in de zeef liggen, onder de modder
-      if (BIG_RELICS.includes(type) || type === 'nugget') { if (type === 'nugget') f.dirt = 1; this.sieveFinds.push(f); } else this.finds.push(f);
+      if (BIG_RELICS.includes(type) || type === 'nugget') {
+        if (type === 'nugget') f.dirt = 1;
+        f.mudS = Math.max(f.s * 1.5, rand(11, 14) * (this.Rl / 150)); // de modderklont eromheen lijkt op een kleine steen
+        this.sieveFinds.push(f);
+      } else this.finds.push(f);
     }
-    if (!hasGold) this.finds.push(this.makeFind('flake'));
+    if (!hasGold) this.finds.push(this.makeFind('grain'));
     // in het donker helpt een lamp: je ziet net iets meer (en met UV lichten edelstenen op)
     const L = this.lightNow(o);
     if (L) {
@@ -245,10 +257,10 @@ export class Pan {
     const [x, y] = inDisk(0.7);
     const big = type === 'nugget' || type === 'meteorite';
     let mob = MOBILITY[f.kind] ?? 0.3;
-    if (f.kind === 'gold') mob = type === 'flake' ? MOBILITY.gold_flake : type === 'grain' ? MOBILITY.gold_grain : MOBILITY.gold_nugget;
+    if (f.kind === 'gold') mob = MOBILITY['gold_' + type] ?? MOBILITY.gold_nugget;
     return {
       type, x, y, z: rand(0.2, 1), s: rand(f.size[0], f.size[1]) * this.unitP,
-      rot: Math.random() * TAU, pts: shapePoints(big ? 11 : 7, type === 'flake' ? 0.45 : 0.25),
+      rot: Math.random() * TAU, pts: shapePoints(big ? 11 : type === 'picker' ? 9 : 7, type === 'flake' ? 0.45 : 0.25),
       exposure: 0, taken: null, lost: null, glint: Math.random() * TAU, w: mob,
       target: f.kind === 'gold' ? 0 : f.kind === 'gem' ? 0.35 : 0.25, gold: f.kind === 'gold',
     };
@@ -413,7 +425,7 @@ export class Pan {
   // Een klompje dat je niet herkende, vliegt samen met de stenen weg.
   discardNugget(f) {
     f.discarded = true;
-    const m = f.mud || { pts: shapePoints(10, 0.15), rot: 0, s: f.s * 1.5, c: '#86705a' };
+    const m = f.mud || { pts: shapePoints(10, 0.15), rot: 0, s: f.mudS || f.s * 1.5, c: '#86705a' };
     const stone = { x: f.x, y: f.y, s: m.s, c: m.c, pts: m.pts, rot: m.rot, out: null };
     this.stones.push(stone);
     this.toss(stone);
@@ -482,8 +494,8 @@ export class Pan {
       if (f.taken || f.lost) continue;
       const [x, y] = inDisk(0.4); f.x = x; f.y = y; f.z = 0.5; f.exposure = 0;
       // het zware zwarte zand ligt bovenop het goud; je moet het eerst opzij draaien
-      for (let i = 0; i < 14; i++) {
-        this.grains.push({ x: x + rand(-0.07, 0.07), y: y + rand(-0.07, 0.07), z: 1, kind: 'black', c: i % 2 ? '#24211e' : '#34302b', s: rand(1.6, 2.6), w: 0.3, k: rand(0.6, 1.1), fall: null, a: 1 });
+      for (let i = 0; i < 8; i++) {
+        this.grains.push(blackGrain(x + rand(-0.06, 0.06), y + rand(-0.06, 0.06), i, 1, rand(0.6, 1.1)));
       }
     }
     this.tilt = 0; this.touchTilt = 0; this.shake = 0;
@@ -515,11 +527,12 @@ export class Pan {
 
   checkDone() {
     if (this.stage === 'reveal' && !this.dustPend && this.finds.every((f) => f.taken || f.lost)) {
+      this.touchSide = 0; // alles is eruit: de pan komt weer recht
       clearTimeout(this._doneT);
       this._doneT = setTimeout(() => {
         const zones = this.panZones ? Object.values(this.zoneTime).filter((v) => v > 1.5).length : 0;
         this.grains = []; this.pebbles = []; this.finds = []; this.stones = []; this.lumps = []; this.roots = [];
-        this.dust = null; this.dustPend = null;
+        this.dust = null; this.dustPend = null; this.touchSide = 0;
         this.setStage('empty');
         this.hooks.onDone?.({ lost: this.lostThisPan, large: this.panLarge, zones });
       }, 750);
@@ -583,16 +596,16 @@ export class Pan {
     this.dustResult = { n, perfect, order: [...this.zoneOrder] };
     if (n < 2) return;
     const line = [];
-    const cnt = Math.min(64, Math.max(20, Math.round(n * 2.2)));
+    const cnt = Math.min(110, Math.max(36, Math.round(n * 3.6)));
     for (let i = 0; i < cnt; i++) {
       const u = (i / (cnt - 1)) * 2 - 1;
-      line.push({ x: u * 0.42 + rand(-0.012, 0.012), y: 0.16 + 0.09 * u * u + rand(-0.018, 0.018), s: rand(1.8, 3.0), c: Math.random() < 0.5 ? '#f4c84a' : '#ffe08a', tw: Math.random() * TAU });
+      line.push({ x: u * 0.42 + rand(-0.012, 0.012), y: 0.16 + 0.09 * u * u + rand(-0.018, 0.018), s: rand(0.7, 1.25), c: Math.random() < 0.5 ? '#f4c84a' : '#ffe08a', tw: Math.random() * TAU });
     }
     const cover = [];
-    for (let i = 0; i < 70; i++) {
+    for (let i = 0; i < 90; i++) {
       const u = rand(-1.05, 1.05);
       const hx = u * 0.42 + rand(-0.03, 0.03); const hy = 0.16 + 0.09 * u * u + rand(-0.05, 0.05);
-      cover.push({ hx, hy, dx: rand(0.2, 0.42), dy: rand(-0.05, 0.12), s: rand(1.6, 2.6), c: i % 2 ? '#24211e' : '#34302b' });
+      cover.push({ hx, hy, dx: rand(0.2, 0.42), dy: rand(-0.05, 0.12), s: rand(0.6, 1.1), c: i % 2 ? '#24211e' : '#34302b' });
     }
     this.dustPend = { n, sep: 0, line, cover, lastTap: -9, run: 0, loose: false, sideS: 0 };
     this.hooks.onDustFound?.(n);
@@ -738,10 +751,7 @@ export class Pan {
 
       const keep = [];
       for (const g of this.grains) {
-        if (move(g, false)) {
-          if (Math.random() < 0.3) { const [x, y] = this.toScreen(g.x, g.y); this.fx.push({ x, y, vx: rand(-40, 40), vy: -rand(60, 140), life: 0.6, t: 0, c: g.c, s: g.s }); }
-          continue;
-        }
+        if (move(g, false)) { this.sed = Math.min(1, this.sed + 0.05); continue; }
         keep.push(g);
       }
       this.grains = keep;
@@ -763,10 +773,19 @@ export class Pan {
         }
       }
       // water stroomt over de voorrand
-      if (f > 0.1 && Math.random() < f * 0.9) {
-        const a = -Math.PI / 2 + rand(-0.7, 0.7);
-        const x = this.pcx + Math.cos(a) * this.R; const y = this.pcy + Math.sin(a) * this.R * this.sy;
-        this.fx.push({ x, y, vx: Math.cos(a) * 30, vy: -rand(40, 110), life: rand(0.4, 0.7), t: 0, c: 'rgba(200,235,245,0.8)', s: rand(2, 4) });
+      this.flow = f;
+      this.sed *= Math.exp(-dt * 1.1);
+      if (!this.view && f > 0.08) {
+        const R = this.R; const u = R / 130;
+        this._pl = (this._pl || 0) + dt * (10 + 26 * f);
+        while (this._pl >= 1) {
+          this._pl--;
+          const a = -Math.PI / 2 + rand(-0.62, 0.62);
+          const x = this.pcx + Math.cos(a) * R * 1.02; const y = this.pcy + Math.sin(a) * R * 1.02 * this.sy;
+          this.plume.push({ x, y, vx: Math.cos(a) * rand(4, 16) * u, vy: -rand(26, 58) * u * (0.6 + 0.6 * f), r0: R * rand(0.05, 0.09), r1: R * rand(0.16, 0.3), life: rand(1.5, 2.6), t: 0, sed: this.sed, ph: Math.random() * TAU });
+          // een enkel schuimvlokje dat met de stroom meedrijft
+          if (Math.random() < 0.35) this.plume.push({ x: x + rand(-6, 6) * u, y, vx: Math.cos(a) * rand(6, 20) * u, vy: -rand(34, 70) * u, r0: rand(0.8, 1.6), r1: 0, life: rand(0.7, 1.3), t: 0, fleck: true, ph: Math.random() * TAU });
+        }
       }
       audio.setSwirl(Math.min(1, S * 0.7 + f));
       const m = this.meters();
@@ -820,7 +839,12 @@ export class Pan {
       this.wobX = 0; this.wobY = 0;
       audio.setSwirl(0);
     }
-    if (st !== 'reveal') this._allBtn = false;
+    if (st !== 'reveal') {
+      this._allBtn = false;
+      // de zijwaartse kanteling hoort alleen bij de laatste stap: daarbuiten staat de pan altijd recht
+      this.touchSide = 0;
+      this.side = Math.abs(this.side) < 1e-3 ? 0 : this.side + (0 - this.side) * Math.min(1, dt * 6);
+    }
     if (st !== 'pan' && st !== 'ready') this.tilt += (0 - this.tilt) * Math.min(1, dt * 6);
 
     // hoeveel ligt er nog bovenop elke vondst?
@@ -851,6 +875,9 @@ export class Pan {
     for (const fd of this.finds) { if (fd.taken) fd.taken.t += dt; if (fd.lost) fd.lost.t += dt; }
     if (this.sieveFinds) for (const fd of this.sieveFinds) if (fd.taken) fd.taken.t += dt;
     for (const e of this.fx) { e.t += dt; e.x += e.vx * dt; e.y += e.vy * dt; e.vy += 300 * dt; }
+    if (st !== 'pan' && st !== 'ready') { this.flow = 0; this.sed *= Math.exp(-dt * 1.1); }
+    for (const e of this.plume) { e.t += dt; e.x += (e.vx + Math.sin(this.time * 1.7 + e.ph) * 5) * dt; e.y += e.vy * dt; e.vx *= Math.exp(-dt * 0.5); e.vy *= Math.exp(-dt * 0.35); }
+    if (this.plume.length) this.plume = this.plume.filter((e) => e.t < e.life);
     this.fx = this.fx.filter((e) => e.t < e.life);
     for (const fl of this.floaters) fl.t += dt;
     this.floaters = this.floaters.filter((fl) => fl.t < 1.6);
@@ -888,7 +915,7 @@ export class Pan {
     ctx.strokeStyle = '#d8f1f5';
     ctx.lineWidth = 2;
     for (let i = 0; i < 14; i++) {
-      const y = ((i * 53 + this.time * 22) % (h + 40)) - 20;
+      const y = h + 20 - ((i * 53 + this.time * 22) % (h + 40)); // de beek stroomt van je af
       ctx.beginPath();
       for (let x = -10; x <= w + 10; x += 12) {
         const yy = y + Math.sin(x * 0.03 + this.time * 1.5 + i) * 4;
@@ -898,6 +925,7 @@ export class Pan {
     }
     ctx.restore();
 
+    this.drawPlume();
     if (st === 'sieve' || st === 'stones') this.drawSieve();
     else this.drawPan(pan, st);
 
@@ -964,6 +992,36 @@ export class Pan {
       ctx.textAlign = 'center';
       ctx.fillText(t('pan.empty'), this.cx, this.cy + 5);
     }
+  }
+
+  // Wat over de voorrand spoelt: een troebele wolk zand die met de beek wegdrijft en uitwaaiert,
+  // met hier en daar een schuimvlokje. Wordt onder de pan getekend, op het beekwater.
+  drawPlume() {
+    if (!this.plume.length) return;
+    const { ctx } = this;
+    const sand = this.opts.location?.sand?.[0] || '#b89c74';
+    const n = parseInt(sand.slice(1), 16); const sr = (n >> 16) & 255; const sg = (n >> 8) & 255; const sb = n & 255;
+    for (const e of this.plume) {
+      const k = e.t / e.life;
+      if (e.fleck) {
+        ctx.globalAlpha = 0.75 * Math.sin(Math.PI * Math.min(1, k * 1.1));
+        ctx.fillStyle = '#f2fbff';
+        ctx.beginPath(); ctx.arc(e.x, e.y, e.r0, 0, TAU); ctx.fill();
+        continue;
+      }
+      const r = e.r0 + (e.r1 - e.r0) * (1 - Math.pow(1 - k, 2));
+      const fade = Math.sin(Math.PI * Math.pow(k, 0.6));
+      // helder water dat wegstroomt is licht; met zand erin kleurt de wolk naar het zand
+      const m = Math.min(1, e.sed * 1.4);
+      const cr = Math.round(205 + (sr - 205) * m); const cg = Math.round(232 + (sg - 232) * m); const cb = Math.round(240 + (sb - 240) * m);
+      const g = ctx.createRadialGradient(e.x, e.y, 0, e.x, e.y, r);
+      g.addColorStop(0, `rgba(${cr},${cg},${cb},${(0.1 + 0.34 * m) * fade})`);
+      g.addColorStop(1, `rgba(${cr},${cg},${cb},0)`);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(e.x, e.y, r, 0, TAU); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   }
 
   // Licht van de lamp over de pan: een warme gloed (stormlamp) of een lichtbundel (hoofdlamp, UV violet).
@@ -1053,7 +1111,7 @@ export class Pan {
     // een bijzondere vondst in de zeef zit onder de modder en lijkt op een steen
     for (const fd of this.sieveFinds || []) {
       if (fd.taken || fd.discarded) continue;
-      if (!fd.mud) fd.mud = { pts: shapePoints(10, 0.15), rot: Math.random() * TAU, s: fd.s * 1.5, c: '#86705a' };
+      if (!fd.mud) fd.mud = { pts: shapePoints(10, 0.15), rot: Math.random() * TAU, s: fd.mudS || fd.s * 1.5, c: '#86705a' };
       const [fx, fy] = this.toScreen(fd.x, fd.y);
       this.drawStone(fd.mud, fx, fy);
       // een klompje komt tevoorschijn naarmate de modder eraf spoelt
@@ -1145,7 +1203,7 @@ export class Pan {
           const [px, py] = this.toScreen(p.x, p.y);
           ctx.globalAlpha = 0.25 + 0.75 * e;
           ctx.fillStyle = p.c;
-          ctx.fillRect(px - p.s / 2, py - p.s / 2, p.s, p.s);
+          ctx.beginPath(); ctx.arc(px, py, p.s * 0.6, 0, TAU); ctx.fill();
         }
         ctx.globalAlpha = 1;
       }
@@ -1157,7 +1215,17 @@ export class Pan {
     for (const it of items) {
       const [px, py] = this.toScreen(it.x, it.y);
       if (it.pts) this.drawStone(it, px, py);
-      else {
+      else if (it.sp) {
+        // zwart zand: een plukje fijne spikkels in plaats van één dikke korrel
+        ctx.globalAlpha = Math.max(0, it.a) * 0.9;
+        ctx.fillStyle = it.c;
+        const u = R * this.sx; const v = R * sy;
+        const cR = Math.cos(this.rot); const sR = Math.sin(this.rot);
+        for (const q of it.sp) {
+          const ox = q[0] * cR - q[1] * sR; const oy = q[0] * sR + q[1] * cR;
+          ctx.fillRect(px + ox * u - q[2] / 2, py + oy * v - q[2] / 2, q[2], q[2]);
+        }
+      } else {
         ctx.globalAlpha = Math.max(0, it.a);
         const dz = st === 'reveal' ? 0 : (1 - it.z) * 45;
         ctx.fillStyle = dz ? shadeRgb(it.c, -dz) : it.c;
@@ -1191,7 +1259,7 @@ export class Pan {
         const tw = (Math.sin(this.time * 3 + sp.tw) + 1) / 2;
         ctx.fillStyle = `rgba(250,212,90,${0.6 + tw * 0.4})`;
         ctx.fillRect(px - sp.s / 2, py - (sp.s * sy) / 2, sp.s, sp.s * sy);
-        if (tw > 0.93) star(ctx, px, py, 4, 'rgba(255,250,220,0.8)');
+        if (tw > 0.93) star(ctx, px, py, 3, 'rgba(255,250,220,0.8)');
       }
     }
 
@@ -1205,7 +1273,7 @@ export class Pan {
         const [px, py] = this.toScreen(fd.x, fd.y);
         const tw = (Math.sin(this.time * 4 + fd.glint) + 1) / 2;
         const strength = fd.exposure > 0.7 ? 0.9 : 0.4;
-        star(ctx, px + fd.s * 0.4, py - fd.s * 0.4, (4 + fd.s * 0.9) * (0.5 + tw * 0.7), `rgba(255,250,220,${strength * (0.4 + tw * 0.6)})`);
+        star(ctx, px + fd.s * 0.4, py - fd.s * 0.4, (3 + fd.s * 0.9) * (0.5 + tw * 0.7), `rgba(255,250,220,${strength * (0.4 + tw * 0.6)})`);
       }
     }
 
@@ -1245,12 +1313,30 @@ export class Pan {
         grad.addColorStop(1, 'rgba(80,150,180,0)');
         ctx.fillStyle = grad;
         ctx.fillRect(x - R, y - R * sy, R * 2, lineY - (y - R * sy));
-        ctx.strokeStyle = `rgba(230,248,255,${0.2 + T * 0.4})`;
-        ctx.lineWidth = 2;
-        for (let i = 0; i < 4; i++) {
-          const yy = lineY - ((this.time * 60 * (0.5 + T) + i * 18) % Math.max(20, lineY - (y - R * sy)));
-          ctx.beginPath(); ctx.moveTo(x - R * 0.7, yy); ctx.quadraticCurveTo(x, yy - 6, x + R * 0.7, yy); ctx.stroke();
+        // stroomdraden: het water trekt in smalle banen naar de voorrand en versnelt daar
+        const top = y - R * sy; const span = Math.max(12, lineY - top);
+        ctx.lineCap = 'round';
+        for (let i = 0; i < 11; i++) {
+          const lane = ((i * 0.6180339) % 1) * 2 - 1;
+          const u = (this.time * (0.35 + 0.5 * T) * (0.8 + 0.4 * ((i * 0.37) % 1)) + i * 0.273) % 1;
+          const e = u * u; // langzaam beginnen, snel over de rand
+          const yy = lineY - span * e;
+          const xx = x + lane * R * 0.72 * (1 - 0.3 * e) + Math.sin(this.time * 2 + i) * R * 0.012;
+          const len = span * (0.07 + 0.16 * u);
+          ctx.strokeStyle = `rgba(235,250,255,${Math.sin(Math.PI * u) * (0.12 + 0.4 * T)})`;
+          ctx.lineWidth = 1 + 1.2 * u;
+          ctx.beginPath(); ctx.moveTo(xx, yy); ctx.quadraticCurveTo(xx - lane * R * 0.02, yy - len * 0.5, xx - lane * R * 0.05, yy - len); ctx.stroke();
         }
+        // de waterlijn in de pan: waar het water zich terugtrekt
+        ctx.strokeStyle = `rgba(235,250,255,${0.1 + T * 0.22})`;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(x - R * 0.82, lineY);
+        ctx.quadraticCurveTo(x, lineY + R * 0.05 * sy + Math.sin(this.time * 2.4) * 1.5, x + R * 0.82, lineY); ctx.stroke();
+        // een dunne, glanzende laag water over de voorrand
+        const lip = ctx.createLinearGradient(0, top, 0, top + R * 0.2 * sy);
+        lip.addColorStop(0, `rgba(240,252,255,${0.2 + 0.4 * T})`); lip.addColorStop(1, 'rgba(240,252,255,0)');
+        ctx.fillStyle = lip;
+        ctx.fillRect(x - R, top, R * 2, R * 0.2 * sy);
       }
       ctx.strokeStyle = 'rgba(235,250,255,0.25)'; ctx.lineWidth = 3;
       for (let i = 0; i < 3; i++) {
@@ -1287,7 +1373,7 @@ export class Pan {
   drawFind(f, x, y, scale) {
     const { ctx } = this;
     const info = FINDS[f.type];
-    const s = f.s * scale;
+    const s = Math.max(f.s, 1.05) * scale; // de kleinste korrel blijft net zichtbaar
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(f.rot);
