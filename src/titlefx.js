@@ -193,6 +193,8 @@ export function lightFor(t) {
  * Geeft een stop-functie terug.
  */
 export function startTitleFx(host, opts = {}) {
+  // 'Minder beweging' op het toestel: water, mist en glinsteringen blijven bewegen,
+  // alleen het meeschuiven van het beeld (parallax) staat dan uit.
   const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches && !opts.demo;
   const canvas = document.createElement('canvas');
   canvas.className = 'ts-gl';
@@ -289,11 +291,11 @@ export function startTitleFx(host, opts = {}) {
     const { night, dusk } = lightFor(t);
     resize();
     gl.uniform2f(u.tilt, tilt.x, tilt.y);
-    gl.uniform1f(u.time, reduce ? 0 : sec);
+    gl.uniform1f(u.time, sec);
     gl.uniform1f(u.night, night);
     gl.uniform1f(u.dusk, dusk);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    if (!reduce || opts.demo) raf = requestAnimationFrame(frame);
+    raf = requestAnimationFrame(frame);
   };
 
   const onVis = () => {

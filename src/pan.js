@@ -74,6 +74,13 @@ function inDisk(rMax) {
   return [Math.cos(a) * r, Math.sin(a) * r];
 }
 
+// Hoe snel het grind door de zeef valt (kleiner = langzamer; 1 was de oude snelheid).
+const SIEVE_PACE = 0.45;
+// Zwart zand wegtikken in de laatste stap: hoe ver het per tik opschuift (bij vol kantelen)
+// en de kans dat een korrel die bij de lage rand ligt, eroverheen gaat.
+const TAP_HOP = 0.09;
+const TAP_SPILL = 0.7;
+
 // Hoe makkelijk iets meespoelt (1 = licht zand) en hoe diep het wil zakken bij schudden (0 = bodem).
 const MOBILITY = { gold_flake: 0.35, gold_grain: 0.22, gold_nugget: 0.05, gem: 0.4, ore: 0.3, relic: 0.25 };
 const BIG_RELICS = ['fossil', 'meteorite'];
@@ -117,6 +124,7 @@ export class Pan {
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.cx = this.w / 2;
     this.cy = this.h * 0.47;
+    this._needView = true;
     // grote pan: handen net binnen het beeld; kleine pan is kleiner (zelfde handen)
     const outer = Math.min(this.w * 0.37, this.h * 0.46);
     this.Rl = Math.max(46, outer / 1.12);
@@ -146,6 +154,9 @@ export class Pan {
     };
     this.raf = requestAnimationFrame(loop);
   }
+
+  /** 3D-weergave aan (een Pan3DView) of uit (null): dan tekent de pan weer in 2D. */
+  setView(view) { this.view = view || null; this._needView = true; }
 
   stop() { this.running = false; cancelAnimationFrame(this.raf); audio.setSwirl(0); }
 
@@ -294,20 +305,10 @@ export class Pan {
         // heen en weer = schudden, omhoog = kantelen (de voorrand gaat het water in)
         if (Math.abs(dx) > Math.abs(dy) * 1.2) this.shake = Math.min(1.6, this.shake + (Math.abs(dx) / R) * 1.5);
         else this.touchTilt = clamp(this.touchTilt - (dy / R) * 1.4, 0, 1);
-      } else if (this.stage === 'reveal' && this.dustPend && this.dustPend.sep < 1) {
-        // goudstof: zijwaarts vegen kantelt de pan naar links of rechts (zoals de telefoon kantelen)
-        this.touchSide = clamp(this.touchSide + (dx / R) * 1.6, -1, 1);
       } else if (this.stage === 'reveal') {
-        const a0 = Math.atan2(pr.y - this.cy, pr.x - this.cx);
-        const a1 = Math.atan2(p.y - this.cy, p.x - this.cx);
-        let da = a1 - a0;
-        if (da > Math.PI) da -= TAU;
-        if (da < -Math.PI) da += TAU;
-        if (Math.hypot(p.x - this.cx, p.y - this.cy) > R * 0.15) {
-          this.energy = Math.min(2, this.energy + Math.abs(da) * 0.8);
-          this.dir = Math.sign(da) || this.dir;
-          this.swirlTotal += Math.abs(da);
-        }
+        // zijwaarts vegen kantelt de pan naar links of rechts (zoals de telefoon kantelen);
+        // met tikken schuift het zwarte zand dan naar de lage kant en over de rand
+        this.touchSide = clamp(this.touchSide + (dx / R) * 1.6, -1, 1);
       }
       pr.x = p.x; pr.y = p.y;
     });
@@ -316,8 +317,8 @@ export class Pan {
       if (!pr || pr.id !== e.pointerId) return;
       this.pointer = null;
       this.touchTilt = 0; // loslaten: de pan komt weer plat
-      // behalve de zijwaartse kanteling bij het stof: die blijft staan tot je op de pan tikt
-      if (!(this.stage === 'reveal' && this.dustPend && this.dustPend.sep < 1)) this.touchSide = 0;
+      // behalve de zijwaartse kanteling in de laatste stap: die blijft staan tot je op de pan tikt
+      if (this.stage !== 'reveal') this.touchSide = 0;
       if (pr.moved < 14) this.tap(pr.sx, pr.sy);
     };
     c.addEventListener('pointerup', end);
@@ -335,6 +336,7 @@ export class Pan {
   get sx() { return 1 - Math.abs(this.side || 0) * 0.08; }
   get pcy() { return this.cy + this.wobY - this.tilt * this.R * 0.1; }
   toScreen(x, y) {
+    if (this.view) return this.view.project(this, x, y);
     if (this.rot) { const c = Math.cos(this.rot); const s = Math.sin(this.rot); const rx = x * c - y * s; y = x * s + y * c; x = rx; }
     return [this.pcx + x * this.R * this.sx, this.pcy + y * this.R * this.sy];
   }
@@ -482,7 +484,7 @@ export class Pan {
       if (f.taken || f.lost) continue;
       const [x, y] = inDisk(0.4); f.x = x; f.y = y; f.z = 0.5; f.exposure = 0;
       // het zware zwarte zand ligt bovenop het goud; je moet het eerst opzij draaien
-      for (let i = 0; i < 14; i++) {
+      for (let i = 0; i < 9; i++) {
         this.grains.push({ x: x + rand(-0.07, 0.07), y: y + rand(-0.07, 0.07), z: 1, kind: 'black', c: i % 2 ? '#24211e' : '#34302b', s: rand(1.6, 2.6), w: 0.3, k: rand(0.6, 1.1), fall: null, a: 1 });
       }
     }
@@ -555,6 +557,11 @@ export class Pan {
   }
   /** Tik op een zone van de rand: die zone draait naar boven. */
   tapZone(x, y) {
+    if (this.view) {
+      const q = this.view.unproject(this, x, y);
+      if (q && q.r >= 0.6 && q.r <= 1.12) this.setZone(zoneAtDeg(q.deg));
+      return;
+    }
     const dx = x - this.pcx; const dy = (y - this.pcy) / this.sy;
     const r = Math.hypot(dx, dy) / this.R;
     if (r < 0.6 || r > 1.12) return;
@@ -602,12 +609,20 @@ export class Pan {
     if (this.stage !== 'reveal') return false;
     // elke tik laat het zwarte zand een stukje naar de lage kant springen (inertie: goud is zwaarder)
     const tilted = Math.min(1, Math.abs(this.side) / 0.35);
+    const low = Math.sign(this.side || 0);
+    let spilled = 0;
     for (const g of this.grains) {
       if (g.fadeOut || g.kind !== 'black') continue;
-      g.x += Math.sign(this.side || 0) * 0.025 * tilted * g.k + rand(-0.006, 0.006);
+      g.x += low * TAP_HOP * tilted * g.k + rand(-0.006, 0.006);
       g.y += rand(-0.006, 0.006);
-      const r = Math.hypot(g.x, g.y); if (r > 0.9) { g.x *= 0.9 / r; g.y *= 0.9 / r; }
+      const r = Math.hypot(g.x, g.y);
+      if (r > 0.9) {
+        g.x *= 0.9 / r; g.y *= 0.9 / r;
+        // bij de lage rand aangekomen: over de rand, weg uit de pan
+        if (tilted > 0.5 && g.x * low > 0.55 && Math.random() < TAP_SPILL) { g.fadeOut = true; spilled++; }
+      }
     }
+    if (spilled) { const [sx, sy] = this.toScreen(low * 0.95, 0); this.splash(sx, sy, Math.min(6, spilled), '#2a2622'); }
     this.tapKick = 1;
     const D = this.dustPend;
     if (!D || D.sep >= 1) { audio.thud(); return true; }
@@ -666,7 +681,7 @@ export class Pan {
       this.sieveEnergy = Math.min(2, this.sieveEnergy + sensorShake);
       this.sieveEnergy *= Math.exp(-dt * 2.5);
       const E = this.sieveEnergy;
-      const speed = (o.xpSieve ? 3.0 : o.sieve ? 2.2 : 1.2) * E * (this.large ? LARGE.sieveSpeed : 1);
+      const speed = (o.xpSieve ? 3.0 : o.sieve ? 2.2 : 1.2) * SIEVE_PACE * E * (this.large ? LARGE.sieveSpeed : 1);
       let fallen = 0;
       for (const g of this.grains) {
         if (g.fall === null && Math.random() < speed * dt * 0.9) g.fall = 0;
@@ -864,6 +879,18 @@ export class Pan {
 
   // ---------- Tekenen ----------
   draw() {
+    if (this.view) {
+      try {
+        if (this._needView) { this._needView = false; this.view.resize(this); }
+        this.view.render(this);
+        this.drawOverlay();
+        return;
+      } catch (err) {
+        // 3D lukt niet op dit toestel: verder in 2D
+        console.warn('3D-pan uitgezet:', err);
+        const v = this.view; this.view = null; this.hooks.onViewFailed?.(v);
+      }
+    }
     const { ctx, w, h, R } = this;
     const o = this.opts;
     const pan = o.pan;
@@ -964,6 +991,88 @@ export class Pan {
       ctx.textAlign = 'center';
       ctx.fillText(t('pan.empty'), this.cx, this.cy + 5);
     }
+  }
+
+  // Bovenop het 3D-beeld: spatten, vondsten die naar je flesje vliegen, glinsters en tekst.
+  drawOverlay() {
+    const { ctx, w, h } = this;
+    const st = this.stage;
+    ctx.clearRect(0, 0, w, h);
+    for (const e of this.fx) {
+      ctx.globalAlpha = 1 - e.t / e.life;
+      ctx.fillStyle = e.c;
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.s, 0, TAU); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    if (st === 'stones' || st === 'sieve') {
+      for (const fd of this.sieveFinds || []) {
+        if (fd.type !== 'nugget' || fd.taken || fd.discarded) continue;
+        const a = clamp((0.85 - (fd.dirt ?? 0)) / 0.5, 0, 1);
+        if (a <= 0) continue;
+        const [fx, fy] = this.toScreen(fd.x, fd.y);
+        const tw = (Math.sin(this.time * 5 + fd.glint) + 1) / 2;
+        star(ctx, fx + fd.s * 0.6, fy - fd.s * 0.9, (5 + fd.s) * (0.5 + tw * 0.6) * a, `rgba(255,248,210,${0.85 * a * (0.4 + tw * 0.6)})`);
+      }
+    }
+    if (st === 'reveal') {
+      const loupe = this.opts.loupe || !!this.lightNow()?.glint;
+      for (const fd of this.finds) {
+        if (fd.taken || fd.lost) continue;
+        if (!(fd.exposure > 0.7 || (loupe && fd.exposure > 0.35))) continue;
+        const [px, py] = this.toScreen(fd.x, fd.y);
+        const tw = (Math.sin(this.time * 4 + fd.glint) + 1) / 2;
+        const strength = fd.exposure > 0.7 ? 0.9 : 0.4;
+        star(ctx, px + fd.s * 0.4, py - fd.s * 0.6, (4 + fd.s * 0.9) * (0.5 + tw * 0.7), `rgba(255,250,220,${strength * (0.4 + tw * 0.6)})`);
+      }
+      const D = this.dustPend;
+      if (D && D.sep >= 1) {
+        for (const p of D.line) {
+          const tw = (Math.sin(this.time * 4 + p.tw) + 1) / 2;
+          if (tw > 0.9) { const [px, py] = this.toScreen(p.x, p.y); star(ctx, px, py, 5 * tw, 'rgba(255,250,220,0.85)'); }
+        }
+      }
+    }
+    for (const fd of [...this.finds, ...(this.sieveFinds || [])]) {
+      if (!fd.taken) continue;
+      const k = Math.min(1, fd.taken.t / 0.6);
+      const e = 1 - Math.pow(1 - k, 3);
+      const x = fd.taken.x + (w - 34 - fd.taken.x) * e;
+      const y = fd.taken.y + (20 - fd.taken.y) * e - Math.sin(k * Math.PI) * 40;
+      if (k < 1) { ctx.globalAlpha = 1 - k * 0.5; this.drawFind(fd, x, y, 1 + (1 - k) * 0.6); ctx.globalAlpha = 1; }
+    }
+    for (const fd of this.finds) {
+      if (!fd.lost || fd.lost.t > 1.2) continue;
+      ctx.globalAlpha = 1 - fd.lost.t / 1.2;
+      this.drawFind(fd, fd.lost.x + Math.sin(fd.lost.t * 6) * 6, fd.lost.y - fd.lost.t * 60, 1);
+      ctx.globalAlpha = 1;
+    }
+    this.drawFloaters();
+    if (st === 'empty') {
+      ctx.font = '600 15px system-ui, -apple-system, Segoe UI, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(20,30,25,0.55)';
+      ctx.strokeText(t('pan.empty'), this.cx, this.cy + 5);
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      ctx.fillText(t('pan.empty'), this.cx, this.cy + 5);
+    }
+  }
+
+  drawFloaters() {
+    const { ctx, w } = this;
+    ctx.textAlign = 'center';
+    for (const fl of this.floaters) {
+      const k = fl.t / 1.6;
+      ctx.globalAlpha = 1 - k;
+      ctx.font = `700 ${fl.rare ? 18 : 15}px system-ui, -apple-system, Segoe UI, sans-serif`;
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(30,25,15,0.8)';
+      const half = Math.min(w / 2 - 4, ctx.measureText(fl.text).width / 2 + 6);
+      const fx = clamp(fl.x, half, w - half);
+      ctx.strokeText(fl.text, fx, fl.y - k * 40);
+      ctx.fillStyle = fl.lost ? '#cfe3ea' : fl.rare ? '#ffe17a' : '#fff6d8';
+      ctx.fillText(fl.text, fx, fl.y - k * 40);
+    }
+    ctx.globalAlpha = 1;
   }
 
   // Licht van de lamp over de pan: een warme gloed (stormlamp) of een lichtbundel (hoofdlamp, UV violet).

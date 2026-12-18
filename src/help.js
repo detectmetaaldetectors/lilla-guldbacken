@@ -36,7 +36,7 @@ const NL = {
       <p>Veeg omhoog en houd vast, houd <b>Kantel</b> vast of kantel de bovenkant van je telefoon voorover. Het water spoelt dan het lichte zand over de rand en de meter <b>Licht zand over</b> loopt leeg.</p>
       <p class="tip">💡 Kantel pas als <b>Goud gezakt</b> bijna vol is. Anders spoelt er goud mee. Wissel schudden en spoelen af, net als echte goudzoekers. Is alleen het zware zand nog over, tik dan op <b>Til de pan op</b>.</p>
       <h4>5 · Goud</h4>
-      <p>Onderin ligt nu <b>zwart zand</b>. Dat is magnetiet, een zwaar ijzermineraal dat altijd samen met goud achterblijft. Draai rondjes met je vinger om het opzij te schuiven. Tik op wat glinstert, of tik op <b>Zuig het zichtbare goud op</b>. Echte goudzoekers gebruiken daarvoor een knijpflesje.</p>`],
+      <p>Onderin ligt nu <b>zwart zand</b>. Dat is magnetiet, een zwaar ijzermineraal dat altijd samen met goud achterblijft. Veeg de pan opzij, zodat hij schuin staat, en tik op <b>Tik</b> (of tik tegen je telefoon als Bewegen aan staat): bij elke tik schuift het zwarte zand naar de lage kant en over de rand. Het zware goud blijft liggen. Tik op wat glinstert, of tik op <b>Zuig het zichtbare goud op</b>. Echte goudzoekers gebruiken daarvoor een knijpflesje.</p>`],
     ['👆', 'Bediening en knoppen', `
       <h4>Vegen en tikken op de pan</h4>
       <ul>
@@ -45,7 +45,7 @@ const NL = {
         <li><b>Omhoog vegen en vasthouden</b>: kantelen en spoelen. Laat je los, dan ligt de pan weer plat.</li>
         <li><b>Tikken</b>: stenen weggooien, klei fijnknijpen, wortels en kiezels eruit halen, vondsten oppakken.</li>
         <li><b>Wrijven over een steen in de zeef</b>: spoelt de modder eraf. Zo zie je of het eigenlijk een klompje is.</li>
-        <li><b>Rondjes draaien</b>: in de laatste stap het zwarte zand opzij schuiven.</li>
+        <li><b>Opzij vegen en tikken</b>: in de laatste stap de pan schuin zetten en het zwarte zand over de rand tikken. Tik op de pan om hem weer plat te leggen.</li>
       </ul>
       <h4>Knoppen onder de pan</h4>
       <ul>
@@ -142,7 +142,7 @@ const SV = {
       <p>Svep uppåt och håll kvar, håll in <b>Luta</b> eller luta telefonens överkant framåt. Vattnet sköljer då den lätta sanden över kanten och mätaren <b>Lätt sand kvar</b> töms.</p>
       <p class="tip">💡 Luta först när <b>Guldet har sjunkit</b> är nästan full. Annars följer guldet med. Växla mellan att skaka och skölja, precis som riktiga guldvaskare. När bara den tunga sanden är kvar trycker du på <b>Lyft pannan</b>.</p>
       <h4>5 · Guld</h4>
-      <p>På botten ligger nu <b>svart sand</b>. Det är magnetit, ett tungt järnmineral som alltid blir kvar tillsammans med guldet. Rita cirklar med fingret för att skjuta undan den. Tryck på det som glittrar, eller på <b>Sug upp det synliga guldet</b>. Riktiga guldvaskare använder en sugflaska till det.</p>`],
+      <p>På botten ligger nu <b>svart sand</b>. Det är magnetit, ett tungt järnmineral som alltid blir kvar tillsammans med guldet. Svep pannan åt sidan så att den lutar och tryck på <b>Knacka</b> (eller knacka mot telefonen om Rörelse är på): för varje knackning glider den svarta sanden mot den låga sidan och över kanten. Det tunga guldet ligger kvar. Tryck på det som glittrar, eller på <b>Sug upp det synliga guldet</b>. Riktiga guldvaskare använder en sugflaska till det.</p>`],
     ['👆', 'Styrning och knappar', `
       <h4>Svepa och trycka på pannan</h4>
       <ul>
@@ -151,7 +151,7 @@ const SV = {
         <li><b>Svep uppåt och håll kvar</b>: luta och skölj. Släpper du ligger pannan plant igen.</li>
         <li><b>Tryck</b>: kasta stenar, smula lera, dra ut rötter och småstenar, plocka upp fynd.</li>
         <li><b>Gnid över en sten i sållet</b>: sköljer bort leran. Då ser du om det egentligen är en klimp.</li>
-        <li><b>Rita cirklar</b>: skjut undan den svarta sanden i sista steget.</li>
+        <li><b>Svep åt sidan och knacka</b>: luta pannan i sista steget och knacka den svarta sanden över kanten. Tryck på pannan för att lägga den plan igen.</li>
       </ul>
       <h4>Knapparna under pannan</h4>
       <ul>
@@ -248,7 +248,7 @@ const EN = {
       <p>Swipe up and hold, hold <b>Tilt</b>, or tip the top of your phone forward. The water rinses the light sand over the rim and the <b>Light sand left</b> meter empties.</p>
       <p class="tip">💡 Only tilt when <b>Gold settled</b> is almost full. Otherwise gold washes out too. Alternate shaking and rinsing, just like real prospectors. When only the heavy sand is left, tap <b>Lift the pan</b>.</p>
       <h4>5 · Gold</h4>
-      <p>At the bottom there is now <b>black sand</b>. That is magnetite, a heavy iron mineral that always stays behind with the gold. Draw circles with your finger to push it aside. Tap anything that glitters, or tap <b>Suck up the visible gold</b>. Real prospectors use a snuffer bottle for that.</p>`],
+      <p>At the bottom there is now <b>black sand</b>. That is magnetite, a heavy iron mineral that always stays behind with the gold. Swipe the pan sideways so it tilts, then press <b>Tap</b> (or tap against your phone if Motion is on): with every tap the black sand slides to the low side and over the rim. The heavy gold stays put. Tap anything that glitters, or tap <b>Suck up the visible gold</b>. Real prospectors use a snuffer bottle for that.</p>`],
     ['👆', 'Controls and buttons', `
       <h4>Swiping and tapping the pan</h4>
       <ul>
@@ -257,7 +257,7 @@ const EN = {
         <li><b>Swipe up and hold</b>: tilt and rinse. Let go and the pan is level again.</li>
         <li><b>Tap</b>: throw away stones, crumble clay, pull out roots and pebbles, pick up finds.</li>
         <li><b>Rub a stone on the sieve</b>: washes the mud off. That way you see whether it is really a nugget.</li>
-        <li><b>Draw circles</b>: push the black sand aside in the last step.</li>
+        <li><b>Swipe sideways and tap</b>: tilt the pan in the last step and tap the black sand over the rim. Tap the pan to level it again.</li>
       </ul>
       <h4>The buttons under the pan</h4>
       <ul>

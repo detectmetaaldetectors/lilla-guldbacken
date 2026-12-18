@@ -24,6 +24,8 @@ const fresh = () => ensurePets({
   q: {}, stall: [], loppisMode: 'fair', stallId: 0,
 });
 
+// Bij 'opnieuw beginnen' mag er niets meer worden opgeslagen: anders schrijft het verlaten van de pagina de oude stand terug
+let resetting = false;
 let state = load();
 // Testgeld: open het spel met #testgeld=100000 om je geld eenmalig aan te vullen (om alles te kunnen testen).
 // Het stukje wordt daarna uit de adresbalk gehaald, zodat herladen het niet nog eens bijschrijft.
@@ -53,8 +55,6 @@ function load() {
   } catch { /* geen opslag beschikbaar */ }
   return fresh();
 }
-// Bij 'opnieuw beginnen' mag er niets meer worden opgeslagen: anders schrijft het verlaten van de pagina de oude stand terug
-let resetting = false;
 function save() {
   if (resetting) return;
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch { /* ignore */ }
@@ -97,7 +97,7 @@ app.innerHTML = `
     <section class="screen" id="s-beek">
       <div class="scene" id="beek-scene"></div>
       <div class="loc-row" id="loc-row"></div>
-      <div class="pan-wrap"><canvas id="pan"></canvas></div>
+      <div class="pan-wrap"><canvas id="pan-gl" aria-hidden="true" hidden></canvas><canvas id="pan"></canvas></div>
       <div class="controls" id="controls"></div>
     </section>
     <section class="screen" id="s-dorp" hidden></section>
@@ -174,6 +174,7 @@ function lampButton() {
   const label = k ? `${LIGHTS[k].icon} ${t(`light.${k}`)} · ${lampStatus(k)}` : `💡 ${t('lamp.off')}`;
   return `<button class="btn mini ${activeLight() ? 'on' : ''}" id="b-lamp">${label}</button>`;
 }
+let lastTapHint = 0;
 const pan = new Pan($('#pan'), {
   getOptions: () => {
     const loc = LOCATIONS[state.loc];
@@ -182,7 +183,14 @@ const pan = new Pan($('#pan'), {
       night: nightAmount(state.t), water: WATER[loc.scene],
     };
   },
-  onPhase: (s) => { if (s !== 'reveal' || !$('#b-all')) renderControls(); },
+  onPhase: (s) => {
+    if (s !== 'reveal' || !$('#b-all')) renderControls();
+    // de eerste paar keer uitleggen hoe je het zwarte zand wegtikt
+    if (s === 'reveal' && !pan.dustPend && (state.tapHints || 0) < 3 && Date.now() - lastTapHint > 4000) {
+      lastTapHint = Date.now(); state.tapHints = (state.tapHints || 0) + 1; save();
+      toast(state.motion && sensorSeen ? t('toast.blackSensor') : t('toast.blackButton'));
+    }
+  },
   onMeter: (m) => updateMeters(m),
   onLoss: () => toast(t('toast.loss')),
   onCovered: () => {
@@ -214,6 +222,7 @@ const pan = new Pan($('#pan'), {
     return false;
   },
   onDogFind: () => { dogHop(); setTimeout(() => toast(t('toast.dogFind', { name: petName('dog') })), 400); },
+  onViewFailed: (v) => { try { v?.dispose(); } catch { /* al weg */ } view3d = null; $('#pan-gl').hidden = true; },
   onDustFound: () => toast(state.motion && sensorSeen ? t('toast.dustSensor') : t('toast.dustButton')),
   onDustLoose: () => { toast(t('toast.dustLoose')); renderControls(); },
   onDone: ({ large, zones } = {}) => {
@@ -236,6 +245,30 @@ const pan = new Pan($('#pan'), {
     renderControls();
   },
 });
+
+// De pan in 3D: wordt pas geladen als hij aan staat, zodat het spel zonder 3D even snel start.
+let view3d = null;
+let view3dLoading = false;
+function apply3d() {
+  const gl = $('#pan-gl');
+  if (state.view3d === false) {
+    pan.setView(null);
+    if (view3d) { view3d.dispose(); view3d = null; }
+    // een canvas dat WebGL heeft gehad, kan niet opnieuw beginnen: vervang hem
+    const fresh = gl.cloneNode(false); fresh.hidden = true; gl.replaceWith(fresh);
+    return;
+  }
+  if (view3d || view3dLoading) return;
+  view3dLoading = true;
+  import('./pan3d.js').then((m) => {
+    view3dLoading = false;
+    if (state.view3d === false) return;
+    const c = $('#pan-gl');
+    c.hidden = false;
+    view3d = new m.Pan3DView(c);
+    pan.setView(view3d);
+  }).catch((err) => { view3dLoading = false; console.warn('3D-pan niet beschikbaar:', err); $('#pan-gl').hidden = true; });
+}
 
 function doScoop() {
   audio.unlock();
@@ -305,8 +338,9 @@ function renderControls() {
     // goudstof: eerst met snelle tikjes los van het zwarte zand krijgen
     const D = pan.dustPend;
     const tapBtn = !state.motion || !sensorSeen;
-    const dustUi = D && D.sep < 1 ? `<div class="meters one"><div class="meter"><span>${t('ctl.dustMeter')}</span><div class="bar dust"><i id="m-dust"></i></div></div></div>
-      ${tapBtn ? `<button class="btn big tap" id="b-tap">${t('ctl.tap')}</button>` : ''}` : '';
+    // elke pan: zwart zand wegtikken; de meter is er alleen voor goudstof (XP-pan)
+    const dustUi = `${D && D.sep < 1 ? `<div class="meters one"><div class="meter"><span>${t('ctl.dustMeter')}</span><div class="bar dust"><i id="m-dust"></i></div></div></div>` : ''}
+      ${tapBtn ? `<button class="btn big tap" id="b-tap">${t('ctl.tap')}</button>` : ''}`.trim();
     c.innerHTML = `${steps}${dustUi}<button class="btn gold big ${dustUi ? 'gap' : ''}" id="b-all">${t('ctl.takeAll')}</button>`;
     $('#b-all').onclick = () => pan.takeAll();
     const tb = $('#b-tap');
@@ -367,7 +401,7 @@ function onMotion(e) {
     x = g.x - lastAcc.x; y = g.y - lastAcc.y; z = g.z - lastAcc.z;
   }
   const mag = Math.hypot(x, y, z);
-  if (!sensorSeen) { sensorSeen = true; if (pan.dustPend) renderControls(); }
+  if (!sensorSeen) { sensorSeen = true; if (pan.phase === 'reveal') renderControls(); }
   // laatste stap: alleen een korte, scherpe tik na een rustig moment telt; schudden telt niet
   // (bij schudden blijft de beweging hoog, dus is het vooraf nooit rustig)
   const before = shakeAvg;
@@ -958,6 +992,7 @@ function renderRugzak() {
       <button class="btn wide" id="b-help2">❓ ${helpLabel(getLang())}</button>
       <p class="label">${t('bag.language')}</p>
       ${langPicker('lang-bag')}
+      <button class="btn wide" id="b-3d">${state.view3d !== false ? t('bag.v3dOn') : t('bag.v3dOff')}</button>
       <button class="btn wide" id="b-sound">${state.sound ? t('bag.soundOn') : t('bag.soundOff')}</button>
       ${typeof DeviceMotionEvent !== 'undefined' && navigator.maxTouchPoints > 0 ? `<button class="btn wide" id="b-tapsens">📳 ${t('bag.tapSens', { level: t('sens.' + (state.tapSens || 'mid')) })}</button>` : ''}
       ${'vibrate' in navigator ? `<button class="btn wide" id="b-vib">${state.vib !== false ? t('bag.vibOn') : t('bag.vibOff')}</button>` : ''}
@@ -966,6 +1001,7 @@ function renderRugzak() {
       <p class="version">Lilla Guldbäcken · v2.0</p>
     </div>`;
   bindLangPicker($('#lang-bag'));
+  $('#b-3d').onclick = () => { state.view3d = state.view3d === false; save(); apply3d(); renderRugzak(); };
   $('#b-sound').onclick = () => { state.sound = !state.sound; audio.setMuted(!state.sound); save(); renderRugzak(); };
   const ts = $('#b-tapsens');
   if (ts) ts.onclick = () => { const order = ['low', 'mid', 'high']; state.tapSens = order[(order.indexOf(state.tapSens || 'mid') + 1) % 3]; save(); renderRugzak(); };
@@ -1131,6 +1167,7 @@ renderBeekScene();
 renderControls();
 renderTitle();
 pan.start();
+apply3d();
 if (import.meta.env.DEV) window.__game = { pan, get state() { return state; }, show };
 
 document.addEventListener('visibilitychange', () => {
