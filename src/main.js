@@ -16,8 +16,9 @@ import { t, LANGS, getLang, setLang, locale, onLangChange, applyDocument, hasSav
 
 const SAVE_KEY = 'lilla-guldbacken-v1';
 
+const START_KR = 100000; // beginsaldo van een nieuw spel
 const fresh = () => ensurePets({
-  kr: 0, day: 1, t: 0.03, loc: 'adelfors', unlocked: ['adelfors'], pan: 'tin', pans: ['tin'], large: [], tools: [],
+  kr: START_KR, day: 1, t: 0.03, loc: 'adelfors', unlocked: ['adelfors'], pan: 'tin', pans: ['tin'], large: [], tools: [],
   inv: {}, seen: {}, owned: [], stats: { pans: 0, earned: 0, gold: 0 }, sound: true, vib: true,
   introDone: false, eveningWarned: false, lateWarned: false, motion: false, tapSens: 'mid',
   lampOn: null, lampFuel: {}, charging: {}, oil: 0, batteries: 0,
@@ -245,6 +246,7 @@ const pan = new Pan($('#pan'), {
     renderControls();
   },
 });
+if (import.meta.env.DEV) window.__pan = pan; // alleen bij het ontwikkelen: de pan bekijken vanuit de browserconsole
 
 // De pan in 3D: wordt pas geladen als hij aan staat, zodat het spel zonder 3D even snel start.
 let view3d = null;

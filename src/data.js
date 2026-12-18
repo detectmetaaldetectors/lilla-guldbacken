@@ -1,10 +1,13 @@
 // Alles wat in het spel te vinden, te kopen en te bezoeken is. Teksten staan in i18n.js.
 
 export const FINDS = {
-  dust:      { sv: 'guldstoft',    price: 3,   kind: 'gold',  color: '#f6d05a', size: [1.6, 2.2] },
-  flake:     { sv: 'guldflaga',    price: 6,   kind: 'gold',  color: '#f4c84a', size: [2.6, 3.6] },
-  grain:     { sv: 'guldkorn',     price: 26,  kind: 'gold',  color: '#f2bd3a', size: [4.2, 5.6] },
-  nugget:    { sv: 'guldklimp',    price: 150, kind: 'gold',  color: '#efb52c', size: [8, 11] },
+  // Goud in vijf maten, van klein naar groot: stof (spikkels), korrel, flake, picker, klompje.
+  // size = halve breedte in de pan (bij een pan van 150 punten); de maten verschillen duidelijk.
+  dust:      { sv: 'guldstoft',    price: 3,   kind: 'gold',  color: '#f6d05a', size: [0.4, 0.6] },
+  grain:     { sv: 'guldkorn',     price: 6,   kind: 'gold',  color: '#f2bd3a', size: [0.9, 1.2] },
+  flake:     { sv: 'guldflaga',    price: 26,  kind: 'gold',  color: '#f4c84a', size: [1.6, 2.2] },
+  picker:    { sv: 'picker',       price: 70,  kind: 'gold',  color: '#f1b934', size: [2.8, 3.6] },
+  nugget:    { sv: 'guldklimp',    price: 150, kind: 'gold',  color: '#efb52c', size: [5, 7] },
   garnet:    { sv: 'granat',       price: 18,  kind: 'gem',   color: '#a3192f', size: [4.5, 6] },
   quartz:    { sv: 'bergkristall', price: 12,  kind: 'gem',   color: '#e6f2f7', size: [4.5, 6.5] },
   amethyst:  { sv: 'ametist',      price: 40,  kind: 'gem',   color: '#8d5bc1', size: [5, 7] },
@@ -16,28 +19,28 @@ export const FINDS = {
   meteorite: { sv: 'meteorit',     price: 320, kind: 'relic', color: '#55504a', size: [7, 9] },
 };
 
-export const FIND_ORDER = ['dust', 'flake', 'grain', 'nugget', 'garnet', 'quartz', 'amethyst', 'copper', 'magnetite', 'fossil', 'coin', 'bead', 'meteorite'];
+export const FIND_ORDER = ['dust', 'grain', 'flake', 'picker', 'nugget', 'garnet', 'quartz', 'amethyst', 'copper', 'magnetite', 'fossil', 'coin', 'bead', 'meteorite'];
 
 export const LOCATIONS = {
   adelfors: {
     region: 'Småland', cost: 0, scene: 'forest',
     finds: [3, 4], sand: ['#c9b08a', '#b89c74', '#d8c39d', '#a88b63'],
-    table: { flake: 60, grain: 14, nugget: 1.4, garnet: 12, quartz: 10, coin: 2, bead: 0.7 },
+    table: { grain: 60, flake: 14, picker: 3, nugget: 1.4, garnet: 12, quartz: 10, coin: 2, bead: 0.7 },
   },
   falun: {
     region: 'Dalarna', cost: 450, scene: 'dala',
     finds: [3, 5], sand: ['#b9967a', '#a7826a', '#c8a990', '#8f6b55'],
-    table: { flake: 50, grain: 16, nugget: 2.2, copper: 14, quartz: 7, fossil: 3, coin: 4, bead: 0.8 },
+    table: { grain: 50, flake: 16, picker: 4, nugget: 2.2, copper: 14, quartz: 7, fossil: 3, coin: 4, bead: 0.8 },
   },
   lannavaara: {
     region: 'Lappland', cost: 1400, scene: 'fell',
     finds: [4, 6], sand: ['#9c958a', '#8a8378', '#b3ada2', '#77706a'],
-    table: { flake: 44, grain: 24, nugget: 5.5, amethyst: 6, garnet: 6, quartz: 5 },
+    table: { grain: 44, flake: 24, picker: 7, nugget: 5.5, amethyst: 6, garnet: 6, quartz: 5 },
   },
   kiruna: {
     region: 'Lappland', cost: 3500, scene: 'aurora',
     finds: [4, 7], sand: ['#8d8f93', '#7a7c80', '#a4a6aa', '#64666b'],
-    table: { flake: 40, grain: 26, nugget: 9, magnetite: 8, amethyst: 4, meteorite: 1.1 },
+    table: { grain: 40, flake: 26, picker: 10, nugget: 9, magnetite: 8, amethyst: 4, meteorite: 1.1 },
   },
 };
 

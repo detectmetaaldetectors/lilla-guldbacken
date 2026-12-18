@@ -198,7 +198,7 @@ const S = {
     'toast.dustLoose': '🌟 Het stof ligt los: een gouden lijn!',
     'toast.nuggetLost': '😬 Oei, dat was een goudklompje!',
     'bag.tapSens': 'Tik-gevoeligheid: {level}', 'sens.low': 'laag', 'sens.mid': 'normaal', 'sens.high': 'hoog',
-    'find.flake': 'Goudschilfertje', 'find.grain': 'Goudkorrel', 'find.nugget': 'Goudklompje', 'find.garnet': 'Granaat',
+    'find.flake': 'Goudflake', 'find.grain': 'Goudkorrel', 'find.picker': 'Picker', 'find.nugget': 'Goudklompje', 'find.garnet': 'Granaat',
     'find.quartz': 'Bergkristal', 'find.amethyst': 'Amethist', 'find.copper': 'Kopererts', 'find.magnetite': 'IJzererts',
     'find.fossil': 'Orthoceras-fossiel', 'find.coin': 'Oude öre-munt', 'find.bead': 'Vikingkraal', 'find.meteorite': 'Stukje meteoriet',
 
@@ -424,7 +424,7 @@ const S = {
     'toast.dustLoose': '🌟 Stoftet har lossnat: en gyllene linje!',
     'toast.nuggetLost': '😬 Oj, det var en guldklimp!',
     'bag.tapSens': 'Knackkänslighet: {level}', 'sens.low': 'låg', 'sens.mid': 'normal', 'sens.high': 'hög',
-    'find.flake': 'Guldflaga', 'find.grain': 'Guldkorn', 'find.nugget': 'Guldklimp', 'find.garnet': 'Granat',
+    'find.flake': 'Guldflaga', 'find.grain': 'Guldkorn', 'find.picker': 'Picker', 'find.nugget': 'Guldklimp', 'find.garnet': 'Granat',
     'find.quartz': 'Bergkristall', 'find.amethyst': 'Ametist', 'find.copper': 'Kopparmalm', 'find.magnetite': 'Magnetit',
     'find.fossil': 'Ortocerkalk', 'find.coin': 'Gammalt öre', 'find.bead': 'Vikingapärla', 'find.meteorite': 'Meteoritbit',
 
@@ -650,7 +650,7 @@ const S = {
     'toast.dustLoose': '🌟 The dust is loose: a golden line!',
     'toast.nuggetLost': '😬 Oops, that was a gold nugget!',
     'bag.tapSens': 'Tap sensitivity: {level}', 'sens.low': 'low', 'sens.mid': 'normal', 'sens.high': 'high',
-    'find.flake': 'Gold flake', 'find.grain': 'Gold grain', 'find.nugget': 'Gold nugget', 'find.garnet': 'Garnet',
+    'find.flake': 'Gold flake', 'find.grain': 'Gold grain', 'find.picker': 'Picker', 'find.nugget': 'Gold nugget', 'find.garnet': 'Garnet',
     'find.quartz': 'Rock crystal', 'find.amethyst': 'Amethyst', 'find.copper': 'Copper ore', 'find.magnetite': 'Iron ore',
     'find.fossil': 'Orthoceras fossil', 'find.coin': 'Old öre coin', 'find.bead': 'Viking bead', 'find.meteorite': 'Meteorite fragment',
 

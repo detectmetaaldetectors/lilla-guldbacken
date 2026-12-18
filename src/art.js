@@ -25,8 +25,8 @@ export function preloadArt(prefixes) {
   for (const name of Object.keys(urls)) if (prefixes.some((p) => name.startsWith(p))) artImage(name);
 }
 
-/** Vondst-icoon; flinterjes en korreltjes blijven kleiner dan een klomp. */
-const FIND_SCALE = { flake: 0.6, grain: 0.5, nugget: 0.95 };
+/** Vondst-icoon; de vijf maten goud lopen duidelijk op van stof naar klompje. */
+const FIND_SCALE = { dust: 0.55, grain: 0.36, flake: 0.52, picker: 0.7, nugget: 0.95 };
 export function findImg(type, size) {
   const s = Math.round(size * (FIND_SCALE[type] || 0.9));
   return `<span class="find-ico" style="width:${size}px;height:${size}px"><img src="${urls['find-' + type]}" width="${s}" height="${s}" alt="" loading="lazy" decoding="async"></span>`;
