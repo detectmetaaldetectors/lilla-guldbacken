@@ -27,8 +27,14 @@ attribute vec2 aPos;
 varying vec2 vP;
 void main() { vP = aPos * 0.5 + 0.5; vP.y = 1.0 - vP.y; gl_Position = vec4(aPos, 0.0, 1.0); }`;
 
+// Telefoons rekenen met 'mediump' echt op halve precisie (pc's niet): dan valt de ruis
+// voor mist en glinsteringen weg en is de rimpeling te klein om te zien. Daarom highp waar het kan.
 const FRAG = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
+#endif
 varying vec2 vP;
 uniform sampler2D uImg;
 uniform sampler2D uDepth;
