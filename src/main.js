@@ -186,6 +186,7 @@ const pan = new Pan($('#pan'), {
   onPhase: (s) => { if (s !== 'reveal' || !$('#b-all')) renderControls(); },
   onMeter: (m) => updateMeters(m),
   onLoss: () => toast(t('toast.loss')),
+  onWashedOut: () => toast(t('toast.washedOut')),
   onCovered: () => {
     if (Date.now() - lastCoveredToast > 2500) { lastCoveredToast = Date.now(); toast(t('toast.covered')); }
   },

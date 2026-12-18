@@ -246,6 +246,7 @@ export class Pan {
     }
     this.lostThisPan = 0;
     this.warnedLoss = false;
+    clearTimeout(this._washT); this._washT = null;
     this.shake = 0; this.tilt = 0; this.touchTilt = 0; this.energy = 0; this.swirlTotal = 0;
     audio.scoop();
     this.splash(this.cx, this.cy, 14, '#b89c74');
@@ -503,6 +504,7 @@ export class Pan {
     this.rotTarget = this.rot + angDiff(0, this.rot);
     if (this.zones && this.dust) this.startDust();
     this.setStage('reveal');
+    this.checkWashedOut();
   }
 
   take(f, prefix = '') {
@@ -523,6 +525,29 @@ export class Pan {
     if (!open.length && !dustReady) { this.hooks.onCovered?.(); return; }
     for (const f of open) this.take(f);
     if (dustReady) this.collectDust();
+  }
+
+  /** Is er nog iets te halen? Vondsten in de pan, of goudstof (XP-pan) dat nog gevangen kan worden. */
+  nothingLeft() {
+    if (!this.finds.every((f) => f.taken || f.lost)) return false;
+    if (this.stage === 'reveal') return !this.dustPend;
+    return !(this.zones && this.dust); // bij de XP-pan kan er nog stof in de pan zitten
+  }
+
+  // Alles is weggespoeld en er is niets opgeraapt: de ronde eindigt, zodat je opnieuw kunt scheppen.
+  checkWashedOut() {
+    if (this._washT || !['pan', 'ready', 'reveal'].includes(this.stage)) return;
+    if (!this.nothingLeft() || this.finds.some((f) => f.taken)) return;
+    this._washT = setTimeout(() => {
+      this._washT = null;
+      if (!['pan', 'ready', 'reveal'].includes(this.stage) || !this.nothingLeft()) return;
+      const zones = this.panZones ? Object.values(this.zoneTime).filter((v) => v > 1.5).length : 0;
+      this.grains = []; this.pebbles = []; this.finds = []; this.stones = []; this.lumps = []; this.roots = [];
+      this.dust = null; this.dustPend = null; this.touchSide = 0; this.holdTilt = false; this.holdShake = false;
+      this.setStage('empty');
+      this.hooks.onWashedOut?.();
+      this.hooks.onDone?.({ lost: this.lostThisPan, large: this.panLarge, zones, washedOut: true });
+    }, 900);
   }
 
   checkDone() {
@@ -770,6 +795,7 @@ export class Pan {
           this.lostThisPan++;
           this.floaters.push({ x, y: y + 10, text: t('pan.lost', { name: t(`find.${fd.type}`) }), t: 0, lost: true });
           if (!this.warnedLoss) { this.warnedLoss = true; this.hooks.onLoss?.(fd.type); }
+          this.checkWashedOut();
         }
       }
       // water stroomt over de voorrand
