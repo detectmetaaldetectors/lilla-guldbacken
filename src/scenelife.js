@@ -22,7 +22,7 @@ function mix(a, b, k) {
 // (hoek in graden vanaf recht omlaag, lengte, breedte), de mist boven het water, het stukje lucht
 // voor maan en sterren, en de paden van de dieren.
 // ground: [van, naar, schaal, heen-en-terug]; far: de eland in de verte; fly: hoogte van vogels;
-// pet: tot waar de kat en de hond een stukje lopen.
+// pet: tot waar de kat en de hond een stukje lopen; first: het dier dat meteen bij het begin langskomt.
 // Elke plek heeft iets eigens: Ädelfors de ijsvogel, de das, stofjes in het zonlicht en vuurvliegjes;
 // Falun de vos, de ree en rook uit de schoorstenen; Lannavaara een kudde rendieren; Kiruna de poolvos,
 // de sneeuwuil, de sneeuwhaas en vallende sterren.
@@ -31,27 +31,27 @@ const PLACES = {
     view: [0, 0, 900, 280], sun: [300, -30], rays: [[-34, 360, 90], [-14, 330, 60], [8, 340, 80], [30, 380, 70]],
     mist: [[380, 228, 300, 26], [640, 205, 220, 20]], sky: [170, 0, 300, 85], stars: 16, moon: [305, 40, 19], forest: true,
     ground: [[910, 270], [712, 262], 0.5, true], far: [[150, 207], [335, 201], 0.36], fly: [228, 46], pet: [770, 264],
-    motes: [150, 40, 380, 200], fireflies: true,
+    motes: [150, 40, 380, 200], fireflies: true, first: 'kingfisher',
     animals: ['squirrel', 'hare', 'moose', 'kingfisher', 'badger', 'owl'],
   },
   falun: {
     view: [0, 0, 900, 330], sun: [240, -40], rays: [[-30, 380, 90], [-8, 360, 70], [16, 390, 80], [36, 420, 70]],
     mist: [[420, 288, 320, 28], [300, 225, 240, 20]], sky: [170, 0, 360, 70], stars: 16, moon: [255, 32, 18], forest: true,
     ground: [[910, 304], [650, 288], 0.5, true], far: [[455, 214], [585, 208], 0.32], fly: [296, 50], pet: [806, 302],
-    smoke: [[336, 34], [679, 50]],
+    smoke: [[336, 34], [679, 50]], first: 'fox',
     animals: ['squirrel', 'hare', 'moose', 'fox', 'roe', 'owl'],
   },
   lannavaara: {
     view: [0, 30, 900, 340], sun: [40, 60], rays: [], mist: [[300, 250, 360, 26], [650, 300, 300, 24]],
     sky: [0, 30, 900, 95], stars: 46, moon: [420, 72, 16], aurora: true,
-    ground: [[910, 300], [-10, 338], 0.5, false], far: [[120, 224], [330, 219], 0.27], fly: [0, 95], pet: [585, 338],
+    ground: [[910, 300], [-10, 338], 0.5, false], far: [[120, 224], [330, 219], 0.27], fly: [0, 95], pet: [585, 338], first: 'reindeer',
     animals: ['hare', 'reindeer', 'owl'],
   },
   kiruna: {
     view: [0, 60, 900, 340], sun: [10, 190], rays: [], mist: [[500, 372, 380, 26], [220, 330, 280, 22]],
     sky: [0, 60, 900, 90], stars: 46, moon: [735, 112, 16], aurora: true,
     ground: [[910, 362], [-10, 378], 0.5, false], far: [[140, 333], [325, 328], 0.32], fly: [0, 120], pet: [585, 392],
-    meteors: true,
+    meteors: true, first: 'arcticfox',
     animals: ['snowhare', 'arcticfox', 'snowyowl', 'moose'],
   },
 };
@@ -213,9 +213,22 @@ function pick(Lr) {
   return list.length ? list[0][0] : null;
 }
 
+// Welk stuk van het schilderij is te zien? Op een telefoon is de strook laag en valt de boven- en
+// onderkant weg. Geeft de bovenste en onderste zichtbare hoogte terug.
+function visible(Lr) {
+  const [, vy, vw, vh] = Lr.P.view;
+  const r = Lr.host.getBoundingClientRect();
+  if (!r.width || !r.height) return [vy, vy + vh];
+  const seen = Math.min(vh, (r.height / r.width) * vw);
+  return [vy + (vh - seen) / 2, vy + (vh + seen) / 2];
+}
+
 function spawn(Lr, kind = pick(Lr)) {
   if (!kind || Lr.actor || !(PET[kind] || PAINT[kind])) return;
   const P = Lr.P; const [vx, , vw] = P.view;
+  const [top, bottom] = visible(Lr);
+  // een pad dat onder de rand van de strook valt, schuift omhoog tot het dier helemaal te zien is
+  const lift = (a, b) => { const d = Math.min(0, bottom - 3 - Math.max(a[1], b[1])); return [[a[0], a[1] + d], [b[0], b[1] + d]]; };
   const isOwl = kind === 'owl' || kind === 'snowyowl'; const isHare = kind === 'hare' || kind === 'snowhare'; const isFox = kind === 'fox' || kind === 'arcticfox';
   const g = el('g', { class: `sl-animal sl-${kind}` }, PET[kind] ? '' : '<image/>');
   Lr.svg.querySelector('.sl-animals').appendChild(g);
@@ -235,7 +248,7 @@ function spawn(Lr, kind = pick(Lr)) {
     Object.assign(A, { fly: true, dir, x: dir > 0 ? vx - 50 : vx + vw + 50, y0: isOwl ? P.sky[1] + P.sky[3] * rand(0.45, 0.9) : P.fly[0] + rand(-10, 8),
       v: isOwl ? rand(95, 125) : rand(250, 330), amp: isOwl ? 9 : 6, flap: isOwl ? 2.4 : 11, scale: isOwl ? 0.62 : 0.6 });
   } else if (FAR.includes(kind)) {
-    const [a, b] = P.far; const sc = P.far[2] * (kind === 'reindeer' ? 1.1 : 1); const dir = Math.random() < 0.5 ? 1 : -1;
+    const [a, b] = lift(P.far[0], P.far[1]); const sc = P.far[2] * (kind === 'reindeer' ? 1.1 : 1); const dir = Math.random() < 0.5 ? 1 : -1;
     Object.assign(A, { from: dir > 0 ? a : b, to: dir > 0 ? b : a, scale: sc, s: 0, v: kind === 'reindeer' ? 12 : 8.5, plan: [{ to: rand(0.4, 0.6) }, { wait: rand(2.5, 5) }, { to: 1 }], far: true });
     // de geschilderde eland loopt in vier stappen en staat stil op het vijfde plaatje
     if (paint) {
@@ -250,7 +263,7 @@ function spawn(Lr, kind = pick(Lr)) {
       }
     }
   } else {
-    const [a, b, sc, back] = P.ground;
+    const [a, b] = lift(P.ground[0], P.ground[1]); const [, , sc, back] = P.ground;
     const stop = rand(0.5, 0.8);
     Object.assign(A, { from: a, to: b, scale: sc * (isHare ? 1.05 : 1), s: 0, v: isHare ? rand(95, 120) : rand(120, 150), hop: isHare ? [34, 13] : [20, 8],
       plan: back ? [{ to: stop }, { wait: rand(1.4, 2.8) }, { to: rand(0.82, 1) }, { wait: rand(1.2, 2.4) }, { to: 0 }] : [{ to: stop }, { wait: rand(1.4, 3) }, { to: 1 }] });
@@ -270,6 +283,8 @@ function spawn(Lr, kind = pick(Lr)) {
       else { A.v = 40; A.plan = [{ to: stop - 0.1, f: [0] }, { to: stop, f: [1], v: 18 }, w(1.8, 3.5), { to: end, f: [0] }]; }
     }
   }
+  // vogels blijven binnen het zichtbare stuk
+  if (A.fly) A.y0 = Math.max(top + 16, Math.min(bottom - 14, A.y0));
   Lr.actor = A; Lr.last = performance.now();
   if (!Lr.raf) Lr.raf = requestAnimationFrame((n) => frame(Lr, n));
 }
@@ -391,15 +406,27 @@ function frame(Lr, now) {
   Lr.raf = requestAnimationFrame((n) => frame(Lr, n));
 }
 
-// Af en toe, niet de hele tijd: de eerste na een kwart minuut, daarna om de halve tot ruim een minuut.
-function schedule(Lr, first = false) {
+// Af en toe, niet de hele tijd: de eerste meteen bij het begin, daarna om de halve tot ruim een minuut.
+// Is de strook nu echt te zien (niet achter het beginscherm, een brief of een ander venster)?
+function shown(Lr) {
+  const r = Lr.host.getBoundingClientRect();
+  if (!r.width || !r.height) return false;
+  const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  return !!top && Lr.host.contains(top);
+}
+
+function schedule(Lr, first = false, wait = (first ? rand(1.2, 2.2) : rand(28, 70)) * 1000) {
   clearTimeout(Lr.timer);
   Lr.timer = setTimeout(() => {
     if (L !== Lr || !Lr.svg.isConnected) return;
-    if (document.hidden) { schedule(Lr); return; }
-    spawn(Lr);
+    if (document.hidden) { schedule(Lr, first); return; }
+    // het eerste dier wacht tot je de beek ook echt ziet
+    if (first && !shown(Lr)) { schedule(Lr, true, 700); return; }
+    // het eerste dier is dat van de plek zelf (in Ädelfors de ijsvogel), als het op dit uur past
+    const k = first && Lr.P.first; const { morning, golden, night } = light(Lr.t);
+    spawn(Lr, k && WHEN[k](morning, golden, night) > 0 ? k : undefined);
     if (!Lr.actor) schedule(Lr);
-  }, (first ? rand(9, 18) : rand(28, 70)) * 1000);
+  }, wait);
 }
 
 /**

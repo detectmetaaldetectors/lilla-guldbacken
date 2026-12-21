@@ -101,6 +101,10 @@ const BIG_RELICS = ['fossil', 'meteorite'];
 
 // Optillen kan pas als het lichte zand vrijwel helemaal weg is (deel van wat erin zat).
 const READY_SAND = 0.04;
+// Hoe snel zand bij schudden van de wand terugzakt naar de bodem (deel per seconde bij stevig schudden).
+const SETTLE = 0.1;
+// Betere pannen spoelen sneller, maar niet in verhouding: het verschil met de eerste pan telt voor ruim de helft.
+const washPower = (w) => 1 + (w - 1) * 0.55;
 
 export class Pan {
   constructor(canvas, hooks) {
@@ -805,7 +809,7 @@ export class Pan {
       if (this._dryT > 1.1 && this.time - (this._dryAt ?? -99) > 25) { this._dryAt = this.time; this.hooks.onDry?.(); }
       this.wobX = Math.sin(this.time * 32) * Math.min(7, S * 5);
       this.wobY = 0;
-      const wash = 0.55 * o.pan.wash * (this.large ? LARGE.washSpeed : 1);
+      const wash = 0.55 * washPower(o.pan.wash) * (this.large ? LARGE.washSpeed : 1);
       const zonesOn = this.zones;
       const uvGems = this.lightNow(o)?.key === 'uvlamp';
       // het water stroomt op het scherm naar boven; in de (gedraaide) pan is dat een andere richting
@@ -818,9 +822,9 @@ export class Pan {
           p.z += (target - p.z) * Math.min(1, S * dt * strat * (p.kind === 'sand' ? 1.2 : 1.5));
           p.x += (Math.random() - 0.5) * S * 0.012;
           p.y += (Math.random() - 0.5) * S * 0.012;
-          // schudden laat alles wat tegen de wand ligt weer naar de bodem zakken
+          // schudden laat wat tegen de wand ligt heel langzaam terugzakken: pas na lang schudden ligt het weer op de bodem
           const rs = Math.hypot(p.x, p.y);
-          if (rs > 0.3) { const kk = 1 - ((rs - 0.3) / rs) * Math.min(1, S * dt * 1.6); p.x *= kk; p.y *= kk; }
+          if (rs > 0.3) { const kk = 1 - ((rs - 0.3) / rs) * Math.min(1, S * dt * SETTLE); p.x *= kk; p.y *= kk; }
         }
         if (f > 0) {
           const mob = (p.w ?? 1) * (0.12 + 0.88 * p.z * p.z) * (p.k || 1);
@@ -833,13 +837,18 @@ export class Pan {
         }
         const r2 = p.x * p.x + p.y * p.y;
         if (r2 > 0.92 * 0.92) {
+          const r = Math.sqrt(r2);
           if (f > 0.05 && p.x * sinR + p.y * cosR < -0.3) {
+            // het water tilt het zand langs de wand omhoog: het gaat pas bij de rand zelf de pan uit,
+            // eroverheen en niet eronderdoor
+            if (r < 1) return false;
             // over de voorrand weggespoeld; bij de XP-pan houden de ribbels zwaar spul vast
             const rates = zonesOn ? EXIT_RATE[zoneAtDeg(Math.atan2(p.x, -p.y) * 180 / Math.PI)] : null;
             const rate = rates ? rates[partClass(p)] : 60;
             if (rate >= 60 || Math.random() < 1 - Math.exp(-rate * f * dt)) return true;
+            p.x /= r; p.y /= r;
+            return false;
           }
-          const r = Math.sqrt(r2);
           p.x *= 0.92 / r; p.y *= 0.92 / r;
         }
         return false;

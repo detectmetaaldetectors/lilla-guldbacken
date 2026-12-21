@@ -628,7 +628,7 @@ export class Pan3DView {
     const pos = new Float32Array((rings + 1) * segs * 3); const col = new Float32Array((rings + 1) * segs * 3); const uv = new Float32Array((rings + 1) * segs * 2);
     const idx = [];
     for (let i = 0; i <= rings; i++) for (let j = 0; j < segs; j++) {
-      const r = (i / rings) * 0.955; const a = (j / segs) * TAU; const k = i * segs + j;
+      const r = (i / rings) * 1.01; const a = (j / segs) * TAU; const k = i * segs + j; // r loopt tot op de rand, zodat het zand eroverheen kan
       pos[k * 3] = Math.cos(a) * r; pos[k * 3 + 2] = Math.sin(a) * r;
       uv[k * 2] = Math.cos(a) * r * 3; uv[k * 2 + 1] = Math.sin(a) * r * 3;
       if (i < rings) { const a0 = k; const a1 = i * segs + ((j + 1) % segs); const b0 = a0 + segs; const b1 = a1 + segs; idx.push(a0, a1, b0, a1, b1, b0); }
@@ -1012,7 +1012,7 @@ export class Pan3DView {
       const x = pos.getX(k); const z = pos.getZ(k); const r = Math.hypot(x, z);
       const fx = (x * 0.5 + 0.5) * (N - 1); const fy = (z * 0.5 + 0.5) * (N - 1);
       const d = sample(dens, fx, fy);
-      const edge = 1 - smooth((r - 0.86) / 0.095);
+      const edge = 1 - smooth((r - 0.95) / 0.06);
       const thick = this.bedThick * (1 - Math.exp(-d / 0.4)) * edge;
       const base = sieve ? 0.03 : bowlH(r);
       // een dun laagje loopt glooiend uit; waar zand ligt, is het oppervlak licht hobbelig
@@ -1031,7 +1031,7 @@ export class Pan3DView {
     const N = GRID;
     const gx = clamp(Math.round((x * 0.5 + 0.5) * (N - 1)), 0, N - 1); const gy = clamp(Math.round((y * 0.5 + 0.5) * (N - 1)), 0, N - 1);
     const r = Math.hypot(x, y);
-    return (sieve ? 0.03 : bowlH(r)) + (this.bedThick ?? 0.115) * (1 - Math.exp(-this.dens[gy * N + gx] / 0.4)) * (1 - smooth((r - 0.86) / 0.095));
+    return (sieve ? 0.03 : bowlH(r)) + (this.bedThick ?? 0.115) * (1 - Math.exp(-this.dens[gy * N + gx] / 0.4)) * (1 - smooth((r - 0.95) / 0.06));
   }
 
   render(pan) {
