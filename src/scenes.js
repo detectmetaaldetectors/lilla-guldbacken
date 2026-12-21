@@ -107,6 +107,9 @@ const PAINTED = {
   village: { img: 'loc-village', view: [0, 170, 900, 300], win: [[295, 383, 9], [377, 315, 7], [527, 316, 7], [585, 357, 8], [668, 248, 8], [735, 268, 8]] },
 };
 
+/** Waar Kanelbulle zit op een geschilderde plek: [midden x, onderkant y, hoogte]. */
+export const petSpot = (key) => PAINTED[key]?.cat;
+
 const smooth01 = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
 
 function paintedScene(key, t, petsSvg, live = false) {

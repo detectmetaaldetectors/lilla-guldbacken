@@ -432,7 +432,7 @@ function renderBeekScene() {
   let artEl = host.querySelector('.scene-art');
   if (!artEl) { artEl = document.createElement('div'); artEl.className = 'scene-art'; host.prepend(artEl); }
   artEl.innerHTML = locationScene(state.loc, LOCATIONS[state.loc].scene, state.t, { cat: sceneMood('cat'), dog: sceneMood('dog') }, true);
-  sceneLife(host, state.loc, state.t);
+  sceneLife(host, state.loc, state.t, { cat: sceneMood('cat'), dog: sceneMood('dog') });
   for (const who of PETS) $(`#beek-scene .scene-${who}`)?.addEventListener('click', () => { petAnimal(who); beastHop(who); });
   const row = $('#loc-row');
   if (state.unlocked.length > 1) {

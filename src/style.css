@@ -111,6 +111,15 @@ svg { display: block; }
 .sl-fly.b { animation-name: sl-fly-b; }
 @keyframes sl-fly { 0%, 100% { transform: translate(0, 0); opacity: 0; } 15% { opacity: 1; } 50% { transform: translate(26px, -16px); opacity: .9; } 70% { opacity: .15; } 85% { transform: translate(8px, -26px); opacity: 1; } }
 @keyframes sl-fly-b { 0%, 100% { transform: translate(0, 0); opacity: .1; } 30% { transform: translate(-22px, -10px); opacity: 1; } 55% { opacity: 0; } 75% { transform: translate(-30px, 12px); opacity: 1; } }
+.sl-motes, .sl-smokes { transition: opacity 2.5s ease; }
+.sl-mote { animation: sl-mote 10s ease-in-out infinite; }
+@keyframes sl-mote { 0% { transform: translate(0, 0); opacity: 0; } 25% { opacity: .9; } 60% { transform: translate(14px, -22px); opacity: .5; } 100% { transform: translate(-6px, -44px); opacity: 0; } }
+.sl-smoke { transform-box: fill-box; transform-origin: 50% 50%; animation: sl-smoke 7.2s linear infinite; }
+@keyframes sl-smoke { 0% { transform: translate(0, 0) scale(.45); opacity: 0; } 12% { opacity: .8; } 100% { transform: translate(74px, -36px) scale(2.6); opacity: 0; } }
+.sl-meteor { opacity: 0; animation: sl-meteor 13s linear infinite; }
+@keyframes sl-meteor { 0%, 91% { transform: translate(0, 0); opacity: 0; } 92% { opacity: 1; } 100% { transform: translate(-190px, 80px); opacity: 0; } }
+/* de kat of de hond loopt een stukje: het zittende dier in het schilderij is dan even weg */
+.pet-out-cat .scene-cat, .pet-out-dog .scene-dog { visibility: hidden; }
 .sl-wing.up, .sl-animal.flap .sl-wing.down { visibility: hidden; }
 .sl-animal.flap .sl-wing.up { visibility: visible; }
 .sl-leg { transform-box: fill-box; transform-origin: 50% 0; }
