@@ -322,12 +322,14 @@ function renderControls() {
     c.innerHTML = `${steps}<button class="btn big swirl" id="b-h">${t('ctl.knead')}</button>`;
     holdButton($('#b-h'), 'holdKnead');
   } else if (st === 'pan') {
-    c.innerHTML = `${steps}${zoneRow()}<div class="meters">
+    // bij de XP-pan staat de knop Bewegen tussen de draaiknoppen, onder de naam van de zone
+    const inRow = state.motion && pan.zones;
+    c.innerHTML = `${steps}${zoneRow(inRow ? motion : '')}<div class="meters">
         <div class="meter"><span>${t('ctl.mSettled')}</span><div class="bar"><i id="m-settled"></i></div></div>
         <div class="meter"><span>${t('ctl.mSand')}</span><div class="bar sand"><i id="m-sand"></i></div></div>
       </div>
       ${state.motion
-        ? `<div class="sub-row">${motion}</div>`
+        ? (inRow ? '' : `<div class="sub-row">${motion}</div>`)
         : `<div class="two"><button class="btn big swirl" id="b-shake">${t('ctl.shake')}</button><button class="btn big tilt" id="b-tilt">${t('ctl.tilt')}</button></div>`}`;
     // met Bewegen aan schud en kantel je met de telefoon zelf: dan geen knoppen
     if (!state.motion) {
@@ -363,10 +365,11 @@ function renderControls() {
 }
 
 // XP-pan: welke zone staat bovenaan (daar stroomt het water overheen)
-function zoneRow() {
+// extra = een knopje dat onder de naam van de zone komt (de knop Bewegen), zodat het geen eigen regel kost
+function zoneRow(extra = '') {
   if (!pan.zones) return '';
   return `<div class="zone-row"><button class="btn rot" id="b-rotl" aria-label="${t('ctl.rotateL')}">↶</button>
-    <span class="zone-name" id="zone-name">${t('ctl.zoneTop', { zone: t('zone.' + pan.zoneTarget()) })}</span>
+    <span class="zone-mid"><span class="zone-name" id="zone-name">${t('ctl.zoneTop', { zone: t('zone.' + pan.zoneTarget()) })}</span>${extra}</span>
     <button class="btn rot" id="b-rotr" aria-label="${t('ctl.rotateR')}">↷</button></div>`;
 }
 function updateZoneName() {

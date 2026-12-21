@@ -82,8 +82,9 @@ svg { display: block; }
   flex-direction: column;
   background: var(--pine-2);
 }
-/* De strook is zo hoog dat op een telefoon (bijna) het hele landschap past: de plaatjes zijn ruim drie keer zo breed als hoog. */
-.scene { height: clamp(84px, 38vw, 190px); overflow: hidden; flex-shrink: 0; background: #6db4e4; position: relative; }
+/* De strook is zo hoog dat op een telefoon (bijna) het hele landschap past: de plaatjes zijn ruim drie keer zo breed als hoog.
+   Past het scherm niet (veel knoppen op een laag scherm), dan krimpt de strook en blijven de knoppen in beeld. */
+.scene { height: clamp(84px, 38vw, 190px); min-height: 70px; overflow: hidden; flex-shrink: 1; background: #6db4e4; position: relative; }
 .scene svg { width: 100%; height: 100%; }
 .scene.small { height: clamp(90px, 18vh, 150px); }
 .scene-cat, .scene-dog { cursor: pointer; }
@@ -813,6 +814,9 @@ body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none
 /* ---- XP-pan: zones draaien en tikken ---- */
 .zone-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .zone-row .zone-name { flex: 1; text-align: center; font-weight: 800; font-size: 14px; color: var(--cream); }
+.zone-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.zone-mid .zone-name { flex: none; line-height: 1.15; }
+.zone-mid .btn.mini { padding: 3px 10px; font-size: 11px; }
 .btn.rot { width: 52px; height: 40px; padding: 0; font-size: 22px; background: rgba(0, 0, 0, .22); color: var(--cream); box-shadow: none; flex-shrink: 0; }
 .btn.rot:active { background: rgba(0, 0, 0, .35); }
 .meters.one { grid-template-columns: 1fr; }
