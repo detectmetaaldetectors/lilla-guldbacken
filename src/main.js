@@ -7,6 +7,7 @@ import { Pan } from './pan.js';
 import { rollQuality, qArr, valueOf, visit, LOPPIS_FINDS, STALL_SLOTS, MODES } from './loppis.js';
 import { PET_ITEMS, PET_SHOP, PETS, MYS_MAX, ensurePets, adopt, buy as buyPetItem, owns, petNow, giveSnack, nightly, mood, mysPoints, dogFindChance, rescueNugget } from './pets.js';
 import { locationScene, villageScene, roomScene, findIcon, nightAmount } from './scenes.js';
+import { sceneLife, sceneLifeSpawn } from './scenelife.js';
 import { art, hasArt, preloadArt } from './art.js';
 import { startPetRoom } from './petroom.js';
 import { titleScene, preloadTitleScene, syncTitleFrame } from './titlescene.js';
@@ -461,7 +462,12 @@ function disableMotion() {
 
 function renderBeekScene() {
   const sceneMood = (who) => (state.pets[who] ? (mood(state.pets[who]) === 'sad' ? 'sad' : 'ok') : null);
-  $('#beek-scene').innerHTML = locationScene(state.loc, LOCATIONS[state.loc].scene, state.t, { cat: sceneMood('cat'), dog: sceneMood('dog') });
+  // het schilderij wordt opnieuw getekend; de levende laag erboven (licht, dieren) blijft staan
+  const host = $('#beek-scene');
+  let artEl = host.querySelector('.scene-art');
+  if (!artEl) { artEl = document.createElement('div'); artEl.className = 'scene-art'; host.prepend(artEl); }
+  artEl.innerHTML = locationScene(state.loc, LOCATIONS[state.loc].scene, state.t, { cat: sceneMood('cat'), dog: sceneMood('dog') }, true);
+  sceneLife(host, state.loc, state.t);
   for (const who of PETS) $(`#beek-scene .scene-${who}`)?.addEventListener('click', () => { petAnimal(who); beastHop(who); });
   const row = $('#loc-row');
   if (state.unlocked.length > 1) {
@@ -1172,7 +1178,7 @@ renderControls();
 renderTitle();
 pan.start();
 apply3d();
-if (import.meta.env.DEV) window.__game = { pan, get state() { return state; }, show };
+if (import.meta.env.DEV) window.__game = { pan, get state() { return state; }, show, spawn: sceneLifeSpawn, setTime(v) { state.t = v; renderBeekScene(); } };
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { pan.stop(); save(); } else if (tab === 'beek') pan.start();

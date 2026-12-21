@@ -82,7 +82,7 @@ svg { display: block; }
   flex-direction: column;
   background: var(--pine-2);
 }
-.scene { height: clamp(84px, 20vh, 170px); overflow: hidden; flex-shrink: 0; background: #6db4e4; }
+.scene { height: clamp(84px, 20vh, 170px); overflow: hidden; flex-shrink: 0; background: #6db4e4; position: relative; }
 .scene svg { width: 100%; height: 100%; }
 .scene.small { height: clamp(90px, 18vh, 150px); }
 .scene-cat, .scene-dog { cursor: pointer; }
@@ -93,6 +93,30 @@ svg { display: block; }
 .scene-dog.idle image { animation: dog-sniff 13s ease-in-out infinite; }
 .scene-dog.idle.hop image { animation: beast-hop .5s ease-out; }
 @keyframes dog-sniff { 0%, 84%, 100% { transform: none; } 87% { transform: scale(1.05, .94); } 90% { transform: translateY(-7%) scale(.98, 1.03); } 93% { transform: scale(1.04, .95); } 96% { transform: translateY(-4%); } }
+/* De levende laag over het landschap (scenelife.js): licht van de dag en dieren die langskomen. */
+.scene-art { height: 100%; }
+.scene-life { position: absolute; inset: 0; pointer-events: none; }
+.sl-sun, .sl-mist, .sl-night { transition: opacity 2.5s ease, color 2.5s ease; }
+.sl-glow { transition: opacity 2.5s ease; }
+.sl-ray { animation: sl-breathe 9s ease-in-out infinite; }
+@keyframes sl-breathe { 0%, 100% { opacity: .22; } 50% { opacity: .5; } }
+.sl-drift { animation: sl-drift 40s ease-in-out infinite alternate; }
+@keyframes sl-drift { from { transform: translateX(-45px); } to { transform: translateX(45px); } }
+.sl-star { animation: sl-twinkle 3s ease-in-out infinite alternate; }
+@keyframes sl-twinkle { from { opacity: .25; } to { opacity: 1; } }
+.sl-aurora { transform-box: fill-box; transform-origin: 50% 0; animation: sl-aurora 17s ease-in-out infinite alternate; }
+.sl-aurora.b { animation-duration: 23s; animation-direction: alternate-reverse; }
+@keyframes sl-aurora { 0% { transform: translateX(-28px) scaleY(.85); opacity: .5; } 50% { opacity: .95; } 100% { transform: translateX(28px) scaleY(1.2); opacity: .65; } }
+.sl-fly { animation: sl-fly 7s ease-in-out infinite; }
+.sl-fly.b { animation-name: sl-fly-b; }
+@keyframes sl-fly { 0%, 100% { transform: translate(0, 0); opacity: 0; } 15% { opacity: 1; } 50% { transform: translate(26px, -16px); opacity: .9; } 70% { opacity: .15; } 85% { transform: translate(8px, -26px); opacity: 1; } }
+@keyframes sl-fly-b { 0%, 100% { transform: translate(0, 0); opacity: .1; } 30% { transform: translate(-22px, -10px); opacity: 1; } 55% { opacity: 0; } 75% { transform: translate(-30px, 12px); opacity: 1; } }
+.sl-wing.up, .sl-animal.flap .sl-wing.down { visibility: hidden; }
+.sl-animal.flap .sl-wing.up { visibility: visible; }
+.sl-leg { transform-box: fill-box; transform-origin: 50% 0; }
+.sl-animal.walk .sl-leg { animation: sl-leg 1.3s ease-in-out infinite alternate; }
+.sl-animal.walk .sl-leg.b { animation-direction: alternate-reverse; }
+@keyframes sl-leg { from { transform: rotate(-7deg); } to { transform: rotate(7deg); } }
 @media (prefers-reduced-motion: reduce) { .scene-cat.hop image, .scene-dog.hop image, .scene-dog.idle image { animation: none; } }
 
 .loc-row {

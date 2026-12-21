@@ -109,7 +109,7 @@ const PAINTED = {
 
 const smooth01 = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
 
-function paintedScene(key, t, petsSvg) {
+function paintedScene(key, t, petsSvg, live = false) {
   const P = PAINTED[key];
   const u = ++uid;
   const [x, y, w, h] = P.view;
@@ -126,11 +126,12 @@ function paintedScene(key, t, petsSvg) {
   if (night > 0.01) {
     s += `<rect ${box} fill="#34407e" opacity="${(night * 0.85).toFixed(3)}" style="mix-blend-mode:multiply"/>`;
     s += `<rect ${box} fill="#0b1238" opacity="${(night * 0.3).toFixed(3)}"/>`;
-    if (P.sky) {
+    // met de levende laag erboven (scenelife.js) komen sterren en noorderlicht daarvandaan
+    if (P.sky && !live) {
       const r = rng(key.length * 31 + 7);
       for (let i = 0; i < 45; i++) s += `<circle cx="${(x + r() * w).toFixed(0)}" cy="${(y + r() * (P.sky - y)).toFixed(0)}" r="${(1 + r() * 1.6).toFixed(1)}" fill="#fff" opacity="${(night * (0.35 + r() * 0.6)).toFixed(2)}"/>`;
     }
-    if (P.aurora) s += `<path d="M${x - 20} ${y + 70} C${x + 200} ${y - 10} ${x + 420} ${y + 120} ${x + 640} ${y + 30} S${x + 880} ${y + 10} ${x + w + 20} ${y + 60} L${x + w + 20} ${y + 150} C${x + 700} ${y + 90} ${x + 500} ${y + 190} ${x + 260} ${y + 120} S${x + 60} ${y + 110} ${x - 20} ${y + 170}Z" fill="url(#pa${u})" filter="url(#pb${u})" opacity="${(night * 0.75).toFixed(3)}" style="mix-blend-mode:screen"/>`;
+    if (P.aurora && !live) s += `<path d="M${x - 20} ${y + 70} C${x + 200} ${y - 10} ${x + 420} ${y + 120} ${x + 640} ${y + 30} S${x + 880} ${y + 10} ${x + w + 20} ${y + 60} L${x + w + 20} ${y + 150} C${x + 700} ${y + 90} ${x + 500} ${y + 190} ${x + 260} ${y + 120} S${x + 60} ${y + 110} ${x - 20} ${y + 170}Z" fill="url(#pa${u})" filter="url(#pb${u})" opacity="${(night * 0.75).toFixed(3)}" style="mix-blend-mode:screen"/>`;
   }
   const lit = Math.max(night, dusk * 0.6);
   if (lit > 0.05) {
@@ -162,8 +163,8 @@ function petsImage(pets) {
 /** Landschap boven de pan, per plek en tijdstip. */
 let uid = 0;
 
-export function locationScene(locKey, scene, t, pets = { cat: 'ok', dog: null }) {
-  if (PAINTED[locKey]) return paintedScene(locKey, t, petsImage(pets));
+export function locationScene(locKey, scene, t, pets = { cat: 'ok', dog: null }, live = false) {
+  if (PAINTED[locKey]) return paintedScene(locKey, t, petsImage(pets), live);
   const u = ++uid;
   const [top, bottom] = skyColors(t);
   const night = nightAmount(t);
