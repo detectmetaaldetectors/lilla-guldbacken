@@ -98,7 +98,7 @@ app.innerHTML = `
   <main class="screens">
     <section class="screen" id="s-beek">
       <div class="scene" id="beek-scene"></div>
-      <div class="pan-wrap"><canvas id="pan-gl" aria-hidden="true" hidden></canvas><canvas id="pan"></canvas></div>
+      <div class="pan-wrap"><canvas id="pan-gl" aria-hidden="true" hidden></canvas><canvas id="pan"></canvas><button class="water-btn" id="b-water" hidden><span aria-hidden="true">💧</span></button></div>
       <div class="controls" id="controls"></div>
     </section>
     <section class="screen" id="s-dorp" hidden></section>
@@ -357,6 +357,11 @@ function renderControls() {
     }
     updateMeters(pan.meters());
   }
+  // de waterknop: nieuw water scheppen, en meteen de peilstok van het water in de pan
+  const wb = $('#b-water');
+  wb.hidden = !(st === 'pan' || st === 'ready');
+  wb.setAttribute('aria-label', t('ctl.water'));
+  wb.onclick = () => { audio.unlock(); pan.scoopWater(); };
   const rl = $('#b-rotl'); const rr = $('#b-rotr');
   if (rl) rl.onclick = () => { pan.turnStep(-1); updateZoneName(); };
   if (rr) rr.onclick = () => { pan.turnStep(1); updateZoneName(); };
@@ -379,6 +384,8 @@ function updateZoneName() {
 
 function updateMeters(m) {
   updateZoneName();
+  const wb = $('#b-water');
+  if (wb && m.water != null) { wb.style.setProperty('--w', `${Math.round(m.water * 100)}%`); wb.classList.toggle('low', m.water < 0.45 || !!m.dry); }
   const dm = $('#m-dust');
   if (dm && m.dust != null) dm.style.width = `${Math.round(m.dust * 100)}%`;
   const a = $('#m-settled'); const b = $('#m-sand');
@@ -428,6 +435,8 @@ function onOrient(e) {
   if (baseBeta === null) baseBeta = e.beta;
   // de bovenkant van je telefoon voorover kantelen = de voorrand van de pan in het water
   pan.sensorTilt = Math.max(0, Math.min(1, (baseBeta - e.beta - 8) / 25));
+  // de bovenkant naar je toe kantelen = water scheppen
+  if (e.beta - baseBeta > 14) pan.scoopWater();
 }
 async function enableMotion(silent) {
   try {

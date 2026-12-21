@@ -34,6 +34,7 @@ const NL = {
       <p>Veeg snel heen en weer over de pan, houd <b>Schud</b> vast of schud je telefoon (met <b>Bewegen</b> aan). De meter <b>Goud gezakt</b> loopt dan vol. Grijze kiezels die bovenop komen te liggen, tik je eruit.</p>
       <h4>4 · Spoelen</h4>
       <p>Veeg omhoog en houd vast, houd <b>Kantel</b> vast of kantel de bovenkant van je telefoon voorover. Het water spoelt dan het lichte zand over de rand en de meter <b>Licht zand over</b> loopt leeg.</p>
+      <p>Het water in de pan raakt op. <b>Schep zelf nieuw water</b>: kantel de bovenkant van je telefoon naar je toe, veeg omlaag over de pan of tik op <b>💧</b> rechtsboven op de pan. De blauwe vulling van die knop laat zien hoeveel water je nog hebt.</p>
       <p class="tip">💡 Kantel pas als <b>Goud gezakt</b> bijna vol is. Anders spoelt er goud mee. Wissel schudden en spoelen af, net als echte goudzoekers. Is alleen het zware zand nog over, tik dan op <b>Til de pan op</b>.</p>
       <h4>5 · Goud</h4>
       <p>Onderin ligt nu <b>zwart zand</b>. Dat is magnetiet, een zwaar ijzermineraal dat altijd samen met goud achterblijft. Veeg de pan opzij, zodat hij schuin staat, en tik op <b>Tik</b> (of tik tegen je telefoon als Bewegen aan staat): bij elke tik loopt het zware goud een stukje naar de hoge rand, de rand waartegen je tikt. Het zwarte zand blijft liggen. Tik op wat glinstert, of tik op <b>Zuig het zichtbare goud op</b>. Echte goudzoekers gebruiken daarvoor een knijpflesje.</p>`],
@@ -140,6 +141,7 @@ const SV = {
       <p>Svep snabbt fram och tillbaka över pannan, håll in <b>Skaka</b> eller skaka telefonen (med <b>Rörelse</b> på). Mätaren <b>Guldet har sjunkit</b> fylls då. Gråa småstenar som hamnar överst plockar du bort.</p>
       <h4>4 · Skölja</h4>
       <p>Svep uppåt och håll kvar, håll in <b>Luta</b> eller luta telefonens överkant framåt. Vattnet sköljer då den lätta sanden över kanten och mätaren <b>Lätt sand kvar</b> töms.</p>
+      <p>Vattnet i pannan tar slut. <b>Ta själv nytt vatten</b>: luta telefonens överkant mot dig, svep nedåt över pannan eller tryck på <b>💧</b> uppe till höger på pannan. Den blå fyllningen i knappen visar hur mycket vatten du har kvar.</p>
       <p class="tip">💡 Luta först när <b>Guldet har sjunkit</b> är nästan full. Annars följer guldet med. Växla mellan att skaka och skölja, precis som riktiga guldvaskare. När bara den tunga sanden är kvar trycker du på <b>Lyft pannan</b>.</p>
       <h4>5 · Guld</h4>
       <p>På botten ligger nu <b>svart sand</b>. Det är magnetit, ett tungt järnmineral som alltid blir kvar tillsammans med guldet. Svep pannan åt sidan så att den lutar och tryck på <b>Knacka</b> (eller knacka mot telefonen om Rörelse är på): för varje knackning vandrar det tunga guldet en bit mot den höga kanten, den du knackar mot. Den svarta sanden ligger kvar. Tryck på det som glittrar, eller på <b>Sug upp det synliga guldet</b>. Riktiga guldvaskare använder en sugflaska till det.</p>`],
@@ -246,6 +248,7 @@ const EN = {
       <p>Swipe quickly side to side over the pan, hold <b>Shake</b>, or shake your phone (with <b>Motion</b> on). The <b>Gold settled</b> meter fills up. Pick out the grey pebbles that end up on top.</p>
       <h4>4 · Rinse</h4>
       <p>Swipe up and hold, hold <b>Tilt</b>, or tip the top of your phone forward. The water rinses the light sand over the rim and the <b>Light sand left</b> meter empties.</p>
+      <p>The water in the pan runs out. <b>Scoop fresh water yourself</b>: tip the top of your phone towards you, swipe down over the pan or tap <b>💧</b> at the top right of the pan. The blue fill of that button shows how much water you have left.</p>
       <p class="tip">💡 Only tilt when <b>Gold settled</b> is almost full. Otherwise gold washes out too. Alternate shaking and rinsing, just like real prospectors. When only the heavy sand is left, tap <b>Lift the pan</b>.</p>
       <h4>5 · Gold</h4>
       <p>At the bottom there is now <b>black sand</b>. That is magnetite, a heavy iron mineral that always stays behind with the gold. Swipe the pan sideways so it tilts, then press <b>Tap</b> (or tap against your phone if Motion is on): with every tap the heavy gold walks a little towards the high rim, the one you tap against. The black sand stays put. Tap anything that glitters, or tap <b>Suck up the visible gold</b>. Real prospectors use a snuffer bottle for that.</p>`],

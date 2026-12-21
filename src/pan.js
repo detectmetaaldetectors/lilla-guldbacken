@@ -6,10 +6,8 @@ import { artImage } from './art.js';
 import { PanWater, MAX_TILT, SIDE_TILT, DIP_TILT, V_FULL } from './water.js';
 
 // Bijvullen in de beek: hoe lang het duurt (seconden) en onder welke vulling de pan het doet.
-// Elke keer dat de pan weer vlak ligt en er water uit is, loopt hij weer vol: anders kantel je de
-// volgende keer zonder dat er iets stroomt.
-const DIP_TIME = 2.2;
-const REFILL_BELOW = 0.92;
+// Water scheppen doet de speler zelf (scoopWater): zo lang duurt het.
+const DIP_TIME = 1.8;
 const smooth = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
 
 // De armen van de speler: twee tekeningen, passend bij de kleine en de grote pan.
@@ -274,7 +272,7 @@ export class Pan {
     this.lostThisPan = 0;
     this.warnedLoss = false;
     clearTimeout(this._washT); this._washT = null;
-    this.water.fill(0); this.dip = 0; this.dipIn = 0; this._wantFill = false; this._dryT = 0; this._dryAt = -99;
+    this.water.fill(0); this.dip = 0; this.dipIn = 0; this._scoopAt = null; this._dryT = 0; this._dryAt = -99;
     this.shake = 0; this.tilt = 0; this.touchTilt = 0; this.energy = 0; this.swirlTotal = 0;
     audio.scoop();
     this.splash(this.cx, this.cy, 14, '#b89c74');
@@ -334,7 +332,12 @@ export class Pan {
       } else if (this.stage === 'pan' || this.stage === 'ready') {
         // heen en weer = schudden, omhoog = kantelen (de voorrand gaat het water in)
         if (Math.abs(dx) > Math.abs(dy) * 1.2) this.shake = Math.min(1.6, this.shake + (Math.abs(dx) / R) * 1.5);
-        else this.touchTilt = clamp(this.touchTilt - (dy / R) * 1.4, 0, 1);
+        else {
+          const flat = this.touchTilt === 0;
+          this.touchTilt = clamp(this.touchTilt - (dy / R) * 1.4, 0, 1);
+          // omlaag vegen terwijl de pan al vlak ligt = water scheppen (één keer per veeg)
+          if (flat && dy > 0) { pr.down = (pr.down || 0) + dy; if (pr.down > R * 0.3) { pr.down = -1e9; this.scoopWater(); } } else if (dy < 0) pr.down = 0;
+        }
       } else if (this.stage === 'reveal') {
         // zijwaarts vegen kantelt de pan naar links of rechts (zoals de telefoon kantelen);
         // met tikken loopt het goud dan naar de hoge rand, weg van het zwarte zand
@@ -725,9 +728,17 @@ export class Pan {
     const gold = this.finds.filter((f) => f.gold && !f.taken && !f.lost && !f.inLump);
     const settled = gold.length ? 1 - gold.reduce((s, f) => s + f.z, 0) / gold.length : 1;
     const sand = this.grains.filter((g) => g.kind === 'sand').length;
-    return { settled: clamp(settled, 0, 1), sand: clamp(sand / (this.initialSand || 1), 0, 1), tilt: this.tilt, dust: this.dustPend ? this.dustPend.sep : null };
+    return { settled: clamp(settled, 0, 1), sand: clamp(sand / (this.initialSand || 1), 0, 1), tilt: this.tilt, dust: this.dustPend ? this.dustPend.sep : null,
+      water: clamp(this.water.frac, 0, 1), dry: (this._thinT || 0) > 0.9 };
   }
 
+
+  /** De speler schept nieuw water (telefoon naar je toe kantelen, omlaag vegen of de waterknop). */
+  scoopWater() {
+    if ((this.stage !== 'pan' && this.stage !== 'ready') || this.dip > 0 || this.water.frac >= 0.97) return false;
+    this._scoopAt = this.time;
+    return true;
+  }
 
   // Het water in de pan volgt de stand van de pan (dezelfde hoeken als waarmee de pan getekend wordt).
   stepWater(dt, shake, filling = false) {
@@ -790,8 +801,8 @@ export class Pan {
       // kantelen gaat rustig (zo komt het water als een straaltje, niet als een golf); terug gaat vlot
       this.tilt += (target - this.tilt) * Math.min(1, dt * (target > this.tilt ? 3.5 : 6));
       const T = this.tilt;
-      // Bijvullen: ligt de pan weer vlak en is hij een flink stuk leeg, dan laat je de voorrand
-      // schuin in de beek zakken. Het water loopt er rustig in en de pan komt weer recht omhoog.
+      // Water scheppen: de speler laat de voorrand schuin in de beek zakken (scoopWater). Het water
+      // loopt er rustig in en de pan komt weer recht omhoog. Het gebeurt nooit vanzelf.
       if (this.dip > 0) {
         // zonder 3D-beeld is het zakken niet te zien: dan gaat bijvullen vlot
         this.dip = Math.min(1, this.dip + dt / (this.view ? DIP_TIME : 0.6));
@@ -800,14 +811,18 @@ export class Pan {
         // het water loopt het hardst naar binnen halverwege: dan klinkt het zachte geklok
         this.dipIn = Math.sin(Math.PI * k);
         if (this.dip >= 1) { this.dip = 0; this.dipIn = 0; this.water.fill(1); }
-      } else if (target < 0.08 && T < 0.1 && this.water.frac < (this._wantFill ? 0.97 : REFILL_BELOW)) { this.dip = 0.001; this._dipV0 = this.water.v; this.dipIn = 0; this._wantFill = false; }
+      } else if (this._scoopAt != null) {
+        // gevraagd om te scheppen: begin zodra de pan vlak ligt (binnen anderhalve seconde, anders vervalt het)
+        if (this.time - this._scoopAt > 1.5 || this.water.frac >= 0.97) this._scoopAt = null;
+        else if (target < 0.1 && T < 0.2) { this._scoopAt = null; this.dip = 0.001; this._dipV0 = this.water.v; this.dipIn = 0; }
+      }
       this.stepWater(dt, S, this.dip > 0);
       // Het zand spoelt alleen mee met water dat echt over de rand stroomt: geen water, geen spoelen.
       const f = this.dip > 0 ? 0 : clamp(this.water.flow, 0, 1);
       // gekanteld, maar er komt geen water meer: na een seconde een hint (hooguit eens per 25 seconden)
       this._dryT = target > 0.2 && T > 0.2 && this.dip === 0 && this.water.flow < 0.03 ? (this._dryT || 0) + dt : 0;
-      // wie kantelt zonder dat er nog water komt, krijgt nieuw water zodra de pan weer vlak ligt
-      if (this._dryT > 0.4) this._wantFill = true;
+      // gekanteld en er komt nog maar een dun straaltje: de waterknop gaat knipperen
+      this._thinT = target > 0.2 && T > 0.2 && this.dip === 0 && this.water.flow < 0.1 ? (this._thinT || 0) + dt : 0;
       if (this._dryT > 1.1 && this.time - (this._dryAt ?? -99) > 25) { this._dryAt = this.time; this.hooks.onDry?.(); }
       this.wobX = Math.sin(this.time * 32) * Math.min(7, S * 5);
       this.wobY = 0;
