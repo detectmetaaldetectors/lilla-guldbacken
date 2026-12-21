@@ -801,7 +801,9 @@ export class Pan {
             p.x /= r; p.y /= r;
             return false;
           }
-          p.x *= 0.92 / r; p.y *= 0.92 / r;
+          // zand dat tegen de rand lag, glijdt rustig terug langs de wand (niet met een sprong)
+          const back = Math.max(0.92, r - dt * 0.3);
+          p.x *= back / r; p.y *= back / r;
         }
         return false;
       };
