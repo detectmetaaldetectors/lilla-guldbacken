@@ -24,7 +24,7 @@ const SHEET_A = 40; const SHEET_L = 12; // het vallende vlies: banen langs de ra
 const DROPS_MAX = 110;
 const LIFT_Y = 0.42; // opgetilde pan in de laatste stap
 const SIEVE_Y = 0.2;
-const GRID = 36;
+const GRID = 48;
 const GRIT_MAX = 2600; // losse korrels: zand, plus de fijne spikkels van het zwarte zand
 // Camera: hoe groot de pan in beeld staat (deel van de breedte en hoogte van het beeld),
 // de kijkhoek van boven (graden) en hoeveel het beeld omhoog schuift zodat de handen eronder passen.
@@ -624,7 +624,7 @@ export class Pan3DView {
   }
 
   buildBed() {
-    const rings = 26; const segs = 60;
+    const rings = 44; const segs = 120;
     const pos = new Float32Array((rings + 1) * segs * 3); const col = new Float32Array((rings + 1) * segs * 3); const uv = new Float32Array((rings + 1) * segs * 2);
     const idx = [];
     for (let i = 0; i <= rings; i++) for (let j = 0; j < segs; j++) {
@@ -647,6 +647,10 @@ export class Pan3DView {
     this.bed = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, map: grit, bumpMap: grit, bumpScale: 1.2, roughness: 0.82, metalness: 0.02 }));
     this.bed.receiveShadow = true; this.bed.frustumCulled = false;
     this.bedRings = rings; this.bedSegs = segs;
+    // vaste oneffenheid per punt: zand ligt nooit spiegelglad
+    this.bedNoise = new Float32Array((rings + 1) * segs);
+    for (let k = 0; k < this.bedNoise.length; k++) { const x = pos[k * 3]; const z = pos[k * 3 + 2]; this.bedNoise[k] = Math.sin(x * 37.1 + z * 17.3) * 0.5 + Math.sin(x * 91.7 - z * 53.9) * 0.3 + Math.sin(x * 13 + z * 29) * 0.2; }
+    this.bedTmp = new Float32Array(GRID * GRID);
     this.dens = new Float32Array(GRID * GRID); this.cr = new Float32Array(GRID * GRID); this.cg = new Float32Array(GRID * GRID); this.cb = new Float32Array(GRID * GRID);
   }
 
@@ -972,6 +976,7 @@ export class Pan3DView {
     dens.fill(0); cr.fill(0); cg.fill(0); cb.fill(0);
     const N = GRID; const reveal = pan.stage === 'reveal';
     const K = [0.0625, 0.125, 0.0625, 0.125, 0.25, 0.125, 0.0625, 0.125, 0.0625];
+    const CELL = (36 / N) * (36 / N); // fijner raster, zelfde hoeveelheid zand
     this.bedThick = reveal ? 0.035 : 0.115;
     for (const g of pan.grains) {
       let w = (g.s * g.s) / 6;
@@ -984,9 +989,15 @@ export class Pan3DView {
       for (let j = -1, q = 0; j <= 1; j++) for (let i = -1; i <= 1; i++, q++) {
         const x = gx + i; const y = gy + j;
         if (x < 0 || y < 0 || x >= N || y >= N) continue;
-        const ww = w * K[q] * 4; const id = y * N + x;
+        const ww = w * K[q] * 4 * CELL; const id = y * N + x;
         dens[id] += ww; cr[id] += c.r * ww; cg[id] += c.g * ww; cb[id] += c.b * ww;
       }
+    }
+    // uitsmeren: het zand ligt als een glooiend hoopje met een zachte rand, niet als blokjes
+    const tmp = this.bedTmp;
+    for (const arr of [dens, cr, cg, cb]) {
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const id = y * N + x; tmp[id] = (arr[y * N + Math.max(0, x - 1)] + 2 * arr[id] + arr[y * N + Math.min(N - 1, x + 1)]) * 0.25; }
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const id = y * N + x; arr[id] = (tmp[Math.max(0, y - 1) * N + x] + 2 * tmp[id] + tmp[Math.min(N - 1, y + 1) * N + x]) * 0.25; }
     }
     const pos = this.bed.geometry.attributes.position; const col = this.bed.geometry.attributes.color;
     const rings = this.bedRings; const segs = this.bedSegs;
@@ -1004,8 +1015,12 @@ export class Pan3DView {
       const edge = 1 - smooth((r - 0.86) / 0.095);
       const thick = this.bedThick * (1 - Math.exp(-d / 0.4)) * edge;
       const base = sieve ? 0.03 : bowlH(r);
-      pos.setY(k, base + thick - 0.014 * (1 - smooth(d / 0.06)));
-      if (d > 1e-4) col.setXYZ(k, (cr ? sample(cr, fx, fy) / d : 0.6) * wet, (sample(cg, fx, fy) / d) * wet, (sample(cb, fx, fy) / d) * wet);
+      // een dun laagje loopt glooiend uit; waar zand ligt, is het oppervlak licht hobbelig
+      const has = smooth(d / 0.09);
+      pos.setY(k, base + thick * (1 + 0.16 * this.bedNoise[k]) + 0.004 * this.bedNoise[k] * has - 0.014 * (1 - has));
+      // dun, nat zand aan de rand is donkerder dan het dikke zand in het midden
+      const sh = wet * (0.8 + 0.2 * smooth(d / 0.7)) * (1 + 0.05 * this.bedNoise[k]);
+      if (d > 1e-4) col.setXYZ(k, (sample(cr, fx, fy) / d) * sh, (sample(cg, fx, fy) / d) * sh, (sample(cb, fx, fy) / d) * sh);
       else col.setXYZ(k, 0.35, 0.3, 0.24);
     }
     pos.needsUpdate = true; col.needsUpdate = true;

@@ -85,7 +85,7 @@ const SIEVE_PACE = 0.45;
 // Tikken in de laatste stap (bij vol kantelen): hoe ver het goud per tik naar de getikte rand loopt,
 // en hoe ver het zwarte zand daarbij de andere kant op achterblijft.
 const TAP_HOP = 0.09;
-const TAP_LAG = 0.01;
+const TAP_LAG = 0.03;
 
 // Hoe makkelijk iets meespoelt (1 = licht zand) en hoe diep het wil zakken bij schudden (0 = bodem).
 // Goud: hoe kleiner, hoe makkelijker het meespoelt (korrel < flake < picker < klompje).
@@ -98,6 +98,9 @@ function blackGrain(x, y, i, z = Math.random(), k = rand(0.7, 1.3)) {
   return { x, y, z, kind: 'black', c: i % 2 ? '#24211e' : '#34302b', s: rand(1.3, 2.1), w: 0.3, k, fall: null, a: 1, sp };
 }
 const BIG_RELICS = ['fossil', 'meteorite'];
+
+// Optillen kan pas als het lichte zand vrijwel helemaal weg is (deel van wat erin zat).
+const READY_SAND = 0.04;
 
 export class Pan {
   constructor(canvas, hooks) {
@@ -643,7 +646,7 @@ export class Pan {
       const u = (i / (cnt - 1)) * 2 - 1;
       // hx, hy = waar het stof begint (onder het zwarte zand); u en rr = zijn plek in het randje
       const hx = u * 0.42 + rand(-0.012, 0.012); const hy = 0.16 + 0.09 * u * u + rand(-0.018, 0.018);
-      line.push({ x: hx, y: hy, hx, hy, u, rr: 0.78 + rand(-0.025, 0.025), s: rand(0.7, 1.25), c: Math.random() < 0.5 ? '#f4c84a' : '#ffe08a', tw: Math.random() * TAU });
+      line.push({ x: hx, y: hy, hx, hy, u, rr: 0.41 + rand(-0.015, 0.015), s: rand(0.7, 1.25), c: Math.random() < 0.5 ? '#f4c84a' : '#ffe08a', tw: Math.random() * TAU });
     }
     const cover = [];
     for (let i = 0; i < 90; i++) {
@@ -664,7 +667,8 @@ export class Pan {
     const tapS = -Math.sign(this.side || 0); // de kant waartegen getikt wordt
     for (const g of this.grains) {
       if (g.fadeOut || g.kind !== 'black') continue;
-      g.x += -tapS * TAP_LAG * tilted * g.k + rand(-0.006, 0.006);
+      // het zwarte zand schuift hooguit tot de lage kant van de bodem, niet de wand op
+      g.x += (g.x * -tapS < 0.3 ? -tapS * TAP_LAG * tilted * g.k : 0) + rand(-0.006, 0.006);
       g.y += rand(-0.006, 0.006);
       const r = Math.hypot(g.x, g.y);
       if (r > 0.9) { g.x *= 0.9 / r; g.y *= 0.9 / r; }
@@ -674,7 +678,10 @@ export class Pan {
       fd.x += tapS * TAP_HOP * tilted * (fd.gold ? 1 : 0.5) + rand(-0.004, 0.004);
       fd.y += rand(-0.004, 0.004);
       const r = Math.hypot(fd.x, fd.y);
-      if (r > 0.74) { fd.x *= 0.74 / r; fd.y *= 0.74 / r; }
+      // goud is zwaar en blijft op de vlakke bodem; mineralen zijn lichter en komen een stuk de wand op
+      // (elk stukje stopt op zijn eigen plek langs die rand, zodat ze niet op een hoopje komen)
+      const lim = fd.gold ? 0.36 : 0.74;
+      if (r > lim) { fd.y = clamp(fd.y, -lim * 0.95, lim * 0.95); fd.x = Math.sign(fd.x || tapS) * Math.sqrt(lim * lim - fd.y * fd.y); }
     }
     this.tapKick = 1;
     const D = this.dustPend;
@@ -811,6 +818,9 @@ export class Pan {
           p.z += (target - p.z) * Math.min(1, S * dt * strat * (p.kind === 'sand' ? 1.2 : 1.5));
           p.x += (Math.random() - 0.5) * S * 0.012;
           p.y += (Math.random() - 0.5) * S * 0.012;
+          // schudden laat alles wat tegen de wand ligt weer naar de bodem zakken
+          const rs = Math.hypot(p.x, p.y);
+          if (rs > 0.3) { const kk = 1 - ((rs - 0.3) / rs) * Math.min(1, S * dt * 1.6); p.x *= kk; p.y *= kk; }
         }
         if (f > 0) {
           const mob = (p.w ?? 1) * (0.12 + 0.88 * p.z * p.z) * (p.k || 1);
@@ -879,7 +889,7 @@ export class Pan {
       audio.setPour(this.dip > 0 ? 0.16 * (this.dipIn || 0) : this.water.flow);
       const m = this.meters();
       if (zonesOn && this.dust) this.updateDust(f, m.sand, dt);
-      const ready = m.sand < 0.12 && !this.pebbles.some((p) => !p.out);
+      const ready = m.sand < READY_SAND && !this.pebbles.some((p) => !p.out);
       if (ready && st === 'pan') this.setStage('ready');
       else if (!ready && st === 'ready') this.setStage('pan');
     } else if (st === 'reveal') {
@@ -906,7 +916,7 @@ export class Pan {
         const e = D.sep * D.sep * (3 - 2 * D.sep);
         const s = Math.abs(D.sideS) > 0.05 ? D.sideS : 1;
         for (const p of D.line) {
-          const a = p.u * 0.55;
+          const a = p.u * 0.8; // een boogje langs de rand van de vlakke bodem
           p.x = p.hx + (s * Math.cos(a) * p.rr - p.hx) * e;
           p.y = p.hy + (Math.sin(a) * p.rr - p.hy) * e;
         }
