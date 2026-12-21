@@ -6,8 +6,10 @@ import { artImage } from './art.js';
 import { PanWater, MAX_TILT, SIDE_TILT, DIP_TILT, V_FULL } from './water.js';
 
 // Bijvullen in de beek: hoe lang het duurt (seconden) en onder welke vulling de pan het doet.
-const DIP_TIME = 2.6;
-const REFILL_BELOW = 0.6;
+// Elke keer dat de pan weer vlak ligt en er water uit is, loopt hij weer vol: anders kantel je de
+// volgende keer zonder dat er iets stroomt.
+const DIP_TIME = 2.2;
+const REFILL_BELOW = 0.92;
 const smooth = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
 
 // De armen van de speler: twee tekeningen, passend bij de kleine en de grote pan.
@@ -849,7 +851,9 @@ export class Pan {
             p.x /= r; p.y /= r;
             return false;
           }
-          p.x *= 0.92 / r; p.y *= 0.92 / r;
+          // zand dat tegen de rand lag, glijdt rustig terug langs de wand (niet met een sprong)
+          const back = Math.max(0.92, r - dt * 0.3);
+          p.x *= back / r; p.y *= back / r;
         }
         return false;
       };
