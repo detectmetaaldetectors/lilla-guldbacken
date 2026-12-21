@@ -98,7 +98,6 @@ app.innerHTML = `
   <main class="screens">
     <section class="screen" id="s-beek">
       <div class="scene" id="beek-scene"></div>
-      <div class="loc-row" id="loc-row"></div>
       <div class="pan-wrap"><canvas id="pan"></canvas></div>
       <div class="controls" id="controls"></div>
     </section>
@@ -434,20 +433,9 @@ function renderBeekScene() {
   artEl.innerHTML = locationScene(state.loc, LOCATIONS[state.loc].scene, state.t, { cat: sceneMood('cat'), dog: sceneMood('dog') }, true);
   sceneLife(host, state.loc, state.t, { cat: sceneMood('cat'), dog: sceneMood('dog') });
   for (const who of PETS) $(`#beek-scene .scene-${who}`)?.addEventListener('click', () => { petAnimal(who); beastHop(who); });
-  const row = $('#loc-row');
-  if (state.unlocked.length > 1) {
-    row.hidden = false;
-    row.innerHTML = LOCATION_ORDER.filter((k) => state.unlocked.includes(k)).map((k) =>
-      `<button class="loc-chip ${k === state.loc ? 'on' : ''}" data-loc="${k}">${locName(k)}</button>`).join('');
-    row.querySelector('.on')?.scrollIntoView?.({ inline: 'center', block: 'nearest' });
-  } else row.hidden = true;
 }
 
-$('#loc-row').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-loc]');
-  if (!b) return;
-  travel(b.dataset.loc);
-});
+// Van plek wisselen doe je op het station in het dorp (daar koop je ook de kaartjes).
 
 function travel(k) {
   if (k === state.loc) return;

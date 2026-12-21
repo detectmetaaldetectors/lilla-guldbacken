@@ -82,7 +82,8 @@ svg { display: block; }
   flex-direction: column;
   background: var(--pine-2);
 }
-.scene { height: clamp(84px, 20vh, 170px); overflow: hidden; flex-shrink: 0; background: #6db4e4; position: relative; }
+/* De strook is zo hoog dat op een telefoon (bijna) het hele landschap past: de plaatjes zijn ruim drie keer zo breed als hoog. */
+.scene { height: clamp(84px, 38vw, 190px); overflow: hidden; flex-shrink: 0; background: #6db4e4; position: relative; }
 .scene svg { width: 100%; height: 100%; }
 .scene.small { height: clamp(90px, 18vh, 150px); }
 .scene-cat, .scene-dog { cursor: pointer; }
@@ -476,7 +477,7 @@ svg { display: block; }
   body { background: radial-gradient(circle at 50% 20%, #2a5240, #0d1c15); }
 }
 @media (max-height: 640px) {
-  .scene { height: 70px; }
+  .scene { height: clamp(70px, 36vw, 150px); }
   .btn.big { padding: 12px; font-size: 16px; }
 }
 
@@ -739,8 +740,9 @@ body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none
 .shopkeep { display: flex; align-items: center; gap: 12px; }
 .shopkeep .keeper { width: 52px; height: 52px; object-fit: contain; flex-shrink: 0; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .25)); }
 
-/* ---- v2.3 menu bovenin, grote iconen, ruimte voor de Netlify-badge onderin ---- */
-:root { --badge-space: 64px; }
+/* ---- v2.3 menu bovenin, grote iconen ---- */
+/* Onderin stond vroeger een Netlify-badge waar ruimte voor vrij bleef. Die is weg: alleen nog een smalle marge. */
+:root { --badge-space: 12px; }
 .shell { grid-template-rows: auto auto 1fr; }
 .tabs {
   padding: 2px 8px 8px;
@@ -753,13 +755,12 @@ body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none
 .tabs .ico { height: 46px; }
 .tabs .ico img { width: 46px; height: 46px; }
 .badge { top: 0; right: calc(50% - 34px); font-size: 12px; padding: 1px 7px; }
-/* niets belangrijks onder de badge rechtsonder */
 .screen:not(#s-beek) { padding-bottom: calc(var(--badge-space) + env(safe-area-inset-bottom)); }
 #s-beek .controls { padding-bottom: calc(var(--badge-space) + env(safe-area-inset-bottom)); }
 .toasts { top: calc(132px + env(safe-area-inset-top)); }
 .update { bottom: calc(var(--badge-space) + 12px + env(safe-area-inset-bottom)); }
 @media (max-height: 640px) {
-  :root { --badge-space: 56px; }
+  :root { --badge-space: 10px; }
   .tabs .ico, .tabs .ico img { height: 38px; width: 38px; }
 }
 
