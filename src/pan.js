@@ -624,13 +624,16 @@ export class Pan {
     const cnt = Math.min(110, Math.max(36, Math.round(n * 3.6)));
     for (let i = 0; i < cnt; i++) {
       const u = (i / (cnt - 1)) * 2 - 1;
-      line.push({ x: u * 0.42 + rand(-0.012, 0.012), y: 0.16 + 0.09 * u * u + rand(-0.018, 0.018), s: rand(0.7, 1.25), c: Math.random() < 0.5 ? '#f4c84a' : '#ffe08a', tw: Math.random() * TAU });
+      // hx, hy = waar het stof begint (onder het zwarte zand); u en rr = zijn plek in het randje
+      const hx = u * 0.42 + rand(-0.012, 0.012); const hy = 0.16 + 0.09 * u * u + rand(-0.018, 0.018);
+      line.push({ x: hx, y: hy, hx, hy, u, rr: 0.78 + rand(-0.025, 0.025), s: rand(0.7, 1.25), c: Math.random() < 0.5 ? '#f4c84a' : '#ffe08a', tw: Math.random() * TAU });
     }
     const cover = [];
     for (let i = 0; i < 90; i++) {
       const u = rand(-1.05, 1.05);
       const hx = u * 0.42 + rand(-0.03, 0.03); const hy = 0.16 + 0.09 * u * u + rand(-0.05, 0.05);
-      cover.push({ hx, hy, dx: rand(0.2, 0.42), dy: rand(-0.05, 0.12), s: rand(0.6, 1.1), c: i % 2 ? '#24211e' : '#34302b' });
+      // het zwarte zand blijft liggen: het schuift hooguit een klein stukje van de getikte rand af
+      cover.push({ hx, hy, dx: -rand(0.01, 0.06), dy: rand(-0.02, 0.03), s: rand(0.6, 1.1), c: i % 2 ? '#24211e' : '#34302b' });
     }
     this.dustPend = { n, sep: 0, line, cover, lastTap: -9, run: 0, loose: false, sideS: 0 };
     this.hooks.onDustFound?.(n);
@@ -638,13 +641,23 @@ export class Pan {
   /** Eén tik tegen de rand (sensor of knop). Snelle tikjes achter elkaar schudden het goud los. */
   registerTap() {
     if (this.stage !== 'reveal') return false;
-    // elke tik laat het zwarte zand een stukje naar de lage kant springen (inertie: goud is zwaarder)
+    // Je tikt tegen de hoge rand van de schuine pan. Bij elke tik loopt het zware goud een stukje
+    // naar die rand toe (0.09 bij vol kantelen); het zwarte zand trilt alleen wat en blijft achter.
     const tilted = Math.min(1, Math.abs(this.side) / 0.35);
+    const tapS = -Math.sign(this.side || 0); // de kant waartegen getikt wordt
     for (const g of this.grains) {
       if (g.fadeOut || g.kind !== 'black') continue;
-      g.x += Math.sign(this.side || 0) * 0.025 * tilted * g.k + rand(-0.006, 0.006);
+      g.x += -tapS * 0.01 * tilted * g.k + rand(-0.006, 0.006);
       g.y += rand(-0.006, 0.006);
-      const r = Math.hypot(g.x, g.y); if (r > 0.9) { g.x *= 0.9 / r; g.y *= 0.9 / r; }
+      const r = Math.hypot(g.x, g.y);
+      if (r > 0.9) { g.x *= 0.9 / r; g.y *= 0.9 / r; }
+    }
+    for (const fd of this.finds) {
+      if (fd.taken || fd.lost || fd.inLump) continue;
+      fd.x += tapS * 0.09 * tilted * (fd.gold ? 1 : 0.5) + rand(-0.004, 0.004);
+      fd.y += rand(-0.004, 0.004);
+      const r = Math.hypot(fd.x, fd.y);
+      if (r > 0.74) { fd.x *= 0.74 / r; fd.y *= 0.74 / r; }
     }
     this.tapKick = 1;
     const D = this.dustPend;
@@ -822,17 +835,10 @@ export class Pan {
     } else if (st === 'reveal') {
       this.energy *= Math.exp(-dt * 1.8);
       const E = this.energy;
-      // links/rechts kantelen (telefoon of zijwaarts vegen): het lichte zwarte zand glijdt naar de lage kant,
-      // het zware goud blijft liggen
+      // links/rechts kantelen (telefoon of zijwaarts vegen) zet de pan alleen schuin: er glijdt niets
+      // vanzelf. Pas het tikken tegen de hoge rand scheidt het goud van het zwarte zand.
       const wantSide = Math.abs(this.touchSide) > Math.abs(this.sensorSide) ? this.touchSide : this.sensorSide;
       this.side += (wantSide - this.side) * Math.min(1, dt * 6);
-      if (Math.abs(this.side) > 0.12) {
-        for (const g of this.grains) {
-          if (g.fadeOut || g.kind !== 'black') continue;
-          g.x += this.side * dt * 0.12 * g.k;
-          const r = Math.hypot(g.x, g.y); if (r > 0.9) { g.x *= 0.9 / r; g.y *= 0.9 / r; }
-        }
-      }
       this.spin += ((this.dir || 1) * E * 3 - this.spin) * Math.min(1, dt * 5);
       this.swirlAngle += this.spin * dt;
       this.wobX = Math.cos(this.swirlAngle * 1.3) * Math.min(5, E * 3);
@@ -840,10 +846,21 @@ export class Pan {
       this.tapKick *= Math.exp(-dt * 14);
       this.wobY += Math.sin(this.time * 70) * 3 * this.tapKick;
       this.wobX += this.side * 7; // de pan helt zichtbaar over
-      if (this.dustPend) this.dustPend.sideS += ((Math.abs(this.side) > 0.12 ? Math.sign(this.side) : this.dustPend.sideS) - this.dustPend.sideS) * Math.min(1, dt * 3);
-      // stopt het tikken, dan zakt het zwarte zand langzaam terug over het stof
+      // sideS = de kant waartegen getikt wordt (de hoge rand)
+      if (this.dustPend) this.dustPend.sideS += ((Math.abs(this.side) > 0.12 ? -Math.sign(this.side) : this.dustPend.sideS) - this.dustPend.sideS) * Math.min(1, dt * 3);
+      // stopt het tikken, dan zakt het stof langzaam terug tussen het zwarte zand
       const D = this.dustPend;
       if (D && D.sep < 1 && this.time - D.lastTap > 1.5) D.sep = Math.max(0, D.sep - 0.015 * dt);
+      if (D) {
+        // het goudstof loopt met het tikken naar de getikte rand en verzamelt zich daar als een randje
+        const e = D.sep * D.sep * (3 - 2 * D.sep);
+        const s = Math.abs(D.sideS) > 0.05 ? D.sideS : 1;
+        for (const p of D.line) {
+          const a = p.u * 0.55;
+          p.x = p.hx + (s * Math.cos(a) * p.rr - p.hx) * e;
+          p.y = p.hy + (Math.sin(a) * p.rr - p.hy) * e;
+        }
+      }
       for (const g of this.grains) {
         if (g.fadeOut) { g.a -= dt * 1.6; continue; }
         const r = Math.hypot(g.x, g.y); let th = Math.atan2(g.y, g.x);
