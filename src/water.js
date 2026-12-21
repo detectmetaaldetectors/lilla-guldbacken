@@ -11,6 +11,7 @@ export const RIM_Y = H + 0.024; // bovenkant van de rand: daar loopt het water o
 export const FILL_Y = 0.235; // waterstand in een volle, vlak gehouden pan
 export const MAX_TILT = 0.42; // voorover kantelen (radialen bij vol kantelen)
 export const SIDE_TILT = 0.3; // opzij kantelen in de laatste stap
+export const DIP_TILT = 0.24; // bijvullen: zo schuin gaat de voorrand de beek in
 export const RIM_N = 48; // meetpunten rond de rand
 
 /** Hoogte van de binnenkant van de pan op afstand r van het midden. */
@@ -48,8 +49,10 @@ export function levelFor(v, ax, az) {
 }
 
 export const V_FULL = volume(FILL_Y, 0, 0);
-const WEIR = 2.6; // hoe vlot het water over de rand loopt (overlaat)
-export const Q_REF = 0.085; // uitstroom die telt als 'volle straal' (voor het spoelen en het geluid)
+const WEIR = 0.6; // hoe vlot het water over de rand loopt (overlaat): laag = een rustig straaltje dat lang aanhoudt
+const TAIL = 0.12; // het laatste dunne laagje loopt hiermee weg (deel per seconde), zodat de straal echt ophoudt
+export const Q_REF = 0.09;
+const HEAD_MAX = 0.034; // dikte van het laagje water op de rand bij een volle straal // uitstroom die telt als 'volle straal' (voor het spoelen en het geluid)
 
 export class PanWater {
   constructor() {
@@ -74,8 +77,9 @@ export class PanWater {
   /**
    * Eén stap. rx, rz = stand van de pan (draaiing om de x- en z-as, zoals de pan getekend wordt),
    * shake = hoe hard er geschud wordt (0..1.6), time = speltijd.
+   * De stroom hangt af van de hoek: een beetje kantelen geeft een dun straaltje dat lang aanhoudt.
    */
-  step(dt, rx, rz, shake = 0, time = 0) {
+  step(dt, rx, rz, shake = 0, time = 0, hold = false) {
     // waterpas in de wereld, uitgedrukt in de pan
     const uy = Math.max(0.2, Math.cos(rz) * Math.cos(rx));
     let tx = -(Math.sin(rz) * Math.cos(rx)) / uy;
@@ -84,7 +88,7 @@ export class PanWater {
     tx += shake * 0.042 * Math.sin(time * 10.3);
     tz += shake * 0.026 * Math.cos(time * 8.1);
     // het water heeft massa: het loopt achter op de pan en schiet door (veer met demping)
-    const W = 10.5; const Z = 0.3; const n = dt > 0.02 ? 2 : 1; const hdt = dt / n;
+    const W = 8; const Z = 0.62; const n = dt > 0.02 ? 2 : 1; const hdt = dt / n;
     for (let i = 0; i < n; i++) {
       this.vx += (W * W * (tx - this.ax) - 2 * Z * W * this.vx) * hdt; this.ax += this.vx * hdt;
       this.vz += (W * W * (tz - this.az) - 2 * Z * W * this.vz) * hdt; this.az += this.vz * hdt;
@@ -96,19 +100,24 @@ export class PanWater {
     let h = levelFor(this.v, ax, az);
     const hLip = RIM_Y - mag; // waterstand waarbij het water net de laagste plek van de rand raakt
     let q = 0;
-    if (this.v > 1e-6 && h > hLip) {
+    // hold = de pan wordt gevuld in de beek: dan loopt er niets uit
+    if (!hold && this.v > 1e-6 && h > hLip) {
       for (let j = 0; j < RIM_N; j++) { const hd = h + ax * RC[j] + az * RS[j] - RIM_Y; if (hd > 0) q += Math.pow(hd, 1.5); }
       q *= WEIR * ((Math.PI * 2) / RIM_N);
       // nooit meer dan wat er boven de rand staat
       const excess = this.v - volume(hLip, ax, az);
       // het laatste dunne laagje loopt vlot weg, zodat de straal echt ophoudt en niet eindeloos nadruppelt
-      const out = Math.min(q * dt + excess * (1 - Math.exp(-dt * 1.1)), excess * 0.7);
+      const out = Math.min(q * dt + excess * (1 - Math.exp(-dt * TAIL)), excess * 0.7);
       this.v = Math.max(0, this.v - out);
       q = dt > 0 ? out / dt : 0;
       h = levelFor(this.v, ax, az);
     }
-    this.h = h; this.q = q;
+    this.q = q;
     this.flow += (Math.min(1.4, q / Q_REF) - this.flow) * Math.min(1, dt * 12);
+    // Wat je ziet: het water staat tot aan de lage rand en loopt er als een dun laagje overheen.
+    // Hoe dik dat laagje is, hangt af van hoeveel er stroomt, niet van hoeveel er nog uit moet.
+    if (h > hLip) h = hLip + Math.min(h - hLip, HEAD_MAX * Math.pow(Math.max(0, this.flow), 0.67));
+    this.h = h;
     this.head = Math.max(0, h - hLip);
     for (let j = 0; j < RIM_N; j++) this.heads[j] = Math.max(0, h + ax * RC[j] + az * RS[j] - RIM_Y);
     if (mag > 1e-4) this.dir = Math.atan2(az, ax);

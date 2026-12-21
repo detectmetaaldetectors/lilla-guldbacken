@@ -36,7 +36,7 @@ const NL = {
       <p>Veeg omhoog en houd vast, houd <b>Kantel</b> vast of kantel de bovenkant van je telefoon voorover. Het water spoelt dan het lichte zand over de rand en de meter <b>Licht zand over</b> loopt leeg.</p>
       <p class="tip">💡 Kantel pas als <b>Goud gezakt</b> bijna vol is. Anders spoelt er goud mee. Wissel schudden en spoelen af, net als echte goudzoekers. Is alleen het zware zand nog over, tik dan op <b>Til de pan op</b>.</p>
       <h4>5 · Goud</h4>
-      <p>Onderin ligt nu <b>zwart zand</b>. Dat is magnetiet, een zwaar ijzermineraal dat altijd samen met goud achterblijft. Veeg de pan opzij, zodat hij schuin staat, en tik op <b>Tik</b> (of tik tegen je telefoon als Bewegen aan staat): bij elke tik schuift het zwarte zand naar de lage kant en over de rand. Het zware goud blijft liggen. Tik op wat glinstert, of tik op <b>Zuig het zichtbare goud op</b>. Echte goudzoekers gebruiken daarvoor een knijpflesje.</p>`],
+      <p>Onderin ligt nu <b>zwart zand</b>. Dat is magnetiet, een zwaar ijzermineraal dat altijd samen met goud achterblijft. Veeg de pan opzij, zodat hij schuin staat, en tik op <b>Tik</b> (of tik tegen je telefoon als Bewegen aan staat): bij elke tik loopt het zware goud een stukje naar de hoge rand, de rand waartegen je tikt. Het zwarte zand blijft liggen. Tik op wat glinstert, of tik op <b>Zuig het zichtbare goud op</b>. Echte goudzoekers gebruiken daarvoor een knijpflesje.</p>`],
     ['👆', 'Bediening en knoppen', `
       <h4>Vegen en tikken op de pan</h4>
       <ul>
@@ -45,7 +45,7 @@ const NL = {
         <li><b>Omhoog vegen en vasthouden</b>: kantelen en spoelen. Laat je los, dan ligt de pan weer plat.</li>
         <li><b>Tikken</b>: stenen weggooien, klei fijnknijpen, wortels en kiezels eruit halen, vondsten oppakken.</li>
         <li><b>Wrijven over een steen in de zeef</b>: spoelt de modder eraf. Zo zie je of het eigenlijk een klompje is.</li>
-        <li><b>Opzij vegen en tikken</b>: in de laatste stap de pan schuin zetten en het zwarte zand over de rand tikken. Tik op de pan om hem weer plat te leggen.</li>
+        <li><b>Opzij vegen en tikken</b>: in de laatste stap de pan schuin zetten en het goud met tikken van het zwarte zand scheiden. Tik op de pan om hem weer plat te leggen.</li>
       </ul>
       <h4>Knoppen onder de pan</h4>
       <ul>
@@ -55,7 +55,7 @@ const NL = {
         <li><b>👐 Til de pan op</b>: verschijnt als het lichte zand weg is.</li>
         <li><b>🧪 Zuig het zichtbare goud op</b>: pakt alles wat je al blootgelegd hebt.</li>
         <li><b>↶ ↷</b> (alleen de XP-pan): draait de pan. De zone bovenaan is de zone waar het water overheen stroomt als je kantelt. Je kunt ook op een zone tikken om hem naar boven te draaien.</li>
-        <li><b>👋 Tik</b>: verschijnt in de laatste stap als er stof tussen het zwarte zand zit en Bewegen uit staat. Houd de pan schuin (veeg hem opzij, of kantel je telefoon naar links of rechts) en tik snel, ongeveer tien keer per keer. Het lichte zwarte zand springt naar de lage kant, het zware goud blijft liggen als een gouden lijn. Plat tikken helpt maar een beetje, schudden helpt niet. Als je de pan opzij veegt, blijft hij schuin staan, zodat je met één hand kunt tikken. Tik op de pan om hem weer plat te leggen.</li>
+        <li><b>👋 Tik</b>: verschijnt in de laatste stap als er stof tussen het zwarte zand zit en Bewegen uit staat. Houd de pan schuin (veeg hem opzij, of kantel je telefoon naar links of rechts) en tik snel, ongeveer tien keer per keer. Het zware goud loopt naar de hoge rand en verzamelt zich daar als een gouden lijn, het zwarte zand blijft liggen. Plat tikken helpt maar een beetje, schudden helpt niet. Als je de pan opzij veegt, blijft hij schuin staan, zodat je met één hand kunt tikken. Tik op de pan om hem weer plat te leggen.</li>
         <li><b>🌙 Naar huis om te slapen</b>: verschijnt laat op de avond.</li>
       </ul>
       <h4>📱 Bewegen</h4>
@@ -142,7 +142,7 @@ const SV = {
       <p>Svep uppåt och håll kvar, håll in <b>Luta</b> eller luta telefonens överkant framåt. Vattnet sköljer då den lätta sanden över kanten och mätaren <b>Lätt sand kvar</b> töms.</p>
       <p class="tip">💡 Luta först när <b>Guldet har sjunkit</b> är nästan full. Annars följer guldet med. Växla mellan att skaka och skölja, precis som riktiga guldvaskare. När bara den tunga sanden är kvar trycker du på <b>Lyft pannan</b>.</p>
       <h4>5 · Guld</h4>
-      <p>På botten ligger nu <b>svart sand</b>. Det är magnetit, ett tungt järnmineral som alltid blir kvar tillsammans med guldet. Svep pannan åt sidan så att den lutar och tryck på <b>Knacka</b> (eller knacka mot telefonen om Rörelse är på): för varje knackning glider den svarta sanden mot den låga sidan och över kanten. Det tunga guldet ligger kvar. Tryck på det som glittrar, eller på <b>Sug upp det synliga guldet</b>. Riktiga guldvaskare använder en sugflaska till det.</p>`],
+      <p>På botten ligger nu <b>svart sand</b>. Det är magnetit, ett tungt järnmineral som alltid blir kvar tillsammans med guldet. Svep pannan åt sidan så att den lutar och tryck på <b>Knacka</b> (eller knacka mot telefonen om Rörelse är på): för varje knackning vandrar det tunga guldet en bit mot den höga kanten, den du knackar mot. Den svarta sanden ligger kvar. Tryck på det som glittrar, eller på <b>Sug upp det synliga guldet</b>. Riktiga guldvaskare använder en sugflaska till det.</p>`],
     ['👆', 'Styrning och knappar', `
       <h4>Svepa och trycka på pannan</h4>
       <ul>
@@ -151,7 +151,7 @@ const SV = {
         <li><b>Svep uppåt och håll kvar</b>: luta och skölj. Släpper du ligger pannan plant igen.</li>
         <li><b>Tryck</b>: kasta stenar, smula lera, dra ut rötter och småstenar, plocka upp fynd.</li>
         <li><b>Gnid över en sten i sållet</b>: sköljer bort leran. Då ser du om det egentligen är en klimp.</li>
-        <li><b>Svep åt sidan och knacka</b>: luta pannan i sista steget och knacka den svarta sanden över kanten. Tryck på pannan för att lägga den plan igen.</li>
+        <li><b>Svep åt sidan och knacka</b>: luta pannan i sista steget och knacka loss guldet från den svarta sanden. Tryck på pannan för att lägga den plan igen.</li>
       </ul>
       <h4>Knapparna under pannan</h4>
       <ul>
@@ -161,7 +161,7 @@ const SV = {
         <li><b>👐 Lyft pannan</b>: visas när den lätta sanden är borta.</li>
         <li><b>🧪 Sug upp det synliga guldet</b>: tar allt du redan har frilagt.</li>
         <li><b>↶ ↷</b> (bara XP-pannan): vrider pannan. Zonen överst är den som vattnet rinner över när du lutar. Du kan också trycka på en zon för att vrida den uppåt.</li>
-        <li><b>👋 Knacka</b>: visas i sista steget när det finns stoft i den svarta sanden och Rörelse är av. Håll pannan lutad (svep den åt sidan, eller luta telefonen åt vänster eller höger) och knacka snabbt, ungefär tio gånger i taget. Den lätta svarta sanden hoppar mot den låga sidan, det tunga guldet blir kvar som en gyllene linje. Att knacka med pannan plan hjälper bara lite, att skaka hjälper inte. Om du sveper pannan åt sidan förblir den lutad, så att du kan knacka med en hand. Tryck på pannan för att lägga den plan igen.</li>
+        <li><b>👋 Knacka</b>: visas i sista steget när det finns stoft i den svarta sanden och Rörelse är av. Håll pannan lutad (svep den åt sidan, eller luta telefonen åt vänster eller höger) och knacka snabbt, ungefär tio gånger i taget. Det tunga guldet vandrar mot den höga kanten och samlas där som en gyllene linje, den svarta sanden ligger kvar. Att knacka med pannan plan hjälper bara lite, att skaka hjälper inte. Om du sveper pannan åt sidan förblir den lutad, så att du kan knacka med en hand. Tryck på pannan för att lägga den plan igen.</li>
         <li><b>🌙 Gå hem och sov</b>: visas sent på kvällen.</li>
       </ul>
       <h4>📱 Rörelse</h4>
@@ -248,7 +248,7 @@ const EN = {
       <p>Swipe up and hold, hold <b>Tilt</b>, or tip the top of your phone forward. The water rinses the light sand over the rim and the <b>Light sand left</b> meter empties.</p>
       <p class="tip">💡 Only tilt when <b>Gold settled</b> is almost full. Otherwise gold washes out too. Alternate shaking and rinsing, just like real prospectors. When only the heavy sand is left, tap <b>Lift the pan</b>.</p>
       <h4>5 · Gold</h4>
-      <p>At the bottom there is now <b>black sand</b>. That is magnetite, a heavy iron mineral that always stays behind with the gold. Swipe the pan sideways so it tilts, then press <b>Tap</b> (or tap against your phone if Motion is on): with every tap the black sand slides to the low side and over the rim. The heavy gold stays put. Tap anything that glitters, or tap <b>Suck up the visible gold</b>. Real prospectors use a snuffer bottle for that.</p>`],
+      <p>At the bottom there is now <b>black sand</b>. That is magnetite, a heavy iron mineral that always stays behind with the gold. Swipe the pan sideways so it tilts, then press <b>Tap</b> (or tap against your phone if Motion is on): with every tap the heavy gold walks a little towards the high rim, the one you tap against. The black sand stays put. Tap anything that glitters, or tap <b>Suck up the visible gold</b>. Real prospectors use a snuffer bottle for that.</p>`],
     ['👆', 'Controls and buttons', `
       <h4>Swiping and tapping the pan</h4>
       <ul>
@@ -257,7 +257,7 @@ const EN = {
         <li><b>Swipe up and hold</b>: tilt and rinse. Let go and the pan is level again.</li>
         <li><b>Tap</b>: throw away stones, crumble clay, pull out roots and pebbles, pick up finds.</li>
         <li><b>Rub a stone on the sieve</b>: washes the mud off. That way you see whether it is really a nugget.</li>
-        <li><b>Swipe sideways and tap</b>: tilt the pan in the last step and tap the black sand over the rim. Tap the pan to level it again.</li>
+        <li><b>Swipe sideways and tap</b>: tilt the pan in the last step and tap the gold free from the black sand. Tap the pan to level it again.</li>
       </ul>
       <h4>The buttons under the pan</h4>
       <ul>
@@ -267,7 +267,7 @@ const EN = {
         <li><b>👐 Lift the pan</b>: appears once the light sand is gone.</li>
         <li><b>🧪 Suck up the visible gold</b>: collects everything you have uncovered.</li>
         <li><b>↶ ↷</b> (XP pan only): turns the pan. The zone at the top is the one the water flows over when you tilt. You can also tap a zone to turn it to the top.</li>
-        <li><b>👋 Tap</b>: appears in the last step when there is dust in the black sand and Motion is off. Keep the pan tilted (swipe it sideways, or tilt your phone left or right) and tap quickly, about ten times in a row. The light black sand jumps to the low side, the heavy gold stays behind as a golden line. Tapping with the pan level only helps a little, shaking does not help. When you swipe the pan sideways it stays tilted, so you can tap with one hand. Tap the pan to level it again.</li>
+        <li><b>👋 Tap</b>: appears in the last step when there is dust in the black sand and Motion is off. Keep the pan tilted (swipe it sideways, or tilt your phone left or right) and tap quickly, about ten times in a row. The heavy gold walks to the high rim and gathers there as a golden line, the black sand stays put. Tapping with the pan level only helps a little, shaking does not help. When you swipe the pan sideways it stays tilted, so you can tap with one hand. Tap the pan to level it again.</li>
         <li><b>🌙 Go home to sleep</b>: appears late in the evening.</li>
       </ul>
       <h4>📱 Motion</h4>

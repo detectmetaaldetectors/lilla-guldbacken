@@ -3,7 +3,12 @@
 // (water en licht zand stromen over de voorrand), 5 rondjes draaien en het goud opzuigen.
 import { FINDS, LIGHTS } from './data.js';
 import { artImage } from './art.js';
-import { PanWater, MAX_TILT, SIDE_TILT } from './water.js';
+import { PanWater, MAX_TILT, SIDE_TILT, DIP_TILT, V_FULL } from './water.js';
+
+// Bijvullen in de beek: hoe lang het duurt (seconden) en onder welke vulling de pan het doet.
+const DIP_TIME = 2.6;
+const REFILL_BELOW = 0.6;
+const smooth = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
 
 // De armen van de speler: twee tekeningen, passend bij de kleine en de grote pan.
 // cx, cy, r = midden en straal van de pan in de tekening (1024 x 1024).
@@ -77,10 +82,10 @@ function inDisk(rMax) {
 
 // Hoe snel het grind door de zeef valt (kleiner = langzamer; 1 was de oude snelheid).
 const SIEVE_PACE = 0.45;
-// Zwart zand wegtikken in de laatste stap: hoe ver het per tik opschuift (bij vol kantelen)
-// en de kans dat een korrel die bij de lage rand ligt, eroverheen gaat.
+// Tikken in de laatste stap (bij vol kantelen): hoe ver het goud per tik naar de getikte rand loopt,
+// en hoe ver het zwarte zand daarbij de andere kant op achterblijft.
 const TAP_HOP = 0.09;
-const TAP_SPILL = 0.7;
+const TAP_LAG = 0.01;
 
 // Hoe makkelijk iets meespoelt (1 = licht zand) en hoe diep het wil zakken bij schudden (0 = bodem).
 // Goud: hoe kleiner, hoe makkelijker het meespoelt (korrel < flake < picker < klompje).
@@ -260,7 +265,7 @@ export class Pan {
     this.lostThisPan = 0;
     this.warnedLoss = false;
     clearTimeout(this._washT); this._washT = null;
-    this.water.fill(0); this.dip = 0; this._dryT = 0; this._dryAt = -99;
+    this.water.fill(0); this.dip = 0; this.dipIn = 0; this._wantFill = false; this._dryT = 0; this._dryAt = -99;
     this.shake = 0; this.tilt = 0; this.touchTilt = 0; this.energy = 0; this.swirlTotal = 0;
     audio.scoop();
     this.splash(this.cx, this.cy, 14, '#b89c74');
@@ -323,7 +328,7 @@ export class Pan {
         else this.touchTilt = clamp(this.touchTilt - (dy / R) * 1.4, 0, 1);
       } else if (this.stage === 'reveal') {
         // zijwaarts vegen kantelt de pan naar links of rechts (zoals de telefoon kantelen);
-        // met tikken schuift het zwarte zand dan naar de lage kant en over de rand
+        // met tikken loopt het goud dan naar de hoge rand, weg van het zwarte zand
         this.touchSide = clamp(this.touchSide + (dx / R) * 1.6, -1, 1);
       }
       pr.x = p.x; pr.y = p.y;
@@ -636,13 +641,16 @@ export class Pan {
     const cnt = Math.min(110, Math.max(36, Math.round(n * 3.6)));
     for (let i = 0; i < cnt; i++) {
       const u = (i / (cnt - 1)) * 2 - 1;
-      line.push({ x: u * 0.42 + rand(-0.012, 0.012), y: 0.16 + 0.09 * u * u + rand(-0.018, 0.018), s: rand(0.7, 1.25), c: Math.random() < 0.5 ? '#f4c84a' : '#ffe08a', tw: Math.random() * TAU });
+      // hx, hy = waar het stof begint (onder het zwarte zand); u en rr = zijn plek in het randje
+      const hx = u * 0.42 + rand(-0.012, 0.012); const hy = 0.16 + 0.09 * u * u + rand(-0.018, 0.018);
+      line.push({ x: hx, y: hy, hx, hy, u, rr: 0.78 + rand(-0.025, 0.025), s: rand(0.7, 1.25), c: Math.random() < 0.5 ? '#f4c84a' : '#ffe08a', tw: Math.random() * TAU });
     }
     const cover = [];
     for (let i = 0; i < 90; i++) {
       const u = rand(-1.05, 1.05);
       const hx = u * 0.42 + rand(-0.03, 0.03); const hy = 0.16 + 0.09 * u * u + rand(-0.05, 0.05);
-      cover.push({ hx, hy, dx: rand(0.2, 0.42), dy: rand(-0.05, 0.12), s: rand(0.6, 1.1), c: i % 2 ? '#24211e' : '#34302b' });
+      // het zwarte zand blijft liggen: het schuift hooguit een klein stukje van de getikte rand af
+      cover.push({ hx, hy, dx: -rand(0.01, 0.06), dy: rand(-0.02, 0.03), s: rand(0.6, 1.1), c: i % 2 ? '#24211e' : '#34302b' });
     }
     this.dustPend = { n, sep: 0, line, cover, lastTap: -9, run: 0, loose: false, sideS: 0 };
     this.hooks.onDustFound?.(n);
@@ -650,22 +658,24 @@ export class Pan {
   /** Eén tik tegen de rand (sensor of knop). Snelle tikjes achter elkaar schudden het goud los. */
   registerTap() {
     if (this.stage !== 'reveal') return false;
-    // elke tik laat het zwarte zand een stukje naar de lage kant springen (inertie: goud is zwaarder)
+    // Je tikt tegen de hoge rand van de schuine pan. Bij elke tik loopt het zware goud een stukje
+    // naar die rand toe; het zwarte zand trilt alleen wat en blijft achter. Niets gaat over de rand.
     const tilted = Math.min(1, Math.abs(this.side) / 0.35);
-    const low = Math.sign(this.side || 0);
-    let spilled = 0;
+    const tapS = -Math.sign(this.side || 0); // de kant waartegen getikt wordt
     for (const g of this.grains) {
       if (g.fadeOut || g.kind !== 'black') continue;
-      g.x += low * TAP_HOP * tilted * g.k + rand(-0.006, 0.006);
+      g.x += -tapS * TAP_LAG * tilted * g.k + rand(-0.006, 0.006);
       g.y += rand(-0.006, 0.006);
       const r = Math.hypot(g.x, g.y);
-      if (r > 0.9) {
-        g.x *= 0.9 / r; g.y *= 0.9 / r;
-        // bij de lage rand aangekomen: over de rand, weg uit de pan
-        if (tilted > 0.5 && g.x * low > 0.55 && Math.random() < TAP_SPILL) { g.fadeOut = true; spilled++; }
-      }
+      if (r > 0.9) { g.x *= 0.9 / r; g.y *= 0.9 / r; }
     }
-    if (spilled) { const [sx, sy] = this.toScreen(low * 0.95, 0); this.splash(sx, sy, Math.min(6, spilled), '#2a2622'); }
+    for (const fd of this.finds) {
+      if (fd.taken || fd.lost || fd.inLump) continue;
+      fd.x += tapS * TAP_HOP * tilted * (fd.gold ? 1 : 0.5) + rand(-0.004, 0.004);
+      fd.y += rand(-0.004, 0.004);
+      const r = Math.hypot(fd.x, fd.y);
+      if (r > 0.74) { fd.x *= 0.74 / r; fd.y *= 0.74 / r; }
+    }
     this.tapKick = 1;
     const D = this.dustPend;
     if (!D || D.sep >= 1) { audio.thud(); return true; }
@@ -707,11 +717,16 @@ export class Pan {
 
 
   // Het water in de pan volgt de stand van de pan (dezelfde hoeken als waarmee de pan getekend wordt).
-  stepWater(dt, shake, level = false) {
-    const rx = level ? 0 : -(this.tilt || 0) * MAX_TILT;
+  stepWater(dt, shake, filling = false) {
+    const rx = -(this.tilt || 0) * MAX_TILT - this.dipTilt * DIP_TILT;
     const rz = -(this.side || 0) * SIDE_TILT - ((this.wobX || 0) / (this.Rl || 1)) * 0.25;
-    this.water.step(dt, rx, rz, shake, this.time);
+    this.water.step(dt, rx, rz, shake, this.time, filling);
   }
+
+  // Bijvullen in twee bewegingen die in elkaar overlopen (elk 0..1):
+  // de voorrand gaat schuin naar beneden, en de pan zakt tot die rand net onder water is.
+  get dipTilt() { const p = this.dip || 0; return p > 0 ? smooth(0, 0.3, p) * (1 - smooth(0.62, 0.92, p)) : 0; }
+  get dipLow() { const p = this.dip || 0; return p > 0 ? smooth(0.05, 0.38, p) * (1 - smooth(0.7, 1, p)) : 0; }
 
   // ---------- Natuurkunde ----------
   update(dt) {
@@ -759,25 +774,31 @@ export class Pan {
       const S = this.shake;
       // kantelen
       const target = Math.max(this.touchTilt, this.holdTilt ? 1 : 0, this.sensorTilt || 0);
-      this.tilt += (target - this.tilt) * Math.min(1, dt * 6);
+      // kantelen gaat rustig (zo komt het water als een straaltje, niet als een golf); terug gaat vlot
+      this.tilt += (target - this.tilt) * Math.min(1, dt * (target > this.tilt ? 3.5 : 6));
       const T = this.tilt;
-      // Bijvullen: ligt de pan weer vlak en is er water uit, dan dompel je hem even in de beek.
+      // Bijvullen: ligt de pan weer vlak en is hij een flink stuk leeg, dan laat je de voorrand
+      // schuin in de beek zakken. Het water loopt er rustig in en de pan komt weer recht omhoog.
       if (this.dip > 0) {
-        this.dip += dt / 0.9;
-        if (this.dip >= 0.45 && !this._dipFilled) { this._dipFilled = true; this.water.fill(1); audio.scoop(); audio.buzz(8); }
-        if (this.dip >= 1) this.dip = 0;
-      } else if (target < 0.08 && T < 0.1 && this.water.frac < 0.97) { this.dip = 0.001; this._dipFilled = false; }
-      // zonder 3D-beeld is de onderdompeling niet te zien: dan gaat bijvullen vlot
-      if (this.dip > 0 && !this.view) this.dip += dt / 0.4;
+        // zonder 3D-beeld is het zakken niet te zien: dan gaat bijvullen vlot
+        this.dip = Math.min(1, this.dip + dt / (this.view ? DIP_TIME : 0.6));
+        const k = smooth(0.3, 0.88, this.dip);
+        this.water.v = this._dipV0 + (V_FULL - this._dipV0) * k;
+        // het water loopt het hardst naar binnen halverwege: dan klinkt het zachte geklok
+        this.dipIn = Math.sin(Math.PI * k);
+        if (this.dip >= 1) { this.dip = 0; this.dipIn = 0; this.water.fill(1); }
+      } else if (target < 0.08 && T < 0.1 && this.water.frac < (this._wantFill ? 0.97 : REFILL_BELOW)) { this.dip = 0.001; this._dipV0 = this.water.v; this.dipIn = 0; this._wantFill = false; }
       this.stepWater(dt, S, this.dip > 0);
       // Het zand spoelt alleen mee met water dat echt over de rand stroomt: geen water, geen spoelen.
       const f = this.dip > 0 ? 0 : clamp(this.water.flow, 0, 1);
       // gekanteld, maar er komt geen water meer: na een seconde een hint (hooguit eens per 25 seconden)
       this._dryT = target > 0.2 && T > 0.2 && this.dip === 0 && this.water.flow < 0.03 ? (this._dryT || 0) + dt : 0;
+      // wie kantelt zonder dat er nog water komt, krijgt nieuw water zodra de pan weer vlak ligt
+      if (this._dryT > 0.4) this._wantFill = true;
       if (this._dryT > 1.1 && this.time - (this._dryAt ?? -99) > 25) { this._dryAt = this.time; this.hooks.onDry?.(); }
       this.wobX = Math.sin(this.time * 32) * Math.min(7, S * 5);
       this.wobY = 0;
-      const wash = 0.85 * o.pan.wash * (this.large ? LARGE.washSpeed : 1);
+      const wash = 0.55 * o.pan.wash * (this.large ? LARGE.washSpeed : 1);
       const zonesOn = this.zones;
       const uvGems = this.lightNow(o)?.key === 'uvlamp';
       // het water stroomt op het scherm naar boven; in de (gedraaide) pan is dat een andere richting
@@ -854,7 +875,8 @@ export class Pan {
         }
       }
       audio.setSwirl(Math.min(1, S * 0.7 + this.water.slosh * 0.5));
-      audio.setPour(this.dip > 0 ? 0 : this.water.flow);
+      // bij het vullen hoor je alleen een zacht stroompje, geen plons
+      audio.setPour(this.dip > 0 ? 0.16 * (this.dipIn || 0) : this.water.flow);
       const m = this.meters();
       if (zonesOn && this.dust) this.updateDust(f, m.sand, dt);
       const ready = m.sand < 0.12 && !this.pebbles.some((p) => !p.out);
@@ -863,17 +885,10 @@ export class Pan {
     } else if (st === 'reveal') {
       this.energy *= Math.exp(-dt * 1.8);
       const E = this.energy;
-      // links/rechts kantelen (telefoon of zijwaarts vegen): het lichte zwarte zand glijdt naar de lage kant,
-      // het zware goud blijft liggen
+      // links/rechts kantelen (telefoon of zijwaarts vegen) zet de pan alleen schuin: er glijdt niets
+      // vanzelf. Pas het tikken tegen de hoge rand scheidt het goud van het zwarte zand.
       const wantSide = Math.abs(this.touchSide) > Math.abs(this.sensorSide) ? this.touchSide : this.sensorSide;
       this.side += (wantSide - this.side) * Math.min(1, dt * 6);
-      if (Math.abs(this.side) > 0.12) {
-        for (const g of this.grains) {
-          if (g.fadeOut || g.kind !== 'black') continue;
-          g.x += this.side * dt * 0.12 * g.k;
-          const r = Math.hypot(g.x, g.y); if (r > 0.9) { g.x *= 0.9 / r; g.y *= 0.9 / r; }
-        }
-      }
       this.spin += ((this.dir || 1) * E * 3 - this.spin) * Math.min(1, dt * 5);
       this.swirlAngle += this.spin * dt;
       this.wobX = Math.cos(this.swirlAngle * 1.3) * Math.min(5, E * 3);
@@ -881,10 +896,21 @@ export class Pan {
       this.tapKick *= Math.exp(-dt * 14);
       this.wobY += Math.sin(this.time * 70) * 3 * this.tapKick;
       this.wobX += this.side * 7; // de pan helt zichtbaar over
-      if (this.dustPend) this.dustPend.sideS += ((Math.abs(this.side) > 0.12 ? Math.sign(this.side) : this.dustPend.sideS) - this.dustPend.sideS) * Math.min(1, dt * 3);
-      // stopt het tikken, dan zakt het zwarte zand langzaam terug over het stof
+      // sideS = de kant waartegen getikt wordt (de hoge rand)
+      if (this.dustPend) this.dustPend.sideS += ((Math.abs(this.side) > 0.12 ? -Math.sign(this.side) : this.dustPend.sideS) - this.dustPend.sideS) * Math.min(1, dt * 3);
+      // stopt het tikken, dan zakt het stof langzaam terug tussen het zwarte zand
       const D = this.dustPend;
       if (D && D.sep < 1 && this.time - D.lastTap > 1.5) D.sep = Math.max(0, D.sep - 0.015 * dt);
+      if (D) {
+        // het goudstof loopt met het tikken naar de getikte rand en verzamelt zich daar als een randje
+        const e = D.sep * D.sep * (3 - 2 * D.sep);
+        const s = Math.abs(D.sideS) > 0.05 ? D.sideS : 1;
+        for (const p of D.line) {
+          const a = p.u * 0.55;
+          p.x = p.hx + (s * Math.cos(a) * p.rr - p.hx) * e;
+          p.y = p.hy + (Math.sin(a) * p.rr - p.hy) * e;
+        }
+      }
       for (const g of this.grains) {
         if (g.fadeOut) { g.a -= dt * 1.6; continue; }
         const r = Math.hypot(g.x, g.y); let th = Math.atan2(g.y, g.x);

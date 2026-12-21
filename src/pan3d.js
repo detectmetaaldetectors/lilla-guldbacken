@@ -10,14 +10,15 @@ import handLeftUrl from './assets/models/hand-left.glb?url';
 import handRightUrl from './assets/models/hand-right.glb?url';
 import { FINDS } from './data.js';
 import { art } from './art.js';
-import { H, FLAT, RIM_Y, MAX_TILT, SIDE_TILT, bowlH } from './water.js';
+import { H, FLAT, RIM_Y, MAX_TILT, SIDE_TILT, DIP_TILT, bowlH } from './water.js';
 
 export { bowlH };
 
 const TAU = Math.PI * 2;
 const BASE_Y = -0.2; // klei losmaken: de pan ligt in de beek (wateroppervlak = 0)
 const WASH_Y = 0.2; // schudden en spoelen: de pan net boven het water, zodat het water er echt uit kan vallen
-const DIP_Y = -0.36; // bijvullen: even helemaal onder
+// bijvullen: de pan zakt schuin tot de voorrand een klein stukje onder water is (niet helemaal onder)
+const DIP_Y = -(RIM_Y * Math.cos(DIP_TILT) - Math.sin(DIP_TILT)) - 0.05;
 const GRAV = 11; // valversnelling voor het vallende water (iets trager dan echt, zodat je het kunt volgen)
 const SHEET_A = 40; const SHEET_L = 12; // het vallende vlies: banen langs de rand x stappen in de val
 const DROPS_MAX = 110;
@@ -726,8 +727,7 @@ export class Pan3DView {
     const k = (pan.Rp || 1) / (pan.Rl || 1);
     const t = U.uTime.value;
     // het water in de pan
-    const under = pan.dip > 0 && Math.sin(Math.PI * Math.min(1, pan.dip)) > 0.8;
-    this.panWater.visible = !sieve && st !== 'empty' && W.v > 1e-4 && !under;
+    this.panWater.visible = !sieve && st !== 'empty' && W.v > 1e-4;
     PU.uH.value = W.h; PU.uSlope.value.set(W.ax, W.az);
     PU.uShake.value = washing ? Math.min(1, pan.shake || 0) : 0;
     PU.uSlosh.value = W.slosh;
@@ -781,7 +781,7 @@ export class Pan3DView {
       const pick = () => { for (let i = 0; i < 6; i++) { const a = (Math.random() * NA) | 0; if (E[a * 7 + 6] > 0.0008) return a; } return -1; };
       this._ripT += dt * (1.6 + 2.2 * flow);
       while (this._ripT >= 1) { this._ripT--; const a = pick(); if (a >= 0) this.addRipple(E[a * 7], E[a * 7 + 1], 0.25 + 0.5 * flow, t); }
-      this._dropT += dt * (14 + 70 * flow);
+      this._dropT += dt * (6 + 38 * flow);
       while (this._dropT >= 1) {
         this._dropT--;
         const a = pick(); if (a < 0) continue;
@@ -802,14 +802,17 @@ export class Pan3DView {
     } else {
       U.uPour.value.w += (0 - U.uPour.value.w) * Math.min(1, dt * 8);
     }
-    // bijvullen: de pan gaat even de beek in en komt er vol weer uit
-    const dip = pan.dip || 0;
-    if (dip > 0.3 && this._lastDip <= 0.3) {
-      const c = this.panRoot.position;
-      this.addRipple(c.x, c.z, 1, t);
-      for (let i = 0; i < 10; i++) { const an = Math.random() * TAU; const r = 0.9 * k; this.addDrop(c.x + Math.cos(an) * r, 0.01, c.z + Math.sin(an) * r, Math.cos(an) * 0.5, 0.8 + Math.random() * 0.9, Math.sin(an) * 0.5, (0.01 + Math.random() * 0.012) * k); }
+    // bijvullen: de voorrand zakt rustig in de beek. Geen plons, alleen een paar zachte kringen
+    // op de plek waar het water over de rand naar binnen loopt.
+    const fillIn = pan.dip > 0 ? (pan.dipIn || 0) : 0;
+    if (fillIn > 0.05) {
+      this._fillRipT = (this._fillRipT || 0) + dt * (0.9 + 1.6 * fillIn);
+      if (this._fillRipT >= 1) {
+        this._fillRipT = 0;
+        const c = this.panRoot.position;
+        this.addRipple(c.x + (Math.random() - 0.5) * 0.7 * k, c.z - (0.85 + Math.random() * 0.12) * k, 0.14 + 0.16 * fillIn, t);
+      }
     }
-    this._lastDip = dip;
 
     // druppels: vrije val, weg zodra ze het water raken
     const m = this._m; const q = this._q.identity(); const s = this._s; const v = this._v;
@@ -877,10 +880,10 @@ export class Pan3DView {
     this.sieveG.rotation.z = -wx * 0.9;
     const k = (pan.Rp || Rl) / Rl;
     this.panRoot.scale.setScalar(k);
-    // bijvullen: de pan zakt even onder water en komt weer omhoog
-    const dip = pan.dip > 0 ? Math.sin(Math.PI * Math.min(1, pan.dip)) : 0;
-    this.panRoot.position.set(wx, (this.panY + (DIP_Y - this.panY) * dip * dip) * k, wz);
-    this.tiltG.rotation.set(-(pan.tilt || 0) * MAX_TILT, 0, -(pan.side || 0) * SIDE_TILT - wx * 0.25);
+    // bijvullen: de pan kantelt voorover en zakt tot de voorrand net onder water is
+    const low = pan.dipLow || 0;
+    this.panRoot.position.set(wx, (this.panY + (DIP_Y - this.panY) * low) * k, wz);
+    this.tiltG.rotation.set(-(pan.tilt || 0) * MAX_TILT - (pan.dipTilt || 0) * DIP_TILT, 0, -(pan.side || 0) * SIDE_TILT - wx * 0.25);
     this.spinG.rotation.y = -(pan.rot || 0);
     this.sieveG.updateMatrixWorld(true); this.panRoot.updateMatrixWorld(true);
   }
