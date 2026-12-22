@@ -51,7 +51,7 @@ export const PLACES = {
   falun: {
     view: [0, 0, 900, 330], sun: [240, -40], rays: [[-30, 380, 90], [-8, 360, 70], [16, 390, 80], [36, 420, 70]],
     mist: [[420, 288, 320, 28], [300, 225, 240, 20]], sky: [170, 0, 360, 70], stars: 16, moon: [255, 32, 18], forest: true,
-    ground: [[105, 246], [400, 244], 0.4, true], far: [[650, 214], [400, 217], 0.32], fly: [296, 50], pet: [806, 302],
+    ground: [[72, 246], [400, 244], 0.4, true], far: [[650, 214], [400, 217], 0.32], fly: [296, 50], pet: [806, 302],
     smoke: [[336, 34], [679, 50]], first: 'fox',
     animals: ['squirrel', 'hare', 'moose', 'fox', 'roe', 'owl'],
     // De eland komt achter het kleine rode huis vandaan. De vos, de ree en de kleine dieren komen achter de
@@ -76,6 +76,9 @@ export const PLACES = {
     cover: [
       { name: 'de heuvel vooraan', z: 15, kind: 'solid', pts: [[0, 278], [150, 266], [300, 257], [440, 248], [467, 238], [500, 232], [533, 225], [563, 220], [596, 228], [736, 228], [753, 203], [800, 200], [850, 193], [900, 187], [900, 375], [0, 375]] },
       { name: 'het huisje', z: 40, kind: 'solid', pts: [[584, 170], [627, 122], [668, 128], [668, 112], [688, 112], [688, 134], [743, 172], [736, 178], [736, 228], [596, 230], [596, 178]] },
+      { name: 'stam van de linkerberk', z: 25, kind: 'solid', pts: [[541, 157], [547, 157], [546, 180], [544, 190], [550, 200], [562, 212], [572, 224], [576, 230], [566, 230], [556, 216], [544, 204], [537, 192], [538, 180], [540, 168]] },
+      { name: 'stam van de rechterberk', z: 25, kind: 'solid', pts: [[564, 150], [570, 150], [569, 168], [563, 178], [564, 187], [572, 196], [575, 207], [584, 224], [584, 230], [575, 230], [567, 210], [566, 199], [557, 189], [556, 178], [561, 168]] },
+      { name: 'struikje tegen het huisje', z: 25, kind: 'solid', pts: [[580, 206], [586, 200], [594, 201], [597, 208], [597, 228], [582, 228]] },
       { name: 'berken links', z: 25, kind: 'warm', pts: [[478, 65], [605, 65], [605, 160], [580, 172], [580, 200], [478, 200]] },
       { name: 'berken rechts', z: 25, kind: 'warm', pts: [[660, 40], [890, 40], [890, 180], [745, 180], [745, 165], [690, 130], [690, 108], [660, 108]] },
     ],
@@ -150,4 +153,18 @@ export function bodyOf(P, kind) {
   if (kind === 'kingfisher') return { from: [vx, P.fly[0]], to: [vx + vw, P.fly[0]], h };
   if (FAR.includes(kind)) return { from: P.far[0], to: P.far[1], h: h * P.far[2] * (kind === 'reindeer' ? 1.1 : 1) };
   return { from: P.ground[0], to: P.ground[1], h: (h * P.ground[2]) / 0.5 };
+}
+
+/**
+ * Waar een loopdier onderweg even stilhoudt (als deel van de route, 0.4 tot 0.9): een plek waar het te zien is,
+ * niet achter een boom of struik. rnd geeft een getal van 0 tot 1 (in het spel Math.random).
+ */
+export function restPoint(P, kind, rnd) {
+  const { from, to, h } = bodyOf(P, kind);
+  const hidden = (s) => hiddenAt(P, kind, from[0] + (to[0] - from[0]) * s, from[1] + (to[1] - from[1]) * s - h / 2);
+  let s = 0.5 + rnd() * 0.3;
+  for (let i = 0; i < 12 && hidden(s); i++) s = 0.4 + rnd() * 0.5;
+  // nog steeds verborgen: neem het eerste zichtbare punt
+  for (let k = 0.4; hidden(s) && k <= 0.9; k += 0.02) s = k;
+  return s;
 }
