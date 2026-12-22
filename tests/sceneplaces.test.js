@@ -64,6 +64,12 @@ test('bodyOf: vogels vliegen over de hele breedte, de uil in de lucht en de ijsv
   assert.equal(bodyOf(P, 'kingfisher').h, 20);
 });
 
+test('bodyOf: een plek kan de uil een eigen hoogte geven (owl: van, tot), bijvoorbeeld laag over de toendra', () => {
+  const P = { ...PLACES.adelfors, owl: [236, 262] };
+  assert.equal(bodyOf(P, 'owl').from[1], 249);
+  assert.equal(bodyOf(P, 'snowyowl').to[1], 249);
+});
+
 test('de zitplek van de kat is per plek bekend', () => {
   assert.deepEqual(SIT_SPOT, { adelfors: [628, 252, 64], falun: [668, 306, 62], lannavaara: [756, 344, 60], kiruna: [742, 392, 58] });
 });
@@ -112,7 +118,8 @@ for (const [loc, P] of Object.entries(PLACES)) {
       for (let i = 0; i <= 40; i++) {
         const x = from[0] + (to[0] - from[0]) * (i / 40); const y = from[1] + (to[1] - from[1]) * (i / 40);
         const apart = x + h < pets.x0 || x - h > pets.x1 || y < pets.y0 || y - h > pets.y1;
-        assert.ok(apart, `bij x ${x.toFixed(0)} raakt het dier de huisdieren`);
+        // een dier dat op dat punt achter een voorwerp zit (een huis), is niet te zien en loopt dus nergens overheen
+        assert.ok(apart || hiddenAt(P, kind, x, y - h / 2), `bij x ${x.toFixed(0)} raakt het dier de huisdieren`);
       }
     });
   }

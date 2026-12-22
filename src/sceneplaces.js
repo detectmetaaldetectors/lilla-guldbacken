@@ -18,6 +18,7 @@ export const SIT_SPOT = { adelfors: [628, 252, 64], falun: [668, 306, 62], lanna
 // (hoek in graden vanaf recht omlaag, lengte, breedte), de mist boven het water, het stukje lucht
 // voor maan en sterren, en de paden van de dieren.
 // ground: [van, naar, schaal, heen-en-terug]; far: de eland in de verte; fly: hoogte van vogels;
+// owl: op welke hoogte de uil vliegt (van, tot), als dat niet gewoon hoog in de lucht is;
 // pet: tot waar de kat en de hond een stukje lopen; first: het dier dat meteen bij het begin langskomt.
 // Elke plek heeft iets eigens: Ädelfors de ijsvogel, de das, stofjes in het zonlicht en vuurvliegjes;
 // Falun de vos, de ree en rook uit de schoorstenen; Lannavaara een kudde rendieren; Kiruna de poolvos,
@@ -82,10 +83,20 @@ export const PLACES = {
   kiruna: {
     view: [0, 60, 900, 340], sun: [10, 190], rays: [], mist: [[500, 372, 380, 26], [220, 330, 280, 22]],
     sky: [0, 60, 900, 90], stars: 46, moon: [735, 112, 16], aurora: true,
-    ground: [[910, 362], [-10, 378], 0.5, false], far: [[140, 333], [325, 328], 0.32], fly: [0, 120], pet: [585, 392],
+    ground: [[680, 352], [-10, 378], 0.3, false], far: [[40, 345], [325, 332], 0.32], fly: [0, 120], owl: [236, 262], pet: [585, 392],
     meteors: true, first: 'arcticfox',
     animals: ['snowhare', 'arcticfox', 'snowyowl', 'moose'],
-    cover: [],
+    // De eland komt achter de grote berk links vandaan. De poolvos en de sneeuwhaas komen achter het rode huis
+    // vandaan, rennen over de vlakte en verdwijnen achter de berk. De sneeuwuil vliegt laag, achter de berk langs.
+    cover: [
+      { name: 'grote berk links', z: 40, kind: 'warm', tone: 0.68, pts: [[0, 250], [25, 235], [55, 215], [90, 222], [108, 245], [128, 262], [122, 290], [135, 320], [128, 345], [110, 352], [70, 352], [0, 352]] },
+      { name: 'stam van de berk', z: 40, kind: 'solid', pts: [[52, 300], [66, 300], [68, 400], [50, 400]] },
+      { name: 'onderste takken van de berk', z: 40, kind: 'solid', pts: [[0, 350], [112, 350], [120, 366], [114, 400], [0, 400]] },
+      { name: 'berkje vooraan links', z: 40, kind: 'solid', pts: [[119, 400], [119, 376], [128, 362], [134, 346], [148, 337], [162, 341], [173, 354], [174, 368], [186, 376], [190, 400]] },
+      { name: 'berkje vooraan midden', z: 40, kind: 'solid', pts: [[208, 400], [205, 376], [205, 362], [210, 356], [220, 354], [219, 336], [228, 326], [240, 315], [248, 326], [257, 340], [256, 356], [266, 380], [268, 400]] },
+      { name: 'berkje vooraan rechts', z: 40, kind: 'solid', pts: [[268, 400], [272, 376], [276, 366], [288, 360], [298, 370], [302, 384], [300, 400]] },
+      { name: 'het rode huis', z: 40, kind: 'solid', pts: [[610, 312], [647, 275], [672, 283], [672, 276], [690, 276], [690, 290], [734, 310], [728, 316], [728, 358], [618, 358], [618, 316]] },
+    ],
   },
 };
 
@@ -135,7 +146,7 @@ export function hiddenAt(P, kind, x, y) {
  */
 export function bodyOf(P, kind) {
   const [vx, , vw] = P.view; const h = PAINT[kind].h;
-  if (OWLS.includes(kind)) { const y = P.sky[1] + 0.675 * P.sky[3]; return { from: [vx, y], to: [vx + vw, y], h }; }
+  if (OWLS.includes(kind)) { const y = P.owl ? (P.owl[0] + P.owl[1]) / 2 : P.sky[1] + 0.675 * P.sky[3]; return { from: [vx, y], to: [vx + vw, y], h }; }
   if (kind === 'kingfisher') return { from: [vx, P.fly[0]], to: [vx + vw, P.fly[0]], h };
   if (FAR.includes(kind)) return { from: P.far[0], to: P.far[1], h: h * P.far[2] * (kind === 'reindeer' ? 1.1 : 1) };
   return { from: P.ground[0], to: P.ground[1], h: (h * P.ground[2]) / 0.5 };
