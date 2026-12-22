@@ -240,6 +240,7 @@ test('herstellen van kapotte gegevens geeft null', () => {
       const missing = structuredClone(good);
       delete parts(missing)[i][key];
       assert.equal(restore(missing), null, `${key} ontbreekt`);
+      if (part[key] === null) continue; // mag leeg zijn, zoals het concentraat
       const empty = structuredClone(good);
       parts(empty)[i][key] = null;
       assert.equal(restore(empty), null, `${key} is null`);

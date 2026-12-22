@@ -5,7 +5,7 @@ import { SLUICE, BULK, BUCKET_PANS } from './config.js';
 import { makeRng } from './rng.js';
 
 const RULES = SLUICE.batch;
-const SIEVES = ['none', 'sieve', 'xpsieve'];
+export const SIEVES = ['none', 'sieve', 'xpsieve'];
 
 /**
  * Een emmer ruw grind van een plek. `tableOverride` ({ finds: [min, max], table })

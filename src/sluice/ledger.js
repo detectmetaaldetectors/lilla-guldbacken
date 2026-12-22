@@ -9,6 +9,11 @@ export function countByType(finds) {
   return counts;
 }
 
+/** Telt vondsten op bij een telling per soort. */
+export function addCounts(counts, finds) {
+  for (const [type, count] of Object.entries(countByType(finds))) counts[type] = (counts[type] ?? 0) + count;
+}
+
 /**
  * Per soort het aantal op elke plek. `places` is { bucket: [vondsten], transit: [...], ... };
  * een plek die ontbreekt is leeg.

@@ -99,5 +99,11 @@ export const SLUICE = {
       tailingsFull: 24000, // korrels waarbij de uitloop helemaal dicht zit
       clayBreakRate: 0.02, // kans per seconde dat een klont in stromend water breekt
     },
+    // opruimen
+    cleanup: {
+      dustInMesh: 0.3, // deel van het gevangen stof dat in het gaas zit; de rest zit in de mat
+      spillAngle: 8, // tot en met deze hoek (graden) morst er niets bij het tillen
+      spillRange: 30, // zoveel graden daarboven morst alles in één seconde
+    },
   },
 };

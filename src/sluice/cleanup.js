@@ -1,0 +1,204 @@
+// Het opruimen: de goot optillen, de vier onderdelen uitspoelen in de opvangemmer en daar het concentraat van maken.
+// Alles verhuist in hele korrels en hele pakketjes. Een vondst is hier alleen nog { id, type, count }: bij het
+// optillen en spoelen komt hij los van zijn klont.
+import { SLUICE, BULK } from './config.js';
+import { addCounts } from './ledger.js';
+import { newBed } from './sediment.js';
+
+export const COMPONENTS = ['channel', 'riffles', 'mesh', 'mat'];
+export const SIDES = ['top', 'bottom'];
+export const SPILLING = ['channel', 'riffles']; // het gaas en de mat houden alles vast tot ze gespoeld worden
+
+const RULES = SLUICE.tuning.cleanup;
+const { capacity: CAPACITY } = SLUICE.pockets;
+
+const perKey = (keys, make) => Object.fromEntries(keys.map((key) => [key, make()]));
+const noBulk = () => perKey(BULK, () => 0);
+const newStore = () => ({ bulk: noBulk(), finds: [] });
+const newSpillRest = () => perKey(SPILLING, () => ({ ...noBulk(), finds: 0 }));
+const grainsIn = (bulk) => BULK.reduce((sum, key) => sum + bulk[key], 0);
+const byId = (a, b) => a.id - b.id;
+const plain = ({ id, type, count }) => ({ id, type, count });
+
+/** De velden van de sessie voor het opruimen, allemaal leeg. */
+export function newCleanup() {
+  return {
+    parts: perKey(COMPONENTS, newStore), // wat er op elk onderdeel ligt; na het afronden is dat het restant
+    rinsed: perKey(COMPONENTS, () => []), // de kanten die al gespoeld zijn
+    spillRest: newSpillRest(), // resttellers van het morsen
+    catchBucket: newStore(),
+    spilled: { bulk: noBulk(), parcels: 0, finds: {} }, // gemorst: `finds` telt per soort
+    concentrate: null,
+    taken: { parcels: 0, finds: {} }, // vondsten die met een concentraat de sessie uit zijn
+  };
+}
+
+function addBulk(target, bulk) {
+  for (const key of BULK) target[key] += bulk[key] ?? 0;
+}
+
+/** Legt korrels en vondsten bij een voorraad { bulk, finds }; de vondsten blijven op nummer. */
+function put(store, bulk, finds) {
+  addBulk(store.bulk, bulk);
+  store.finds = [...store.finds, ...finds.map(plain)].sort(byId);
+}
+
+/** Tilt de goot op: alles wat erin ligt gaat naar de vier onderdelen. De hoop bij de uitloop blijft liggen. */
+export function startLift(session) {
+  const { bed, parts } = session;
+  for (const cell of bed.cells) addBulk(parts.channel.bulk, cell);
+  for (const { light, heavy, gravel } of bed.pockets) {
+    addBulk(parts.channel.bulk, { light });
+    addBulk(parts.riffles.bulk, { heavy, gravel });
+  }
+  const caught = session.parcels.filter((p) => p.where === 'pocket').sort(byId);
+  const dust = caught.filter((p) => p.type === 'dust');
+  const inMesh = (i) => Math.round((i + 1) * RULES.dustInMesh) > Math.round(i * RULES.dustInMesh);
+  put(parts.channel, {}, session.parcels.filter((p) => p.where === 'transit'));
+  put(parts.riffles, {}, caught.filter((p) => p.type !== 'dust'));
+  put(parts.mesh, {}, dust.filter((_, i) => inMesh(i)));
+  put(parts.mat, {}, dust.filter((_, i) => !inMesh(i)));
+
+  session.parcels = [];
+  session.bed = { ...newBed(), tailings: bed.tailings, tailingsCleared: bed.tailingsCleared };
+  session.phase = 'lifting';
+}
+
+/** Hoeveel hele stuks er van `count` afvallen; wat overblijft staat in de restteller. */
+function fallOff(rest, key, count, share) {
+  const total = rest[key] + count * share;
+  const n = Math.min(count, Math.floor(total));
+  rest[key] = n === count ? 0 : total - n;
+  return n;
+}
+
+/** `dt` seconden tillen. Te scheef gehouden morsen de goot en de riffles: in de emmer, of ernaast. */
+export function liftStep(session, { tilt, roll, overBucket, dt }) {
+  const angle = Math.max(Math.abs(tilt), Math.abs(roll));
+  if (angle <= RULES.spillAngle) return;
+  const share = Math.min(1, (angle - RULES.spillAngle) / RULES.spillRange) * dt;
+  for (const component of SPILLING) {
+    const part = session.parts[component];
+    const rest = session.spillRest[component];
+    const bulk = noBulk();
+    for (const key of BULK) {
+      bulk[key] = fallOff(rest, key, part.bulk[key], share);
+      part.bulk[key] -= bulk[key];
+    }
+    const finds = part.finds.splice(0, fallOff(rest, 'finds', part.finds.length, share));
+    if (overBucket) {
+      put(session.catchBucket, bulk, finds);
+    } else {
+      addBulk(session.spilled.bulk, bulk);
+      addCounts(session.spilled.finds, finds);
+      session.spilled.parcels += finds.length;
+    }
+  }
+}
+
+/** Zet de goot neer: het spoelen kan beginnen. */
+export function endLift(session) {
+  session.spillRest = newSpillRest();
+  session.phase = 'cleanup';
+}
+
+/**
+ * Spoelt één kant van een onderdeel uit in de opvangemmer. Elke kant heeft de helft van wat er bij het begin van
+ * het opruimen lag; is de andere kant al gespoeld, dan is dat precies wat er nog ligt.
+ */
+export function rinse(session, component, side) {
+  const rinsed = session.rinsed[component];
+  if (rinsed.includes(side)) return { ok: true, already: true };
+  const part = session.parts[component];
+  const whole = rinsed.length === 0;
+  const half = side === 'top' ? Math.ceil : Math.floor;
+  const bulk = noBulk();
+  for (const key of BULK) {
+    bulk[key] = whole ? half(part.bulk[key] / 2) : part.bulk[key];
+    part.bulk[key] -= bulk[key];
+  }
+  const goes = (i) => !whole || (i % 2 === 0) === (side === 'top'); // om en om, op nummer
+  const finds = part.finds.filter((_, i) => goes(i));
+  part.finds = part.finds.filter((_, i) => !goes(i));
+  put(session.catchBucket, bulk, finds);
+  rinsed.push(side);
+  return { ok: true };
+}
+
+/** Zet de vondsten uit de zeefbak bij het concentraat, of in de opvangemmer als dat er nog niet is. */
+export function takeRejects(session) {
+  put(session.concentrate ?? session.catchBucket, {}, session.rejects.finds);
+  session.rejects.finds = [];
+}
+
+/** Maakt van de opvangemmer het concentraat. Wat nog op de onderdelen ligt, blijft daar. */
+export function finishCleanup(session, { id }) {
+  const { bulk, finds } = session.catchBucket;
+  session.concentrate = { id, loc: session.loc, sessionId: session.id, bulk, finds, status: 'ready' };
+  session.catchBucket = newStore();
+  session.rinsed = newCleanup().rinsed;
+  session.phase = 'concentrateReady';
+  return session.concentrate;
+}
+
+/** Geeft het concentraat mee. De sessie houdt alleen de telling. */
+export function takeConcentrate(session) {
+  const { concentrate, taken } = session;
+  addCounts(taken.finds, concentrate.finds);
+  taken.parcels += concentrate.finds.length;
+  session.concentrate = null;
+  session.phase = 'idle';
+  return concentrate;
+}
+
+/** Legt wat er op de onderdelen achterbleef terug in de goot: in de vakken van voren af aan, de rest in de inloop. */
+export function returnResidue(session) {
+  const { bed, parcels, parts } = session;
+  const left = noBulk();
+  const finds = [];
+  for (const component of COMPONENTS) {
+    addBulk(left, parts[component].bulk);
+    finds.push(...parts[component].finds);
+  }
+  for (const pocket of bed.pockets) {
+    let free = CAPACITY;
+    for (const key of ['heavy', 'gravel', 'light']) { // zwaar onderin; klei past niet in een vak
+      const n = Math.min(free, left[key]);
+      pocket[key] += n;
+      left[key] -= n;
+      free -= n;
+    }
+  }
+  addBulk(bed.cells[0], left);
+  for (const find of finds.sort(byId)) {
+    const oversize = Boolean(SLUICE.finds[find.type].oversize);
+    parcels.push({ ...find, inClay: false, oversize, where: 'pocket', cell: 0, pocket: 0, band: find.id % SLUICE.geometry.lanes });
+    bed.pockets[0].finds.push(find.id);
+  }
+  session.parts = newCleanup().parts;
+}
+
+/**
+ * Haalt een portie van hooguit `capacity` korrels uit een concentraat, zonder het concentraat zelf te veranderen.
+ * De vondsten gaan op nummer mee naar rato van het zand, naar boven afgerond: de laatste portie krijgt alles.
+ */
+export function takePortion(concentrate, capacity, { id }) {
+  if (!Number.isInteger(capacity) || capacity < 1) throw new Error(`Ongeldige portie: ${capacity}`);
+  const { bulk } = concentrate;
+  const total = grainsIn(bulk);
+  const amount = Math.min(capacity, total);
+  const taken = noBulk();
+  if (total > 0) {
+    for (const key of BULK) taken[key] = Math.floor((bulk[key] * amount) / total);
+    // de soorten met het grootste restant krijgen de korrels die door het afronden overbleven
+    const remainder = (key) => (bulk[key] * amount) % total;
+    const order = [...BULK].sort((a, b) => remainder(b) - remainder(a));
+    for (const key of order.slice(0, amount - grainsIn(taken))) taken[key]++;
+  }
+  const finds = concentrate.finds.map(plain).sort(byId);
+  const leaving = finds.splice(0, total > 0 ? Math.ceil((finds.length * amount) / total) : finds.length);
+  const left = noBulk();
+  for (const key of BULK) left[key] = bulk[key] - taken[key];
+  const status = grainsIn(left) + finds.length === 0 ? 'empty' : concentrate.status;
+  return { portion: { id, bulk: taken, finds: leaving }, rest: { ...concentrate, bulk: left, finds, status } };
+}
