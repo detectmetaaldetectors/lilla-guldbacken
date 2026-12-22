@@ -7,7 +7,7 @@
 // dan het dier, wordt het dier daar onzichtbaar gemaakt (een masker per diepte, zie sceneplaces.js).
 // Maten: dezelfde eenheden als het schilderij (900 breed), zie PAINTED in scenes.js.
 import { lightFor } from './titlefx.js';
-import { art } from './art.js';
+import { art, hasArt } from './art.js';
 import { petSpot } from './scenes.js';
 import { PLACES, PAINT, DEPTH, depthOf, coversOver } from './sceneplaces.js';
 
@@ -131,22 +131,32 @@ function build(host, loc) {
     s += '</g>';
   }
   // De dieren, per diepte in een eigen groep. Een masker maakt ze onzichtbaar achter de voorwerpen die
-  // dichterbij staan: wit = te zien, zwart (de omtrek van het voorwerp, met een zachte rand) = verborgen.
+  // dichterbij staan: wit = te zien, zwart (het voorwerp, met een zachte rand) = verborgen.
   // Er wordt niets over het schilderij heen getekend, dus de kleur van dag en nacht blijft kloppen.
   const box = `x="${vx}" y="${vy}" width="${vw}" height="${vh}"`;
   const shape = (c, extra = '') => `<polygon points="${c.pts.map((p) => p.join(',')).join(' ')}"${extra}/>`;
+  // Het precieze masker per diepte is een plaatje dat uit het schilderij zelf is gehaald (tools/cover-masks.mjs).
+  // Is dat plaatje er (nog) niet, dan doet de grove omtrek dienst.
+  const cut = (cz, list) => (hasArt(`cover-${loc}-${cz}`)
+    ? `<image href="${art(`cover-${loc}-${cz}`)}" ${box} preserveAspectRatio="none"/>`
+    : `<g filter="url(#slsoft)" fill="#000">${list.filter((c) => c.z === cz).map((c) => shape(c)).join('')}</g>`);
   let masks = `<filter id="slsoft" filterUnits="userSpaceOnUse" ${box}><feGaussianBlur stdDeviation="1.2"/></filter>`;
   s += '<g class="sl-animals">';
   for (const z of [...new Set(Object.values(DEPTH))].sort((a, b) => a - b)) {
     const over = coversOver(P, z);
-    if (over.length) masks += `<mask id="slm${z}" maskUnits="userSpaceOnUse" ${box}><rect ${box} fill="#fff"/><g filter="url(#slsoft)" fill="#000">${over.map((c) => shape(c)).join('')}</g></mask>`;
+    if (over.length) masks += `<mask id="slm${z}" maskUnits="userSpaceOnUse" ${box}><rect ${box} fill="#fff"/>${[...new Set(over.map((c) => c.z))].map((cz) => cut(cz, over)).join('')}</mask>`;
     s += `<g class="sl-depth" data-z="${z}"${over.length ? ` mask="url(#slm${z})"` : ''}></g>`;
   }
   s += '</g>';
   // testweergave (alleen bij npm run dev): de omtrekken gekleurd over het schilderij, zie sceneLifeCover
   if (import.meta.env.DEV) {
     const tint = { 25: '#2f7bff', 40: '#ff9a1f', 50: '#ff2f4f' };
-    s += `<g class="sl-cover-debug">${(P.cover || []).map((c) => shape(c, ` fill="${tint[c.z]}" fill-opacity=".45" stroke="${tint[c.z]}" stroke-width="1"`)).join('')}</g>`;
+    s += '<g class="sl-cover-debug">';
+    for (const cz of [...new Set((P.cover || []).map((c) => c.z))]) {
+      masks += `<filter id="sldbg${cz}"><feFlood flood-color="${tint[cz]}"/><feComposite in2="SourceGraphic" operator="in"/></filter>`;
+      if (hasArt(`cover-${loc}-${cz}`)) s += `<image href="${art(`cover-${loc}-${cz}`)}" ${box} preserveAspectRatio="none" filter="url(#sldbg${cz})" opacity=".6"/>`;
+    }
+    s += `${(P.cover || []).map((c) => shape(c, ` fill="none" stroke="${tint[c.z]}" stroke-width="1"`)).join('')}</g>`;
   }
   svg.innerHTML = s.replace('</defs>', masks + '</defs>');
   svg.classList.toggle('show-cover', showCover);

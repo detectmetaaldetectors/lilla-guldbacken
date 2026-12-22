@@ -21,7 +21,10 @@ export const SIT_SPOT = { adelfors: [628, 252, 64], falun: [668, 306, 62], lanna
 // Elke plek heeft iets eigens: Ädelfors de ijsvogel, de das, stofjes in het zonlicht en vuurvliegjes;
 // Falun de vos, de ree en rook uit de schoorstenen; Lannavaara een kudde rendieren; Kiruna de poolvos,
 // de sneeuwuil, de sneeuwhaas en vallende sterren.
-// cover: de voorwerpen waar dieren achterlangs gaan: naam, diepte (z, zie COVER_Z) en omtrek (pts).
+// cover: de voorwerpen waar dieren achterlangs gaan: naam, diepte (z, zie COVER_Z), soort en omtrek (pts).
+// Bij een vast voorwerp (solid: stam, rots) is de omtrek het voorwerp zelf. Bij bladeren (leaf: varens, takken)
+// is de omtrek alleen het zoekgebied: wat daarbinnen de kleur van blad heeft, telt mee. Het precieze masker
+// maakt tools/cover-masks.mjs daaruit (assets/game/cover-<plek>-<diepte>.webp); draai dat na elke wijziging hier.
 export const PLACES = {
   adelfors: {
     view: [0, 0, 900, 280], sun: [300, -30], rays: [[-34, 360, 90], [-14, 330, 60], [8, 340, 80], [30, 380, 70]],
@@ -32,12 +35,14 @@ export const PLACES = {
     // De eland komt achter de linkerstam en de varens vandaan en loopt over de verre oever. De kleine dieren
     // komen achter de varens vandaan de bemoste rots op. De uil vliegt achter de stammen en de berk langs.
     cover: [
-      { name: 'linkerstam met takken', z: 25, pts: [[0, 0], [150, 0], [175, 12], [198, 36], [185, 44], [168, 58], [150, 55], [128, 58], [110, 50], [100, 50], [100, 65], [112, 72], [118, 85], [112, 92], [100, 88], [100, 150], [36, 152], [38, 140], [42, 100], [38, 58], [20, 62], [0, 58]] },
-      { name: 'varens en bessen links', z: 40, pts: [[0, 150], [15, 155], [40, 150], [60, 158], [68, 138], [85, 132], [102, 140], [106, 165], [125, 172], [150, 168], [174, 166], [178, 172], [160, 184], [150, 196], [165, 212], [160, 222], [150, 226], [150, 290], [0, 290]] },
-      { name: 'plantje op de oever', z: 25, pts: [[198, 182], [207, 190], [215, 205], [226, 190], [234, 182], [238, 192], [232, 206], [240, 212], [228, 226], [207, 223], [196, 205]] },
-      { name: 'rechterstam met takken', z: 25, pts: [[687, 0], [667, 7], [630, 23], [640, 37], [660, 48], [687, 52], [705, 58], [718, 62], [702, 80], [704, 86], [722, 80], [738, 76], [735, 110], [733, 153], [727, 180], [720, 200], [800, 200], [800, 160], [797, 93], [797, 40], [810, 57], [830, 47], [830, 0]] },
-      { name: 'berk', z: 50, pts: [[830, 0], [838, 93], [847, 160], [852, 227], [857, 290], [885, 290], [880, 227], [867, 160], [866, 140], [900, 86], [900, 66], [864, 115], [863, 93], [857, 0]] },
-      { name: 'takken rechts', z: 25, pts: [[857, 0], [900, 0], [900, 60], [880, 62], [865, 45]] },
+      { name: 'takken links', z: 25, kind: 'leaf', pts: [[0, 0], [215, 0], [215, 75], [0, 75]] },
+      { name: 'linkerstam', z: 25, kind: 'solid', pts: [[38, 15], [100, 15], [100, 65], [112, 72], [118, 85], [112, 92], [100, 88], [100, 150], [36, 152], [38, 140], [42, 100]] },
+      { name: 'varens en bessen links', z: 40, kind: 'leaf', pts: [[0, 140], [60, 150], [66, 128], [104, 128], [110, 158], [150, 158], [185, 160], [185, 176], [158, 196], [166, 210], [162, 224], [150, 228], [150, 290], [0, 290]] },
+      { name: 'voet van de linkerstam', z: 40, kind: 'solid', pts: [[72, 158], [104, 158], [104, 206], [78, 206]] },
+      { name: 'plantje op de oever', z: 25, kind: 'solid', pts: [[198, 182], [207, 190], [215, 205], [226, 190], [234, 182], [238, 192], [232, 206], [240, 212], [228, 226], [207, 223], [196, 205]] },
+      { name: 'takken rechts', z: 25, kind: 'leaf', pts: [[615, 0], [900, 0], [900, 80], [650, 80], [650, 48], [615, 42]] },
+      { name: 'rechterstam', z: 25, kind: 'solid', pts: [[738, 20], [797, 10], [797, 93], [800, 160], [800, 200], [720, 200], [727, 180], [733, 153], [735, 110], [738, 76], [722, 80], [704, 86], [702, 80], [718, 70], [738, 62]] },
+      { name: 'berk', z: 50, kind: 'solid', pts: [[830, 0], [838, 93], [847, 160], [852, 227], [857, 290], [885, 290], [880, 227], [867, 160], [866, 140], [900, 86], [900, 66], [864, 115], [863, 93], [857, 0]] },
     ],
   },
   falun: {
