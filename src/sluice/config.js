@@ -51,7 +51,7 @@ export const SLUICE = {
   // vondsten: shape = vormfactor van de bezinksnelheid; flat = komt eerder in beweging;
   // oversize = 6 mm of groter en blijft in de zeef liggen
   finds: {
-    dust: { density: 19300, d: 0.000165, shape: 0.4, flat: true },
+    dust: { density: 19300, d: 0.0002, shape: 0.58, flat: true },
     grain: { density: 19300, d: 0.001, shape: 1 },
     flake: { density: 19300, d: 0.002, shape: 0.5, flat: true },
     picker: { density: 19300, d: 0.004, shape: 1 },
@@ -78,9 +78,9 @@ export const SLUICE = {
       pondMax: 0.008, // zoveel water (m³) kan er hooguit achter de schep staan; de rest loopt om de goot heen
       siteSpeedMax: 5, // sneller dan dit rekent de goot de beek niet
       dryFlow: 1e-6, // onder dit debiet (m³/s) is een goot zonder toevoer droog
-      manning: 0.031, minSlope: 0.004,
+      manning: 0.035, minSlope: 0.004,
       outletBlockGain: 2.5,
-      bedBase: 0.188, bedFill: 0.02, bedDeep: 0.6, bedDeepRiffles: 2.8,
+      bedBase: 0.2, bedFill: 0.02, bedDeep: 0.6, bedDeepRiffles: 3.4,
       driftSpeed: 1.2, driftRoll: 4, // zonder ballast schuift de goot hierboven weg
       // proefpunten in het water
       profile: 0.2, // macht van het snelheidsprofiel van bodem naar oppervlak
@@ -93,10 +93,10 @@ export const SLUICE = {
       carry: { light: 0.6, heavy: 0.35, gravel: 0.15, clay: 0.15 }, // deel van de watersnelheid
       coarse: 0.004, // vondsten vanaf deze maat (m) rollen als grind, kleinere gaan mee als zwart zand
       crowding: 30, // lading in een cel waarbij het vangen halveert
-      release: 3,
-      goldExposureGain: 0.5, goldExposureBase: 0.1, // hoe voller het vak, hoe dieper het goud ligt
+      release: 2,
+      goldExposureGain: 0.02, goldExposureBase: 0.13, // goud ligt onderin en komt minder bloot dan zand
       heavyExposure: 0.6, lightExposure: 1,
-      tailingsFull: 48000, // korrels waarbij de uitloop helemaal dicht zit
+      tailingsFull: 30000, // korrels waarbij de uitloop helemaal dicht zit
       clayBreakRate: 0.02, // kans per seconde dat een klont in stromend water breekt
     },
     // opruimen

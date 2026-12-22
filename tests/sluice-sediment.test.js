@@ -25,7 +25,7 @@ const grains = (box) => sum(BULK.map((key) => box[key] ?? 0));
 /** Een goot met water, bodem en vondsten; `step` zet alles één tik verder. */
 function makeBox({ pitch, zUp, divert = 0, roll = 0, yaw = 0, seed = 1 }) {
   const zDown = -0.008; // de uitloop ligt steeds 8 mm onder het beekwater
-  const site = { depth: 0.12, speed: 0.6, drop: L * Math.sin((pitch * Math.PI) / 180) + zUp - zDown };
+  const site = { depth: 0.12, speed: 0.6, drop: L * Math.sin((pitch * Math.PI) / 180) - zUp + zDown };
   const setup = { zUp, zDown, roll, yaw, divert, ballast: true };
   const box = { bed: newBed(), parcels: [], rng: makeRng(seed), flow: newFlowState(), setup, site };
   const water = () => computeFlow(box.flow, setup, site, { ...bedState(box.bed), scoopBlock: 0 }, DT);

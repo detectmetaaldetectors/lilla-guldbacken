@@ -2,7 +2,7 @@
 // Laat zien wat goede en slechte techniek met de goudwasgoot oplevert: speelt per scenario hele rondes
 // en drukt af waar het goud, het stof en het zand gemiddeld terechtkomen.
 //
-// Gebruik: node tools/sluice-report.mjs [--seeds N] [--pans N]
+// Gebruik: node tools/sluice-report.mjs [--seeds N] [--pans N] [--gevoeligheid]
 import { pathToFileURL } from 'node:url';
 import { SLUICE, BUCKET_PANS } from '../src/sluice/config.js';
 import { createSession, apply, tick, placesOf, inputOf } from '../src/sluice/session.js';
@@ -38,6 +38,12 @@ const SCENARIOS = {
   ongezeefd: { sieve: 'none' },
   'droog en ongebroken': { prepare: false },
   'slordig getild': { lift: { tilt: 25, overBucket: false, seconds: 3 } },
+};
+
+// één instelling tegelijk anders dan bij "goed afgesteld"
+const SERIES = {
+  helling: { key: 'pitch', values: [2, 3, 4, 5, 6, 7, 8, 10] },
+  inlaatdiepte: { key: 'zUp', values: [-0.008, -0.015, -0.020, -0.025, -0.030, -0.035, -0.040, -0.045] },
 };
 
 function must(session, command) {
@@ -123,41 +129,58 @@ function average(values) {
   return known.length > 0 ? Math.round(mean(known) * 10) / 10 : 0;
 }
 
-/** Per scenario één rij met gemiddelden over `seeds` emmers van `pans` pannen; elk scenario krijgt dezelfde emmers. */
-export function report({ seeds = 40, pans = BUCKET_PANS } = {}) {
-  return Object.entries(SCENARIOS).map(([scenario, change]) => {
-    const way = { ...GOOD, ...change };
-    const rounds = Array.from({ length: seeds }, (_, i) => playRound(way, i + 1, pans));
-    const columns = Object.keys(rounds[0]).map((key) => [key, average(rounds.map((round) => round[key]))]);
-    return { scenario, ...Object.fromEntries(columns) };
-  });
+/** De gemiddelde kolommen over `seeds` emmers van `pans` pannen, met de zaden vanaf `firstSeed`. */
+function playRounds(change, { seeds, pans, firstSeed }) {
+  const way = { ...GOOD, ...change };
+  const rounds = Array.from({ length: seeds }, (_, i) => playRound(way, firstSeed + i, pans));
+  return Object.fromEntries(Object.keys(rounds[0]).map((key) => [key, average(rounds.map((round) => round[key]))]));
 }
+
+/** Per scenario één rij met gemiddelden; elk scenario krijgt dezelfde emmers. */
+export function report({ seeds = 40, pans = BUCKET_PANS, firstSeed = 1 } = {}) {
+  return Object.entries(SCENARIOS).map(([scenario, change]) => ({ scenario, ...playRounds(change, { seeds, pans, firstSeed }) }));
+}
+
+/** Hoe de vangst verandert als alleen de helling (graden) of de diepte van de inloop (m) verandert. */
+export function sensitivity({ seeds = 20, pans = BUCKET_PANS, firstSeed = 1 } = {}) {
+  return Object.entries(SERIES).flatMap(([reeks, { key, values }]) => values.map((waarde) => {
+    const { goudGevangenPct, stofGevangenPct, zandUitloopPct, piekVulgraad } = playRounds({ [key]: waarde }, { seeds, pans, firstSeed });
+    return { reeks, waarde, goudGevangenPct, stofGevangenPct, zandUitloopPct, piekVulgraad };
+  }));
+}
+
+const cell = (key, value) => (key === 'waarde' || typeof value === 'string' ? String(value) : value.toFixed(1));
 
 /** De rijen als tekst, met rechte kolommen. */
 function asTable(rows) {
   const keys = Object.keys(rows[0]);
-  const lines = [keys, ...rows.map((row) => keys.map((key) => (key === 'scenario' ? row[key] : row[key].toFixed(1))))];
+  const lines = [keys, ...rows.map((row) => keys.map((key) => cell(key, row[key])))];
   const widths = keys.map((_, k) => Math.max(...lines.map((line) => line[k].length)));
   return lines.map((line) => line.map((text, k) => (k === 0 ? text.padEnd(widths[k]) : text.padStart(widths[k]))).join('  ')).join('\n');
 }
 
+const USAGE = `Gebruik: node tools/sluice-report.mjs [--seeds N] [--pans 1-${BUCKET_PANS}] [--gevoeligheid]`;
+
 function readOptions(args) {
   const most = { seeds: Infinity, pans: BUCKET_PANS };
   const options = {};
-  for (let i = 0; i < args.length; i += 2) {
+  let withSeries = false;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--gevoeligheid') { withSeries = true; continue; }
     const key = args[i].replace(/^--/, '');
     const value = Number(args[i + 1]);
-    if (!args[i].startsWith('--') || !Object.hasOwn(most, key) || !Number.isInteger(value) || value < 1 || value > most[key]) {
-      throw new Error(`Gebruik: node tools/sluice-report.mjs [--seeds N] [--pans 1-${BUCKET_PANS}]`);
-    }
+    if (!args[i].startsWith('--') || !Object.hasOwn(most, key) || !Number.isInteger(value) || value < 1 || value > most[key]) throw new Error(USAGE);
     options[key] = value;
+    i++;
   }
-  return options;
+  return { options, withSeries };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    console.log(asTable(report(readOptions(process.argv.slice(2)))));
+    const { options, withSeries } = readOptions(process.argv.slice(2));
+    console.log(asTable(report(options)));
+    if (withSeries) console.log(`\n${asTable(sensitivity(options))}`);
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
