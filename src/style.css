@@ -98,6 +98,9 @@ svg { display: block; }
 /* De levende laag over het landschap (scenelife.js): licht van de dag en dieren die langskomen. */
 .scene-art { height: 100%; }
 .scene-life { position: absolute; inset: 0; pointer-events: none; }
+/* testweergave van de voorwerpen waar dieren achterlangs gaan (alleen bij npm run dev) */
+.sl-cover-debug { display: none; }
+.scene-life.show-cover .sl-cover-debug { display: block; }
 .sl-sun, .sl-mist, .sl-night { transition: opacity 2.5s ease, color 2.5s ease; }
 .sl-glow { transition: opacity 2.5s ease; }
 .sl-ray { animation: sl-breathe 9s ease-in-out infinite; }
