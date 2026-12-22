@@ -25,10 +25,21 @@ const SETUP = {
 };
 const POUR_RATE = [0, 600];
 
+// grenzen voor opgeslagen gegevens: ruim boven wat spelen kan opleveren, zodat een kapot of
+// aangepast bestand de goot nooit eindeloos kan laten rekenen
+const SAVED_MAX = {
+  Q: 0.2, // m³/s; de wildste beek met een golf erbij geeft minder dan 0,07
+  pond: SLUICE.tuning.flow.pondMax * 1.01,
+  count: 1e9, // korrels, vondsten, stappen (een jaar lang) en opdrachten
+  rows: 20000, // vondsten in één lijst; een volle emmer heeft er hooguit 60
+  bucket: BUCKET_PANS * BULK.reduce((sum, key) => sum + SLUICE.batch.bulk[key][1], 0), // korrels in een volle emmer
+};
+const SIEVES = ['none', 'sieve', 'xpsieve']; // dezelfde als in batch.js
+
 const clamp = (value, [lo, hi]) => Math.min(hi, Math.max(lo, value));
 const within = (value, [lo, hi]) => Number.isFinite(value) && value >= lo && value <= hi;
-const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
-const isSeed = (value) => isCount(value) && value <= 0xffffffff;
+const isWhole = (value, most) => Number.isInteger(value) && value >= 0 && value <= most;
+const isSeed = (value) => isWhole(value, 0xffffffff);
 const isTx = (value) => typeof value === 'string' && value.length > 0 && value.length <= TX_LENGTH;
 const isSite = (site) => Object.entries(SITE).every(([key, range]) => within(site?.[key], range)) && site.depth > 0;
 const pickSite = ({ depth, speed, drop }) => ({ depth: depth + 0, speed: speed + 0, drop: drop + 0 });
@@ -239,10 +250,10 @@ const COMMANDS = {
     run(session, { sieve }) {
       const reason = notPreparable(session);
       if (reason) return reason;
-      let result;
-      try { result = classify(session.batch, sieve); } catch { return 'Die zeef is er niet.'; }
-      session.rejects.gravel += result.rejects.gravel;
-      session.rejects.finds.push(...result.rejects.finds);
+      if (!SIEVES.includes(sieve)) return 'Die zeef is er niet.';
+      const { rejects } = classify(session.batch, sieve);
+      session.rejects.gravel += rejects.gravel;
+      session.rejects.finds.push(...rejects.finds);
       session.batch.full = { ...session.batch.bulk };
     },
   },
@@ -396,6 +407,7 @@ const listOf = (length, check) => (data) => Array.isArray(data) && data.length =
 const range = (limits) => (value) => within(value, limits);
 const ranges = (table) => Object.fromEntries(Object.entries(table).map(([key, limits]) => [key, range(limits)]));
 const every = (keys, check) => Object.fromEntries(keys.map((key) => [key, check]));
+const isCount = (value) => isWhole(value, SAVED_MAX.count);
 const isText = (value) => typeof value === 'string';
 const isFlag = (value) => typeof value === 'boolean';
 const isRest = (value) => within(value, [0, 1]) && value < 1;
@@ -418,7 +430,7 @@ const SAVED = {
   phase: (value) => PHASES.includes(value),
   site: later,
   setup: shape({ ...ranges(SETUP), ballast: isFlag }),
-  flow: shape({ Q: range([0, Infinity]), pond: range([0, SLUICE.tuning.flow.pondMax]) }),
+  flow: shape({ Q: range([0, SAVED_MAX.Q]), pond: range([0, SAVED_MAX.pond]) }),
   batches: isCount,
   lastFindId: isCount,
   input: isTally,
@@ -471,7 +483,7 @@ function unpackParcel(row) {
 }
 
 function unpackList(rows, unpack) {
-  need(Array.isArray(rows));
+  need(Array.isArray(rows) && rows.length <= SAVED_MAX.rows);
   return rows.map((row) => unpack(row));
 }
 
@@ -484,6 +496,7 @@ function unpackBatch(data) {
   if (data === null) return null;
   needShape(data, SAVED_BATCH);
   needStore(data);
+  need(grainsOf(data.full) <= SAVED_MAX.bucket);
   const batch = { ...data, finds: unpackList(data.finds, unpackLoose) };
   need(batch.finds.every((f) => f.order >= scoopedShare(batch)));
   return batch;
@@ -513,7 +526,8 @@ function needConsistent(session) {
   bed.pockets.forEach((pocket, k) => {
     need(grainsOf(pocket) <= POCKETS.capacity);
     const caught = parcels.filter((p) => p.where === 'pocket' && p.pocket === k).map((p) => p.id);
-    need(pocket.finds.length === caught.length && caught.every((id) => pocket.finds.includes(id)));
+    const listed = new Set(pocket.finds);
+    need(pocket.finds.length === caught.length && caught.every((id) => listed.has(id)));
   });
   assertConserved(inputOf(session), placesOf(session));
 }

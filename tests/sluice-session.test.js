@@ -196,6 +196,24 @@ test('herstellen van kapotte gegevens geeft null', () => {
     'plek weg': (d) => { d.site = null; },
     'negatief debiet': (d) => { d.flow.Q = -1; },
     'oneindig debiet': (d) => { d.flow.Q = Infinity; },
+    'onmogelijk debiet': (d) => { d.flow.Q = 1e300; },
+    'iets te veel debiet': (d) => { d.flow.Q = 0.21; },
+    'te veel water achter de schep': (d) => { d.flow.pond = SLUICE.tuning.flow.pondMax * 1.1; },
+    'onmogelijk veel korrels in een cel': (d) => { d.bed.cells[3].light = 1e15; },
+    'onmogelijk veel korrels in de uitloop': (d) => { d.bed.tailings.light = 1e15; },
+    'onmogelijk veel korrels opzij gezet': (d) => { d.bed.tailingsCleared.light = 1e15; },
+    'onmogelijk veel grind in de zeefbak': (d) => { d.rejects.gravel = 1e15; },
+    'emmer groter dan een emmer': (d) => { d.batch.full.light = 7000; },
+    'onmogelijk veel tijd': (d) => { d.ticks = 1e15; },
+    'onmogelijk veel opdrachten': (d) => { d.seq = 1e15; },
+    'onmogelijk veel emmers': (d) => { d.batches = 1e15; },
+    'onmogelijk veel vondsten': (d) => { d.input.dust += 1e15; d.lost.tailings.dust = (d.lost.tailings.dust ?? 0) + 1e15; },
+    'onmogelijk veel pakketjes': (d) => { d.lastFindId += 1e15; d.lost.parcels += 1e15; },
+    'te lange lijst vondsten': (d) => {
+      for (let i = 1; i <= 20001; i++) d.parcels.push([d.lastFindId + i, 'dust', 1, 0, 0]);
+      d.lastFindId += 20001;
+      d.input.dust += 20001;
+    },
     'negatieve korrels': (d) => { d.bed.cells[3].light = -1; },
     'halve korrels': (d) => { d.bed.tailings.light = 0.5; },
     'te vol vak': (d) => { d.bed.pockets[0].light = SLUICE.pockets.capacity + 1; },
@@ -231,6 +249,48 @@ test('herstellen van kapotte gegevens geeft null', () => {
   const loop = {};
   loop.self = loop;
   for (const nonsense of [undefined, null, 0, 'tekst', [], {}, () => 1, loop, 10n]) assert.equal(restore(nonsense), null);
+});
+
+test('ook met de grootste toegestane waarden rekent een herstelde sessie snel door', () => {
+  const data = serialize(play(fresh(), [...TO_FEEDING, { type: 'scoop' }, { type: 'pour', rate: 600, submerged: true }]));
+  const most = 1e9;
+  Object.assign(data.setup, { zUp: 0.1, zDown: -0.15, roll: 6, yaw: 60, divert: 1, ballast: false });
+  data.site = { depth: 0.5, speed: 3, drop: 0.3 };
+  data.flow = { Q: 0.2, pond: SLUICE.tuning.flow.pondMax };
+  for (const cell of data.bed.cells) for (const key of BULK) cell[key] = most;
+  for (const key of BULK) { data.bed.tailings[key] = most; data.bed.tailingsCleared[key] = most; }
+  for (const key of ['ticks', 'seq']) data[key] = most;
+  const rows = 20000;
+  for (let i = 1; i <= rows; i++) data.parcels.push([data.lastFindId + i, 'dust', 1, 0, i % SLUICE.geometry.cells]);
+  data.lastFindId += rows;
+  data.input.dust += rows;
+  for (const [zUp, zDown] of [[0.1, -0.15], [-0.15, 0.1], [0.1, 0.1], [-0.15, -0.15]]) {
+    Object.assign(data.setup, { zUp, zDown });
+    const s = restore(data);
+    assert.ok(s, 'de grootste toegestane waarden zijn geldig');
+    const begin = performance.now();
+    tick(s, 30);
+    assert.ok(performance.now() - begin < 3000, 'één seconde rekenen duurt te lang');
+    check(s);
+  }
+});
+
+test('het hardste water dat de goot kan krijgen blijft ruim onder de grens van het opslaan', () => {
+  const s = play(fresh(), [
+    { type: 'place', site: { depth: 0.5, speed: 3, drop: 0.3 } }, { type: 'setHeights', zUp: -0.15, zDown: -0.15 }, { type: 'setDivert', divert: 1 },
+    { type: 'setBallast', on: true }, 90, { type: 'confirmSetup' }, { type: 'collect', pans: 1 }, { type: 'startFeeding' }, { type: 'scoop' },
+    { type: 'pour', rate: 10, submerged: true }, 150, { type: 'pour', rate: 0 },
+  ]);
+  assert.ok(s.flow.pond > SLUICE.tuning.flow.pondMax * 0.99);
+  let highest = 0;
+  for (let i = 0; i < 90; i++) { tick(s); highest = Math.max(highest, s.flow.Q); assert.ok(viaJson(s)); }
+  assert.ok(highest > 0.05 && highest < 0.1, `${highest} m³/s`);
+});
+
+test('een fout in het programma heet geen verkeerde zeef', () => {
+  const s = play(fresh(), [...TO_PREPARING, { type: 'collect', pans: 1 }]);
+  s.batch.finds = null;
+  assert.throws(() => apply(s, { type: 'classify', sieve: 'sieve' }), TypeError);
 });
 
 test('opdrachten in de verkeerde fase worden geweigerd en veranderen niets', () => {
