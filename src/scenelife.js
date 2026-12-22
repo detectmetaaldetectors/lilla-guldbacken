@@ -9,7 +9,7 @@
 import { lightFor } from './titlefx.js';
 import { art, hasArt } from './art.js';
 import { petSpot } from './scenes.js';
-import { PLACES, PAINT, DEPTH, depthOf, coversOver } from './sceneplaces.js';
+import { PLACES, PAINT, DEPTH, depthOf, coversOver, restPoint } from './sceneplaces.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const TAU = Math.PI * 2;
@@ -249,11 +249,12 @@ function spawn(Lr, kind = pick(Lr)) {
         g.innerHTML = '<image/><image/><image/>';
         const gap = 150 * A.k;
         A.herd = [...g.children].map((img, j) => ({ img, dx: -(2 - j) * gap, dy: [-1.5, 1, 0][j], sc: [0.84, 0.92, 1][j], off: j }));
+        A.slope = (A.to[1] - A.from[1]) / ((A.to[0] - A.from[0]) || 1); // de kudde volgt de helling van de route
       }
     }
   } else {
     const [a, b] = lift(P.ground[0], P.ground[1]); const [, , sc, back] = P.ground;
-    const stop = rand(0.5, 0.8);
+    const stop = PAINT[kind] ? restPoint(P, kind, Math.random) : rand(0.5, 0.8); // stilhouden waar het dier te zien is
     Object.assign(A, { from: a, to: b, scale: sc * (isHare ? 1.05 : 1), s: 0, v: isHare ? rand(95, 120) : rand(120, 150), hop: isHare ? [34, 13] : [20, 8],
       plan: back ? [{ to: stop }, { wait: rand(1.4, 2.8) }, { to: rand(0.82, 1) }, { wait: rand(1.2, 2.4) }, { to: 0 }] : [{ to: stop }, { wait: rand(1.4, 3) }, { to: 1 }] });
     // een vos draaft: lage, lange passen, en hij gaat niet rechtop zitten
@@ -287,7 +288,8 @@ function paintPose(A, i) {
   for (const m of list) {
     const fi = A.herd && i < 4 ? (i + m.off) % 4 : i;
     const [pw, ph] = SIZES[A.kind][fi]; const w = pw * A.k * m.sc; const h = ph * A.k * m.sc;
-    const a = { href: art(`wild-${A.kind}-${fi + 1}`), x: m.dx - w / 2, y: (A.fly ? -h / 2 : -h) + m.dy, width: w, height: h };
+    const tilt = (A.slope || 0) * (A.fx || 1) * m.dx; // een dier dat achteraan loopt, staat een stukje verder op de helling
+    const a = { href: art(`wild-${A.kind}-${fi + 1}`), x: m.dx - w / 2, y: (A.fly ? -h / 2 : -h) + m.dy + tilt, width: w, height: h };
     for (const [k, v] of Object.entries(a)) m.img.setAttribute(k, v);
   }
 }
@@ -332,6 +334,7 @@ function step(Lr, A, dt) {
   }
   const x = A.from[0] + (A.to[0] - A.from[0]) * A.s; const y = A.from[1] + (A.to[1] - A.from[1]) * A.s;
   const fx = (A.face || 1) * Math.sign(A.to[0] - A.from[0] || 1); // kijkrichting op het scherm
+  A.fx = fx;
   let lift = 0; let rot = 0; let sq = 1;
   if (A.pet) {
     if (moving) A.dist += A.v * dt;

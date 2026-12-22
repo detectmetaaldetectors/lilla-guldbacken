@@ -35,7 +35,7 @@ for (const [loc, P] of Object.entries(PLACES)) {
     const out = Buffer.alloc(vw * vh * 4); // zwart, met de dekking als doorzichtigheid
     for (let i = 0; i < vw * vh; i++) out[i * 4 + 3] = alpha[i];
     const file = path.join(ART, `cover-${loc}-${z}.webp`);
-    ffmpeg(['-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${vw}x${vh}`, '-i', '-', '-frames:v', '1', '-lossless', '1', file], out);
+    ffmpeg(['-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${vw}x${vh}`, '-i', '-', '-frames:v', '1', '-c:v', 'libwebp', '-lossless', '1', file], out);
     const covered = alpha.reduce((n, a) => n + (a > 127 ? 1 : 0), 0);
     console.log(`${path.basename(file)}: ${P.cover.filter((c) => c.z === z).map((c) => c.name).join(', ')} (${((covered / alpha.length) * 100).toFixed(1)}% gedekt)`);
   }
