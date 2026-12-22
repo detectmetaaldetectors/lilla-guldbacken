@@ -23,10 +23,10 @@ const mean = (list) => sum(list) / list.length;
 const grains = (box) => sum(BULK.map((key) => box[key] ?? 0));
 
 /** Een goot met water, bodem en vondsten; `step` zet alles één tik verder. */
-function makeBox({ pitch, zUp, divert = 0, roll = 0, seed = 1 }) {
+function makeBox({ pitch, zUp, divert = 0, roll = 0, yaw = 0, seed = 1 }) {
   const zDown = -0.008; // de uitloop ligt steeds 8 mm onder het beekwater
   const site = { depth: 0.12, speed: 0.6, drop: L * Math.sin((pitch * Math.PI) / 180) + zUp - zDown };
-  const setup = { zUp, zDown, roll, yaw: 0, divert, ballast: true };
+  const setup = { zUp, zDown, roll, yaw, divert, ballast: true };
   const box = { bed: newBed(), parcels: [], rng: makeRng(seed), flow: newFlowState(), setup, site };
   const water = () => computeFlow(box.flow, setup, site, { ...bedState(box.bed), scoopBlock: 0 }, DT);
   for (let i = 0; i < 150; i++) box.field = water(); // het water loopt al voor het voeren begint
@@ -37,11 +37,11 @@ function makeBox({ pitch, zUp, divert = 0, roll = 0, seed = 1 }) {
   return box;
 }
 
-/** De vaste proefemmer, met de vondsten door elkaar. */
-function testBucket(seed, gezeefd = true) {
+/** De vaste proefemmer, met de vondsten door elkaar. Met `klei` zit er klei in en zit een kwart van de vondsten vast. */
+function testBucket(seed, gezeefd = true, klei = false) {
   const finds = [];
   const add = (type, parcels, count = 1) => {
-    for (let i = 0; i < parcels; i++) finds.push({ id: finds.length + 1, type, count, inClay: false });
+    for (let i = 0; i < parcels; i++) finds.push({ id: finds.length + 1, type, count, inClay: klei && finds.length % 4 === 0 });
   };
   add('dust', 20, 10);
   add('grain', 40);
@@ -49,7 +49,7 @@ function testBucket(seed, gezeefd = true) {
   add('picker', 4);
   const rng = makeRng(seed + 1000);
   const order = finds.map((find) => ({ find, at: rng.next() })).sort((a, b) => a.at - b.at).map(({ find }) => find);
-  return { bulk: { light: 3000, heavy: 250, gravel: gezeefd ? 0 : 400, clay: 0 }, finds: order };
+  return { bulk: { light: 3000, heavy: 250, gravel: gezeefd ? 0 : 400, clay: klei ? 200 : 0 }, finds: order };
 }
 
 /** Alle korrels die ergens in of achter de goot liggen, per soort. */
@@ -74,10 +74,24 @@ function assertSound({ bed, parcels }) {
   }
 }
 
+/** Alles wat gevoerd is, is terug te vinden: vondsten per soort en korrels per soort. Geeft hoeveel klei zand werd. */
+function assertAllThere(box, fed, fedFinds) {
+  assertSound(box);
+  const at = (where) => box.parcels.filter((p) => p.where === where);
+  assertConserved(fedFinds, { transit: at('transit'), pockets: at('pocket'), tailings: at('tailings') });
+  // een klont die breekt wordt één korrel zand: klei min één, licht zand plus één
+  const now = countGrains(box.bed);
+  const broken = fed.clay - now.clay;
+  const freed = fedFinds.filter((f) => f.inClay).length - box.parcels.filter((p) => p.inClay).length;
+  assert.ok(broken >= 0 && broken <= freed, `${broken} klonten weg bij ${freed} losgekomen vondsten`);
+  assert.deepEqual(now, { light: fed.light + broken, heavy: fed.heavy, gravel: fed.gravel, clay: fed.clay - broken });
+  return broken;
+}
+
 /** Voert de proefemmer in gelijkmatig tempo, laat 30 s doorstromen en telt waar alles ligt. */
-function run({ feedPerSecond, seconds = 30, seed = 1, gezeefd = true, check, ...setup }) {
+function run({ feedPerSecond, seconds = 30, seed = 1, gezeefd = true, klei = false, check, ...setup }) {
   const box = makeBox({ ...setup, seed });
-  const { bulk, finds } = testBucket(seed, gezeefd);
+  const { bulk, finds } = testBucket(seed, gezeefd, klei);
   const total = grains(bulk);
   const fed = { light: 0, heavy: 0, gravel: 0, clay: 0, finds: 0 };
   const feedSteps = Math.ceil(total / feedPerSecond / DT);
@@ -93,7 +107,7 @@ function run({ feedPerSecond, seconds = 30, seed = 1, gezeefd = true, check, ...
       }
       amount.finds = finds.slice(fed.finds, Math.floor(finds.length * part));
       fed.finds += amount.finds.length;
-      fedFinds.push(...amount.finds.map(({ type, count }) => ({ type, count })));
+      fedFinds.push(...amount.finds.map(({ type, count, inClay }) => ({ type, count, inClay })));
       feed(box.bed, box.parcels, amount);
     }
     box.step();
@@ -141,21 +155,16 @@ test('voeren legt korrels en vondsten in de inloop', () => {
   assert.deepEqual(parcels, [{ id: 7, type: 'grain', count: 1, inClay: false, where: 'transit', cell: 0, pocket: -1, band: 1 }]);
 });
 
-test('behoud: op elk moment is alles wat gevoerd is terug te vinden', () => {
+test('behoud: op elk moment is alles wat gevoerd is terug te vinden, ook als er klei breekt', () => {
+  let broken = 0;
   for (const scenario of [GOOD, LITTLE, { ...MUCH, gezeefd: false }]) {
     for (const seed of SEEDS.slice(0, 5)) {
-      run({
-        ...scenario, seed,
-        check: (box, fed, fedFinds) => {
-          assertSound(box);
-          const { light, heavy, gravel, clay } = fed;
-          assert.deepEqual(countGrains(box.bed), { light, heavy, gravel, clay });
-          const at = (where) => box.parcels.filter((p) => p.where === where);
-          assertConserved(fedFinds, { transit: at('transit'), pockets: at('pocket'), tailings: at('tailings') });
-        },
-      });
+      let last = 0;
+      run({ ...scenario, seed, klei: true, check: (...args) => { last = assertAllThere(...args); } });
+      broken += last;
     }
   }
+  assert.ok(broken > 0, 'er brak geen enkele klont');
 });
 
 test('zelfde zaad geeft precies dezelfde uitkomst', () => {
@@ -223,8 +232,8 @@ test('ongezeefd: grind neemt de plaats in de vakken in en er blijft minder stof 
   assert.ok(unsieved((r) => r.kept.dust) < good((r) => r.kept.dust), `stof ${unsieved((r) => r.kept.dust)}`);
 });
 
-test('golf: dubbel water spoelt vondsten los, en elke vondst blijft op precies één plek', () => {
-  let loosened = 0;
+test('golf: dubbel water spoelt meer los dan gewoon water, en elke vondst blijft op precies één plek', () => {
+  let calm = 0, surge = 0;
   for (const seed of SEEDS) {
     const box = makeBox({ ...GOOD, seed });
     const { bulk, finds } = testBucket(seed);
@@ -235,24 +244,30 @@ test('golf: dubbel water spoelt vondsten los, en elke vondst blijft op precies �
       feed(box.bed, box.parcels, { light: part(bulk.light), heavy: part(bulk.heavy), gravel: 0, clay: 0, finds: finds.slice(at, at + part(finds.length)) });
       box.step();
     }
-    const from = new Map();
-    const wave = { Q: 2 * box.field.Q, pond: 0 };
-    for (let i = 0; i < 90; i++) {
-      // zonder tijd in de stroming blijft het dubbele debiet staan
-      const field = computeFlow(wave, box.setup, box.site, { ...bedState(box.bed), scoopBlock: 0 }, 0);
-      const pocketOf = new Map(box.parcels.map((p) => [p.id, p.pocket]));
-      const { released } = stepSediment(box.bed, box.parcels, field, box.rng, DT);
-      for (const id of released) from.set(id, pocketOf.get(id));
-      assertSound(box);
-    }
-    loosened += from.size;
-    assert.equal(box.parcels.length, finds.length);
-    for (const [id, pocket] of from) {
-      const p = box.parcels.find((q) => q.id === id);
-      if (p.where === 'pocket') assert.ok(p.pocket >= pocket);
-    }
+    /** 3 s water vanuit precies deze toestand; geeft het aantal vondsten dat losraakte. */
+    const flush = (waterFactor) => {
+      const { bed, parcels } = structuredClone({ bed: box.bed, parcels: box.parcels });
+      const rng = makeRng(box.rng.state);
+      const water = { Q: waterFactor * box.field.Q, pond: 0 };
+      const from = new Map();
+      for (let i = 0; i < 90; i++) {
+        // zonder tijd in de stroming blijft het debiet staan
+        const field = computeFlow(water, box.setup, box.site, { ...bedState(bed), scoopBlock: 0 }, 0);
+        const pocketOf = new Map(parcels.map((p) => [p.id, p.pocket]));
+        for (const id of stepSediment(bed, parcels, field, rng, DT).released) from.set(id, pocketOf.get(id));
+        assertSound({ bed, parcels });
+      }
+      assert.equal(parcels.length, finds.length);
+      for (const [id, pocket] of from) {
+        const p = parcels.find((q) => q.id === id);
+        if (p.where === 'pocket') assert.ok(p.pocket >= pocket);
+      }
+      return from.size;
+    };
+    calm += flush(1);
+    surge += flush(2);
   }
-  assert.ok(loosened > 0);
+  assert.ok(surge > calm, `golf ${surge}, gewoon water ${calm}`);
 });
 
 test('klei: een vondst in een klont gaat met de klont verloren, tenzij die onderweg breekt', () => {
@@ -313,8 +328,8 @@ test('uitloop: de hoop maakt hem dicht en opzij scheppen maakt hem weer vrij', (
 });
 
 test('de hele emmer in twee seconden en dan tien minuten water: de boekhouding klopt', () => {
-  const total = 3650;
-  const result = run({ ...GOOD, gezeefd: false, feedPerSecond: total / 2, seconds: 600, check: assertSound });
+  const total = grains(testBucket(1, false, true).bulk);
+  const result = run({ ...GOOD, gezeefd: false, klei: true, feedPerSecond: total / 2, seconds: 600, check: assertAllThere });
   assert.ok(result.fill.every((f) => Number.isFinite(f) && f >= 0 && f <= 1));
   assert.equal(result.lost.grain + result.kept.grain, 1);
 });
@@ -329,5 +344,23 @@ test('zonder water of heel scheef: er raakt niets zoek en niets wordt oneindig',
     assert.deepEqual(countGrains(box.bed), { ...bulk, clay: 50 });
     assert.equal(box.parcels.length, finds.length);
     if (setup.zUp > 0) assert.ok(box.parcels.every((p) => p.where === 'transit' && p.cell === 0));
+  }
+});
+
+test('een uur lang een onmogelijke opstelling met een dichte uitloop: geen onzin en niets zoek', () => {
+  const box = makeBox({ pitch: 0, zUp: -0.03, roll: 6, yaw: 60 });
+  const pile = SLUICE.tuning.sediment.tailingsFull;
+  box.bed.tailings.gravel = pile; // de uitloop zit al dicht
+  const { bulk, finds } = testBucket(1, false, true);
+  const fedFinds = finds.map(({ type, count, inClay }) => ({ type, count, inClay }));
+  feed(box.bed, box.parcels, { ...bulk, finds });
+  for (let i = 1; i <= 3600 / DT; i++) {
+    box.step();
+    if (i % 900 !== 0) continue;
+    assertAllThere(box, { ...bulk, gravel: bulk.gravel + pile }, fedFinds);
+    assert.equal(bedState(box.bed).outletBlock, 1);
+    const numbers = [box.field.Q, ...box.field.cells.flatMap((c) => [c.h, c.u, c.uStar]), ...box.field.pockets.map((p) => p.uStarPocket),
+      ...[...box.bed.rest, ...box.bed.restCaught, ...box.bed.restReleased].flatMap((rest) => Object.values(rest))];
+    assert.ok(numbers.every((n) => Number.isFinite(n) && n >= 0));
   }
 });
