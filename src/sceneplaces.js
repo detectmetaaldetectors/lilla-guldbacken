@@ -48,10 +48,20 @@ export const PLACES = {
   falun: {
     view: [0, 0, 900, 330], sun: [240, -40], rays: [[-30, 380, 90], [-8, 360, 70], [16, 390, 80], [36, 420, 70]],
     mist: [[420, 288, 320, 28], [300, 225, 240, 20]], sky: [170, 0, 360, 70], stars: 16, moon: [255, 32, 18], forest: true,
-    ground: [[910, 304], [650, 288], 0.5, true], far: [[455, 214], [585, 208], 0.32], fly: [296, 50], pet: [806, 302],
+    ground: [[105, 246], [400, 244], 0.4, true], far: [[650, 214], [400, 217], 0.32], fly: [296, 50], pet: [806, 302],
     smoke: [[336, 34], [679, 50]], first: 'fox',
     animals: ['squirrel', 'hare', 'moose', 'fox', 'roe', 'owl'],
-    cover: [],
+    // De eland komt achter het kleine rode huis vandaan. De vos, de ree en de kleine dieren komen achter de
+    // linkerstam en de varens vandaan en lopen over de oever voor de huizen. De uil vliegt achter de stammen langs.
+    cover: [
+      { name: 'takken links', z: 40, kind: 'leaf', pts: [[0, 0], [215, 0], [215, 60], [150, 80], [0, 85]] },
+      { name: 'linkerstam', z: 40, kind: 'solid', pts: [[43, 10], [105, 10], [103, 78], [125, 100], [121, 109], [107, 101], [108, 143], [110, 193], [113, 230], [112, 258], [52, 258], [36, 185], [38, 103], [40, 60]] },
+      { name: 'varens en bessen links', z: 40, kind: 'leaf', tone: 0.5, pts: [[0, 165], [45, 165], [85, 185], [100, 200], [112, 196], [150, 200], [196, 198], [198, 214], [180, 232], [172, 252], [160, 262], [150, 266], [150, 340], [0, 340]] },
+      { name: 'plantje bij de rots', z: 40, kind: 'solid', pts: [[203, 228], [214, 222], [222, 240], [236, 225], [243, 240], [251, 227], [258, 238], [250, 255], [258, 262], [240, 275], [218, 275], [208, 255]] },
+      { name: 'het kleine rode huis', z: 25, kind: 'solid', pts: [[547, 152], [575, 112], [740, 112], [740, 250], [575, 250], [573, 160], [556, 166]] },
+      { name: 'takken rechts', z: 25, kind: 'leaf', pts: [[685, 0], [900, 0], [900, 90], [700, 90], [700, 55], [685, 50]] },
+      { name: 'rechterstam', z: 25, kind: 'solid', pts: [[795, 20], [855, 20], [858, 103], [862, 200], [790, 200], [793, 153], [795, 95], [760, 109], [755, 102], [795, 80]] },
+    ],
   },
   lannavaara: {
     view: [0, 30, 900, 340], sun: [40, 60], rays: [], mist: [[300, 250, 360, 26], [650, 300, 300, 24]],

@@ -85,3 +85,14 @@ test('de omtrek staat in de maten van het schilderij: bij een uitsnede schuift h
   assert.equal(at(a, 100, 40, 30), 255);
   assert.equal(at(a, 100, 40, 60), 0);
 });
+
+test('met een strengere kleurgrens (tone) telt zonnig gras niet meer als blad, een varen nog wel', () => {
+  const GRASS = [159, 166, 86]; const FALUN_FERN = [137, 157, 61];
+  assert.equal(isLeaf(...GRASS), true, 'zonder grens lijkt gras op blad');
+  assert.equal(isLeaf(...GRASS, 0.5), false);
+  assert.equal(isLeaf(...FALUN_FERN, 0.5), true);
+  const px = picture(100, 100, GRASS, [[10, 10, 50, 90, FALUN_FERN]]);
+  const a = coverAlpha(px, 100, 100, [{ kind: 'leaf', tone: 0.5, pts: ALL }]);
+  assert.equal(at(a, 100, 30, 50), 255, 'de varen');
+  assert.equal(at(a, 100, 75, 50), 0, 'het gras ernaast');
+});
