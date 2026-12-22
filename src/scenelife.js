@@ -150,7 +150,7 @@ function build(host, loc) {
   s += '</g>';
   // testweergave (alleen bij npm run dev): de omtrekken gekleurd over het schilderij, zie sceneLifeCover
   if (import.meta.env.DEV) {
-    const tint = { 25: '#2f7bff', 40: '#ff9a1f', 50: '#ff2f4f' };
+    const tint = { 15: '#b04fff', 25: '#2f7bff', 40: '#ff9a1f', 50: '#ff2f4f' };
     s += '<g class="sl-cover-debug">';
     for (const cz of [...new Set((P.cover || []).map((c) => c.z))]) {
       masks += `<filter id="sldbg${cz}"><feFlood flood-color="${tint[cz]}"/><feComposite in2="SourceGraphic" operator="in"/></filter>`;
@@ -441,7 +441,7 @@ export function stopSceneLife() {
   drop(L); L.svg.remove(); L = null;
 }
 
-/** Voor het testen: toon de omtrekken van de voorwerpen (blauw = diepte 25, oranje = 40, rood = 50). */
+/** Voor het testen: toon de voorwerpen gekleurd (paars = diepte 15, blauw = 25, oranje = 40, rood = 50). */
 export function sceneLifeCover(on = true) { showCover = !!on; if (L) L.svg.classList.toggle('show-cover', showCover); }
 
 /** Voor het testen: laat nu een dier langskomen ('squirrel', 'fox', 'reindeer', 'cat', 'dog', ...). */

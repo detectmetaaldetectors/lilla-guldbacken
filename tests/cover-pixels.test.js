@@ -96,3 +96,14 @@ test('met een strengere kleurgrens (tone) telt zonnig gras niet meer als blad, e
   assert.equal(at(a, 100, 30, 50), 255, 'de varen');
   assert.equal(at(a, 100, 75, 50), 0, 'het gras ernaast');
 });
+
+test('geel berkenblad tegen de blauwe lucht: soort warm dekt het blad, niet de lucht of de heuvels', () => {
+  const BIRCH = [166, 141, 65]; const SKY = [203, 220, 223]; const HILL = [108, 133, 147];
+  const px = picture(100, 100, SKY, [[10, 10, 50, 90, BIRCH], [60, 10, 95, 90, HILL]]);
+  const warm = coverAlpha(px, 100, 100, [{ kind: 'warm', pts: ALL }]);
+  assert.equal(at(warm, 100, 30, 50), 255, 'het gele blad');
+  assert.equal(at(warm, 100, 55, 50), 0, 'de lucht');
+  assert.equal(at(warm, 100, 80, 50), 0, 'de blauwe heuvel');
+  const leaf = coverAlpha(px, 100, 100, [{ kind: 'leaf', pts: ALL }]);
+  assert.equal(at(leaf, 100, 30, 50), 0, 'geel blad is geen groen blad: daarom is de soort warm nodig');
+});
