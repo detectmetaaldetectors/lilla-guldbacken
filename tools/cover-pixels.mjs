@@ -16,8 +16,16 @@ export function isLeaf(r, g, b, tone = 0.62) {
 }
 
 /**
+ * Heeft dit punt een warme kleur (geel, olijf, bruin), dus niet het blauw van lucht en verre heuvels?
+ * Voor geel berkenblad met zijn takjes tegen de lucht. tone: hoe blauw het hooguit mag zijn.
+ */
+export function isWarm(r, g, b, tone = 0.8) {
+  return b < tone * g;
+}
+
+/**
  * Waar de voorwerpen zitten in een plaatje van w bij h punten (rgba, vier getallen per punt).
- * covers: [{ kind: 'solid' | 'leaf', pts, tone }] met de omtrek in de maten van het schilderij; (ox, oy) is de
+ * covers: [{ kind: 'solid' | 'leaf' | 'warm', pts, tone }] met de omtrek in de maten van het schilderij; (ox, oy) is de
  * hoek van het schilderij waar het plaatje begint. Geeft per punt 0 (vrij) tot 255 (gedekt), met een zachte rand.
  */
 export function coverAlpha(rgba, w, h, covers, ox = 0, oy = 0) {
@@ -30,7 +38,8 @@ export function coverAlpha(rgba, w, h, covers, ox = 0, oy = 0) {
       for (let x = x0; x <= x1; x++) {
         if (!inside(c.pts, x + ox + 0.5, y + oy + 0.5)) continue;
         const o = (y * w + x) * 4;
-        if (c.kind !== 'leaf' || isLeaf(rgba[o], rgba[o + 1], rgba[o + 2], c.tone)) m[y * w + x] = 1;
+        const r = rgba[o]; const g = rgba[o + 1]; const b = rgba[o + 2];
+        if (c.kind === 'leaf' ? isLeaf(r, g, b, c.tone) : c.kind === 'warm' ? isWarm(r, g, b, c.tone) : true) m[y * w + x] = 1;
       }
     }
   }

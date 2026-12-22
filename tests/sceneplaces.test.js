@@ -122,7 +122,7 @@ for (const [loc, P] of Object.entries(PLACES)) {
     for (const c of P.cover) {
       assert.ok(c.name, 'voorwerp zonder naam');
       assert.ok(COVER_Z.includes(c.z), `${c.name}: diepte ${c.z} bestaat niet`);
-      assert.ok(['solid', 'leaf'].includes(c.kind), `${c.name}: soort ${c.kind} bestaat niet`);
+      assert.ok(['solid', 'leaf', 'warm'].includes(c.kind), `${c.name}: soort ${c.kind} bestaat niet`);
       assert.ok(c.pts.length >= 3, `${c.name}: te weinig punten`);
       for (const [x, y] of c.pts) assert.ok(x >= vx - 60 && x <= vx + vw + 60 && y >= vy - 60 && y <= vy + vh + 60, `${c.name}: punt ${x},${y} ligt buiten het schilderij`);
     }

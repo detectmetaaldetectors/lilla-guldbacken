@@ -6,9 +6,10 @@
 // Diepte: hoe ver iets weg staat. Een hoger getal is dichterbij. Een voorwerp verbergt een dier
 // als het voorwerp dichterbij staat dan het dier.
 export const DEPTH = { far: 10, owl: 20, ground: 30, kingfisher: 45, pet: 90 };
-// De dieptes die een voorwerp kan hebben: 25 = achter de loopdieren, maar voor de uil en de eland;
+// De dieptes die een voorwerp kan hebben: 15 = alleen voor de eland en de rendieren (een heuvelrand in de verte);
+// 25 = achter de loopdieren, maar voor de uil en de eland;
 // 40 = voor de loopdieren; 50 = ook voor de ijsvogel.
-export const COVER_Z = [25, 40, 50];
+export const COVER_Z = [15, 25, 40, 50];
 
 /** Waar Kanelbulle zit op een geschilderde plek: [midden x, onderkant y, hoogte]. */
 export const SIT_SPOT = { adelfors: [628, 252, 64], falun: [668, 306, 62], lannavaara: [756, 344, 60], kiruna: [742, 392, 58] };
@@ -23,7 +24,8 @@ export const SIT_SPOT = { adelfors: [628, 252, 64], falun: [668, 306, 62], lanna
 // de sneeuwuil, de sneeuwhaas en vallende sterren.
 // cover: de voorwerpen waar dieren achterlangs gaan: naam, diepte (z, zie COVER_Z), soort en omtrek (pts).
 // Bij een vast voorwerp (solid: stam, rots) is de omtrek het voorwerp zelf. Bij bladeren (leaf: varens, takken)
-// is de omtrek alleen het zoekgebied: wat daarbinnen de kleur van blad heeft, telt mee. Het precieze masker
+// is de omtrek alleen het zoekgebied: wat daarbinnen de kleur van blad heeft, telt mee. Geel berkenblad tegen de
+// lucht heet warm: daar telt alles mee wat niet het blauw van lucht en heuvels heeft. Het precieze masker
 // maakt tools/cover-masks.mjs daaruit (assets/game/cover-<plek>-<diepte>.webp); draai dat na elke wijziging hier.
 export const PLACES = {
   adelfors: {
@@ -66,9 +68,16 @@ export const PLACES = {
   lannavaara: {
     view: [0, 30, 900, 340], sun: [40, 60], rays: [], mist: [[300, 250, 360, 26], [650, 300, 300, 24]],
     sky: [0, 30, 900, 95], stars: 46, moon: [420, 72, 16], aurora: true,
-    ground: [[910, 300], [-10, 338], 0.5, false], far: [[120, 224], [330, 219], 0.27], fly: [0, 95], pet: [585, 338], first: 'reindeer',
+    ground: [[690, 224], [-10, 290], 0.4, false], far: [[200, 280], [630, 236], 0.27], fly: [0, 95], pet: [585, 338], first: 'reindeer',
     animals: ['hare', 'reindeer', 'owl'],
-    cover: [],
+    // De rendieren lopen achter de heuvelrand langs (hun poten vallen erachter weg) en verdwijnen achter het huisje.
+    // De haas komt achter het huisje vandaan en rent over de heuvelrand. De uil vliegt achter de berken langs.
+    cover: [
+      { name: 'de heuvel vooraan', z: 15, kind: 'solid', pts: [[0, 278], [150, 266], [300, 257], [440, 248], [467, 238], [500, 232], [533, 225], [563, 220], [596, 228], [736, 228], [753, 203], [800, 200], [850, 193], [900, 187], [900, 375], [0, 375]] },
+      { name: 'het huisje', z: 40, kind: 'solid', pts: [[584, 170], [627, 122], [668, 128], [668, 112], [688, 112], [688, 134], [743, 172], [736, 178], [736, 228], [596, 230], [596, 178]] },
+      { name: 'berken links', z: 25, kind: 'warm', pts: [[478, 65], [605, 65], [605, 160], [580, 172], [580, 200], [478, 200]] },
+      { name: 'berken rechts', z: 25, kind: 'warm', pts: [[660, 40], [890, 40], [890, 180], [745, 180], [745, 165], [690, 130], [690, 108], [660, 108]] },
+    ],
   },
   kiruna: {
     view: [0, 60, 900, 340], sun: [10, 190], rays: [], mist: [[500, 372, 380, 26], [220, 330, 280, 22]],
