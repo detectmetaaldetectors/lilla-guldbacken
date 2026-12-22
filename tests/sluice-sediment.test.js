@@ -1,0 +1,333 @@
+// Tests voor het sediment in de goudwasgoot: meespoelen, blijven liggen, weer losraken en verloren gaan.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { SLUICE, BULK } from '../src/sluice/config.js';
+import { makeRng } from '../src/sluice/rng.js';
+import { assertConserved } from '../src/sluice/ledger.js';
+import { newFlowState, computeFlow } from '../src/sluice/flow.js';
+import { newBed, bedState, feed, stepSediment, clearOutlet } from '../src/sluice/sediment.js';
+
+const DT = SLUICE.TICK;
+const { length: L, cells: CELLS } = SLUICE.geometry;
+const { capacity } = SLUICE.pockets;
+const SEEDS = Array.from({ length: 20 }, (_, i) => i + 1);
+
+const GOOD = { pitch: 5, zUp: -0.03, feedPerSecond: 60 };
+const LITTLE = { pitch: 2, zUp: -0.008, feedPerSecond: 60 };
+const MUCH = { pitch: 10, zUp: -0.045, divert: 1, feedPerSecond: 60 };
+const OVERLOADED = { ...GOOD, feedPerSecond: 600 };
+const UNSIEVED = { ...GOOD, gezeefd: false };
+
+const sum = (list) => list.reduce((a, b) => a + b, 0);
+const mean = (list) => sum(list) / list.length;
+const grains = (box) => sum(BULK.map((key) => box[key] ?? 0));
+
+/** Een goot met water, bodem en vondsten; `step` zet alles één tik verder. */
+function makeBox({ pitch, zUp, divert = 0, roll = 0, seed = 1 }) {
+  const zDown = -0.008; // de uitloop ligt steeds 8 mm onder het beekwater
+  const site = { depth: 0.12, speed: 0.6, drop: L * Math.sin((pitch * Math.PI) / 180) + zUp - zDown };
+  const setup = { zUp, zDown, roll, yaw: 0, divert, ballast: true };
+  const box = { bed: newBed(), parcels: [], rng: makeRng(seed), flow: newFlowState(), setup, site };
+  const water = () => computeFlow(box.flow, setup, site, { ...bedState(box.bed), scoopBlock: 0 }, DT);
+  for (let i = 0; i < 150; i++) box.field = water(); // het water loopt al voor het voeren begint
+  box.step = (change = (field) => field) => {
+    box.field = water();
+    return stepSediment(box.bed, box.parcels, change(box.field), box.rng, DT);
+  };
+  return box;
+}
+
+/** De vaste proefemmer, met de vondsten door elkaar. */
+function testBucket(seed, gezeefd = true) {
+  const finds = [];
+  const add = (type, parcels, count = 1) => {
+    for (let i = 0; i < parcels; i++) finds.push({ id: finds.length + 1, type, count, inClay: false });
+  };
+  add('dust', 20, 10);
+  add('grain', 40);
+  add('flake', 12);
+  add('picker', 4);
+  const rng = makeRng(seed + 1000);
+  const order = finds.map((find) => ({ find, at: rng.next() })).sort((a, b) => a.at - b.at).map(({ find }) => find);
+  return { bulk: { light: 3000, heavy: 250, gravel: gezeefd ? 0 : 400, clay: 0 }, finds: order };
+}
+
+/** Alle korrels die ergens in of achter de goot liggen, per soort. */
+function countGrains(bed) {
+  const places = [...bed.cells, ...bed.pockets, bed.tailings, bed.tailingsCleared];
+  return Object.fromEntries(BULK.map((key) => [key, sum(places.map((p) => p[key] ?? 0))]));
+}
+
+/** Alles heel, eindig en niet negatief, geen vak te vol, elke vondst op één plek. */
+function assertSound({ bed, parcels }) {
+  for (const place of [...bed.cells, ...bed.pockets, bed.tailings, bed.tailingsCleared]) {
+    for (const key of BULK) {
+      if (key in place) assert.ok(Number.isInteger(place[key]) && place[key] >= 0, `${key} = ${place[key]}`);
+    }
+  }
+  for (const pocket of bed.pockets) assert.ok(grains(pocket) <= capacity);
+  const inPockets = bed.pockets.flatMap((p, k) => p.finds.map((id) => `${id} in ${k}`)).sort();
+  assert.deepEqual(inPockets, parcels.filter((p) => p.where === 'pocket').map((p) => `${p.id} in ${p.pocket}`).sort());
+  for (const p of parcels) {
+    assert.ok(['transit', 'pocket', 'tailings'].includes(p.where));
+    if (p.where === 'transit') assert.ok(Number.isInteger(p.cell) && p.cell >= 0 && p.cell < CELLS && p.pocket === -1);
+  }
+}
+
+/** Voert de proefemmer in gelijkmatig tempo, laat 30 s doorstromen en telt waar alles ligt. */
+function run({ feedPerSecond, seconds = 30, seed = 1, gezeefd = true, check, ...setup }) {
+  const box = makeBox({ ...setup, seed });
+  const { bulk, finds } = testBucket(seed, gezeefd);
+  const total = grains(bulk);
+  const fed = { light: 0, heavy: 0, gravel: 0, clay: 0, finds: 0 };
+  const feedSteps = Math.ceil(total / feedPerSecond / DT);
+  const fedFinds = [];
+  let peakFill = 0;
+  for (let i = 1; i <= feedSteps + Math.round(seconds / DT); i++) {
+    if (i <= feedSteps) {
+      const part = i / feedSteps;
+      const amount = {};
+      for (const key of BULK) {
+        amount[key] = Math.floor(bulk[key] * part) - fed[key];
+        fed[key] += amount[key];
+      }
+      amount.finds = finds.slice(fed.finds, Math.floor(finds.length * part));
+      fed.finds += amount.finds.length;
+      fedFinds.push(...amount.finds.map(({ type, count }) => ({ type, count })));
+      feed(box.bed, box.parcels, amount);
+    }
+    box.step();
+    peakFill = Math.max(peakFill, ...bedState(box.bed).fill);
+    if (check && i % 30 === 0) check(box, fed, fedFinds);
+  }
+  const { bed, parcels } = box;
+  const share = (type, where) => {
+    const all = parcels.filter((p) => p.type === type);
+    return sum(all.filter((p) => p.where === where).map((p) => p.count)) / sum(all.map((p) => p.count));
+  };
+  const caught = (...types) => parcels.filter((p) => p.where === 'pocket' && types.includes(p.type));
+  return {
+    kept: Object.fromEntries(['dust', 'grain', 'flake', 'picker'].map((type) => [type, share(type, 'pocket')])),
+    lost: Object.fromEntries(['dust', 'grain', 'flake', 'picker'].map((type) => [type, share(type, 'tailings')])),
+    tailings: Object.fromEntries(['light', 'heavy'].map((key) => [key, bed.tailings[key] / bulk[key]])),
+    inPockets: Object.fromEntries(['light', 'heavy', 'gravel'].map((key) => [key, sum(bed.pockets.map((p) => p[key]))])),
+    inPocketsOf: (...types) => caught(...types).map((p) => p.pocket),
+    fill: bedState(bed).fill,
+    peakFill,
+  };
+}
+
+// de proeven over 20 zaden worden door meer tests gebruikt en maar één keer gedaan
+const done = new Map();
+function average(scenario) {
+  if (!done.has(scenario)) done.set(scenario, SEEDS.map((seed) => run({ ...scenario, seed })));
+  const runs = done.get(scenario);
+  return Object.assign((pick) => mean(runs.map(pick)), { runs });
+}
+
+test('een nieuwe goot is leeg', () => {
+  const bed = newBed();
+  assert.equal(bed.cells.length, 45);
+  assert.equal(bed.pockets.length, 9);
+  assert.deepEqual(bedState(bed), { fill: Array(9).fill(0), outletBlock: 0, load: Array(45).fill(0) });
+});
+
+test('voeren legt korrels en vondsten in de inloop', () => {
+  const bed = newBed(), parcels = [];
+  feed(bed, parcels, { light: 5, heavy: 2, gravel: 1, clay: 3, finds: [{ id: 7, type: 'grain', count: 1, inClay: false }] });
+  feed(bed, parcels, { light: 1, heavy: 0, gravel: 0, clay: 0, finds: [] });
+  assert.deepEqual(bed.cells[0], { light: 6, heavy: 2, gravel: 1, clay: 3 });
+  assert.equal(bedState(bed).load[0], 12);
+  assert.deepEqual(parcels, [{ id: 7, type: 'grain', count: 1, inClay: false, where: 'transit', cell: 0, pocket: -1, band: 1 }]);
+});
+
+test('behoud: op elk moment is alles wat gevoerd is terug te vinden', () => {
+  for (const scenario of [GOOD, LITTLE, { ...MUCH, gezeefd: false }]) {
+    for (const seed of SEEDS.slice(0, 5)) {
+      run({
+        ...scenario, seed,
+        check: (box, fed, fedFinds) => {
+          assertSound(box);
+          const { light, heavy, gravel, clay } = fed;
+          assert.deepEqual(countGrains(box.bed), { light, heavy, gravel, clay });
+          const at = (where) => box.parcels.filter((p) => p.where === where);
+          assertConserved(fedFinds, { transit: at('transit'), pockets: at('pocket'), tailings: at('tailings') });
+        },
+      });
+    }
+  }
+});
+
+test('zelfde zaad geeft precies dezelfde uitkomst', () => {
+  const play = () => {
+    const box = makeBox({ ...GOOD, seed: 9 });
+    feed(box.bed, box.parcels, { ...testBucket(9).bulk, finds: testBucket(9).finds });
+    for (let i = 0; i < 300; i++) box.step();
+    return { bed: box.bed, parcels: box.parcels, state: box.rng.state };
+  };
+  assert.deepEqual(play(), play());
+});
+
+test('niets beweegt stroomopwaarts', () => {
+  const box = makeBox({ ...MUCH, seed: 4 });
+  const { bulk, finds } = testBucket(4);
+  feed(box.bed, box.parcels, { ...bulk, finds });
+  let before = new Map();
+  for (let i = 0; i < 600; i++) {
+    box.step();
+    for (const p of box.parcels) {
+      const at = p.where === 'tailings' ? CELLS : p.cell;
+      assert.ok(at >= (before.get(p.id) ?? 0), `vondst ${p.id} ging terug`);
+      before.set(p.id, at);
+    }
+  }
+});
+
+test('goede opstelling: het goud blijft liggen en het lichte zand spoelt weg', () => {
+  const good = average(GOOD);
+  assert.ok(good((r) => r.kept.grain) >= 0.85, `korrels ${good((r) => r.kept.grain)}`);
+  assert.ok(good((r) => r.kept.dust) >= 0.4, `stof ${good((r) => r.kept.dust)}`);
+  assert.ok(good((r) => r.tailings.light) >= 0.8, `licht zand ${good((r) => r.tailings.light)}`);
+});
+
+test('te weinig stroming: de vakken pakken dicht met zand en vangen minder stof', () => {
+  const little = average(LITTLE), good = average(GOOD);
+  assert.ok(little((r) => 1 - r.tailings.light) > 0.5, `licht zand gebleven ${little((r) => 1 - r.tailings.light)}`);
+  for (const k of [0, 1, 2]) assert.ok(little((r) => r.fill[k]) >= 0.9, `vak ${k}: ${little((r) => r.fill[k])}`);
+  assert.ok(little((r) => r.kept.dust) < good((r) => r.kept.dust), `stof ${little((r) => r.kept.dust)}`);
+});
+
+test('te veel stroming: meer stof en zwart zand spoelen de goot uit', () => {
+  const much = average(MUCH), good = average(GOOD);
+  assert.ok(much((r) => r.lost.dust) > good((r) => r.lost.dust));
+  assert.ok(much((r) => r.tailings.heavy) > good((r) => r.tailings.heavy));
+});
+
+test('overladen: te snel voeren kost stof en vlokken en vult de vakken verder', () => {
+  const over = average(OVERLOADED), good = average(GOOD);
+  assert.ok(over((r) => r.kept.dust) < good((r) => r.kept.dust), `stof ${over((r) => r.kept.dust)}`);
+  assert.ok(over((r) => r.kept.flake) < good((r) => r.kept.flake), `vlokken ${over((r) => r.kept.flake)}`);
+  assert.ok(over((r) => r.peakFill) > good((r) => r.peakFill));
+});
+
+test('grof goud ligt vooraan, stof verder naar achteren', () => {
+  const { runs } = average(GOOD);
+  const coarse = runs.flatMap((r) => r.inPocketsOf('grain', 'picker'));
+  assert.ok(coarse.filter((k) => k < 3).length > coarse.length / 2);
+  assert.ok(mean(runs.flatMap((r) => r.inPocketsOf('dust'))) > mean(runs.flatMap((r) => r.inPocketsOf('grain'))));
+});
+
+test('ongezeefd: grind neemt de plaats in de vakken in en er blijft minder stof liggen', () => {
+  const unsieved = average(UNSIEVED), good = average(GOOD);
+  assert.ok(unsieved((r) => r.inPockets.gravel) > 0);
+  assert.ok(unsieved((r) => r.kept.dust) < good((r) => r.kept.dust), `stof ${unsieved((r) => r.kept.dust)}`);
+});
+
+test('golf: dubbel water spoelt vondsten los, en elke vondst blijft op precies één plek', () => {
+  let loosened = 0;
+  for (const seed of SEEDS) {
+    const box = makeBox({ ...GOOD, seed });
+    const { bulk, finds } = testBucket(seed);
+    // eerst rustig vangen
+    for (let i = 0; i < 1650; i++) {
+      const part = (n) => Math.floor((n * (i + 1)) / 1650) - Math.floor((n * i) / 1650);
+      const at = Math.floor((finds.length * i) / 1650);
+      feed(box.bed, box.parcels, { light: part(bulk.light), heavy: part(bulk.heavy), gravel: 0, clay: 0, finds: finds.slice(at, at + part(finds.length)) });
+      box.step();
+    }
+    const from = new Map();
+    const wave = { Q: 2 * box.field.Q, pond: 0 };
+    for (let i = 0; i < 90; i++) {
+      // zonder tijd in de stroming blijft het dubbele debiet staan
+      const field = computeFlow(wave, box.setup, box.site, { ...bedState(box.bed), scoopBlock: 0 }, 0);
+      const pocketOf = new Map(box.parcels.map((p) => [p.id, p.pocket]));
+      const { released } = stepSediment(box.bed, box.parcels, field, box.rng, DT);
+      for (const id of released) from.set(id, pocketOf.get(id));
+      assertSound(box);
+    }
+    loosened += from.size;
+    assert.equal(box.parcels.length, finds.length);
+    for (const [id, pocket] of from) {
+      const p = box.parcels.find((q) => q.id === id);
+      if (p.where === 'pocket') assert.ok(p.pocket >= pocket);
+    }
+  }
+  assert.ok(loosened > 0);
+});
+
+test('klei: een vondst in een klont gaat met de klont verloren, tenzij die onderweg breekt', () => {
+  let lostInClay = 0, freed = 0;
+  for (let seed = 1; seed <= 200; seed++) {
+    const box = makeBox({ ...GOOD, seed });
+    feed(box.bed, box.parcels, { light: 0, heavy: 0, gravel: 0, clay: 1, finds: [{ id: 1, type: 'grain', count: 1, inClay: true }] });
+    const [p] = box.parcels;
+    let lost = [];
+    for (let i = 0; i < 900 && p.where === 'transit'; i++) lost = box.step().lost;
+    assertSound(box);
+    if (p.inClay) {
+      assert.notEqual(p.where, 'pocket'); // in een klont wordt goud niet gevangen
+      if (p.where === 'tailings') { lostInClay++; assert.deepEqual(lost, [1]); }
+    } else freed++;
+    const { light, clay } = countGrains(box.bed);
+    assert.equal(light + clay, 1); // een gebroken klont wordt zand, er verdwijnt niets
+  }
+  assert.ok(lostInClay > 0, 'geen enkele klont haalde de uitloop');
+  assert.ok(freed > 0, 'geen enkele klont brak');
+});
+
+test('zwart zand neemt in een vol vak de plaats in van licht zand', () => {
+  const box = makeBox(GOOD);
+  box.bed.pockets[0].light = capacity;
+  feed(box.bed, box.parcels, { light: 0, heavy: 100, gravel: 0, clay: 0, finds: [] });
+  // zonder losspoelen, zodat alleen het verdringen te zien is
+  const still = (field) => ({ ...field, pockets: field.pockets.map((p) => ({ ...p, uStarPocket: 0 })) });
+  for (let i = 0; i < 60; i++) {
+    box.step(still);
+    assert.equal(grains(box.bed.pockets[0]), capacity);
+  }
+  assert.ok(box.bed.pockets[0].heavy > 0);
+  assert.deepEqual(countGrains(box.bed), { light: capacity, heavy: 100, gravel: 0, clay: 0 });
+});
+
+test('in een vol vak past geen goud meer', () => {
+  const box = makeBox(GOOD);
+  for (const pocket of box.bed.pockets) pocket.gravel = capacity; // grof grind blijft liggen
+  feed(box.bed, box.parcels, { light: 0, heavy: 0, gravel: 0, clay: 0, finds: testBucket(1).finds });
+  for (let i = 0; i < 300; i++) assert.deepEqual(box.step().captured, []);
+});
+
+test('uitloop: de hoop maakt hem dicht en opzij scheppen maakt hem weer vrij', () => {
+  const bed = newBed();
+  bed.tailings.light = 1000;
+  const low = bedState(bed).outletBlock;
+  bed.tailings.gravel = 2000;
+  const high = bedState(bed).outletBlock;
+  assert.ok(low > 0 && high > low && high < 1);
+  bed.tailings.light = 1e6;
+  assert.equal(bedState(bed).outletBlock, 1);
+  clearOutlet(bed);
+  assert.equal(bedState(bed).outletBlock, 0);
+  bed.tailings.light = 3;
+  clearOutlet(bed);
+  assert.deepEqual(bed.tailingsCleared, { light: 1000003, heavy: 0, gravel: 2000, clay: 0 });
+});
+
+test('de hele emmer in twee seconden en dan tien minuten water: de boekhouding klopt', () => {
+  const total = 3650;
+  const result = run({ ...GOOD, gezeefd: false, feedPerSecond: total / 2, seconds: 600, check: assertSound });
+  assert.ok(result.fill.every((f) => Number.isFinite(f) && f >= 0 && f <= 1));
+  assert.equal(result.lost.grain + result.kept.grain, 1);
+});
+
+test('zonder water of heel scheef: er raakt niets zoek en niets wordt oneindig', () => {
+  for (const setup of [{ pitch: 5, zUp: 0.01 }, { ...GOOD, roll: 6 }, { ...LITTLE, roll: -6 }, { ...LITTLE, pitch: 0 }]) {
+    const box = makeBox(setup);
+    const { bulk, finds } = testBucket(1, false);
+    feed(box.bed, box.parcels, { ...bulk, clay: 50, finds });
+    for (let i = 0; i < 900; i++) box.step();
+    assertSound(box);
+    assert.deepEqual(countGrains(box.bed), { ...bulk, clay: 50 });
+    assert.equal(box.parcels.length, finds.length);
+    if (setup.zUp > 0) assert.ok(box.parcels.every((p) => p.where === 'transit' && p.cell === 0));
+  }
+});

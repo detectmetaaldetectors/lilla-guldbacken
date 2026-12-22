@@ -23,7 +23,8 @@ export const SLUICE = {
   },
 
   // 1 ribbelmat en 8 vakken achter de riffles
-  pockets: { count: 9, capacity: 400 },
+  // samen kleiner dan een proefemmer: bij te weinig water pakt de goot helemaal dicht
+  pockets: { count: 9, capacity: 220 },
 
   // grenzen van de opstelling; hoeken in graden
   setup: { rollMax: 6, yawMax: 60, pitchMin: 0, pitchMax: 12 },
@@ -50,7 +51,7 @@ export const SLUICE = {
   // vondsten: shape = vormfactor van de bezinksnelheid; flat = komt eerder in beweging;
   // oversize = 6 mm of groter en blijft in de zeef liggen
   finds: {
-    dust: { density: 19300, d: 0.0001, shape: 0.4, flat: true },
+    dust: { density: 19300, d: 0.0001, shape: 0.7, flat: true },
     grain: { density: 19300, d: 0.001, shape: 1 },
     flake: { density: 19300, d: 0.002, shape: 0.5, flat: true },
     picker: { density: 19300, d: 0.004, shape: 1 },
@@ -79,7 +80,7 @@ export const SLUICE = {
       dryFlow: 1e-6, // onder dit debiet (m³/s) is een goot zonder toevoer droog
       manning: 0.035, minSlope: 0.004,
       outletBlockGain: 2.5,
-      bedBase: 0.2, bedFill: 0.25, bedDeep: 0.6, bedDeepRiffles: 4,
+      bedBase: 0.22, bedFill: 0.1, bedDeep: 0.6, bedDeepRiffles: 4,
       driftSpeed: 1.2, driftRoll: 4, // zonder ballast schuift de goot hierboven weg
       // proefpunten in het water
       profile: 0.2, // macht van het snelheidsprofiel van bodem naar oppervlak
@@ -90,10 +91,12 @@ export const SLUICE = {
       waterDensity: 1000, viscosity: 0.001, drag: 1.0,
       thetaC: 0.05, thetaCFlat: 0.035,
       carry: { light: 0.6, heavy: 0.35, gravel: 0.15, clay: 0.15 }, // deel van de watersnelheid
-      crowding: 150, // lading in een cel waarbij het vangen halveert
+      coarse: 0.004, // vondsten vanaf deze maat (m) rollen als grind, kleinere gaan mee als zwart zand
+      crowding: 30, // lading in een cel waarbij het vangen halveert
       release: 0.8,
-      goldExposureGain: 0.5, goldExposureBase: 0.1, heavyExposure: 0.6, lightExposure: 1,
-      tailingsFull: 6000, // korrels waarbij de uitloop helemaal dicht zit
+      goldExposureGain: 0.03, goldExposureBase: 0.01, // goud ligt onderin en komt zelden bloot
+      heavyExposure: 0.6, lightExposure: 1,
+      tailingsFull: 24000, // korrels waarbij de uitloop helemaal dicht zit
       clayBreakRate: 0.02, // kans per seconde dat een klont in stromend water breekt
     },
   },

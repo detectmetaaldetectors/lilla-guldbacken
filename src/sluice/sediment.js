@@ -1,0 +1,229 @@
+// Het sediment in de goudwasgoot: meespoelen, in de vakken blijven liggen, weer losraken en de uitloop in.
+// Korrels zijn altijd heel. Wat bij het rekenen overblijft gaat in een restteller mee naar de volgende stap,
+// zodat er nooit iets bijkomt of verdwijnt. Alleen vondsten gebruiken toeval: één trekking per vondst per stap.
+import { SLUICE, BULK } from './config.js';
+
+const G = SLUICE.geometry;
+const S = SLUICE.tuning.sediment;
+const GRAVITY = SLUICE.tuning.flow.gravity;
+const CAPACITY = SLUICE.pockets.capacity;
+const CAUGHT = ['heavy', 'gravel', 'light']; // wat in een vak past; klei blijft altijd onderweg
+
+/** Vaste eigenschappen van een soort in water. */
+function properties({ density, d, shape = 1, flat = false }, carry) {
+  const relative = density / S.waterDensity - 1;
+  const stokes = ((density - S.waterDensity) * GRAVITY * d * d) / (18 * S.viscosity);
+  return {
+    // de vorm remt ook grove, platte stukjes: een vlok zakt langzamer dan een korrel van dezelfde maat
+    settling: Math.min(stokes, Math.sqrt(((4 / 3) * relative * GRAVITY * d) / S.drag)) * shape, // m/s
+    weight: relative * GRAVITY * d, // theta = uStar² / weight
+    thetaC: flat ? S.thetaCFlat : S.thetaC,
+    carry,
+  };
+}
+
+const GRAINS = Object.fromEntries(BULK.map((key) => [key, properties(SLUICE.classes[key], S.carry[key])]));
+// grote vondsten rollen als grind, kleine gaan mee als zwart zand
+const FINDS = Object.fromEntries(Object.entries(SLUICE.finds).map(([type, find]) => (
+  [type, properties(find, find.d >= S.coarse ? S.carry.gravel : S.carry.heavy)]
+)));
+const FASTEST = Math.max(...Object.values(S.carry));
+
+const clamp = (value, lo, hi) => Math.min(hi, Math.max(lo, value));
+const chance = (rate, dt) => 1 - Math.exp(-rate * dt);
+const emptyGrains = () => ({ light: 0, heavy: 0, gravel: 0, clay: 0 });
+const emptyPocket = () => ({ light: 0, heavy: 0, gravel: 0 });
+const inCell = (cell) => cell.light + cell.heavy + cell.gravel + cell.clay;
+const inPocket = (pocket) => pocket.light + pocket.heavy + pocket.gravel;
+const list = (n, make) => Array.from({ length: n }, make);
+
+/** Een lege goot. `rest`, `restCaught` en `restReleased` zijn de resttellers van schuiven, vangen en loslaten. */
+export function newBed() {
+  return {
+    cells: list(G.cells, emptyGrains),
+    rest: list(G.cells, emptyGrains),
+    restCaught: list(G.cells, emptyPocket),
+    pockets: list(SLUICE.pockets.count, () => ({ ...emptyPocket(), finds: [] })),
+    restReleased: list(SLUICE.pockets.count, emptyPocket),
+    tailings: emptyGrains(),
+    tailingsCleared: emptyGrains(),
+  };
+}
+
+/** Wat de stroming van de bodem moet weten. */
+export function bedState(bed) {
+  return {
+    fill: bed.pockets.map((p) => inPocket(p) / CAPACITY),
+    outletBlock: Math.min(1, inCell(bed.tailings) / S.tailingsFull),
+    load: bed.cells.map(inCell),
+  };
+}
+
+/** Legt korrels en vondsten in de inloop. */
+export function feed(bed, parcels, amount) {
+  for (const key of BULK) bed.cells[0][key] += amount[key];
+  for (const find of amount.finds) {
+    parcels.push(Object.assign(find, { where: 'transit', cell: 0, pocket: -1, band: find.id % G.lanes }));
+  }
+}
+
+/** Schept de hoop bij de uitloop opzij. De vondsten erin blijven verloren. */
+export function clearOutlet(bed) {
+  for (const key of BULK) {
+    bed.tailingsCleared[key] += bed.tailings[key];
+    bed.tailings[key] = 0;
+  }
+}
+
+/** Haalt hele korrels uit `amount`; wat overblijft staat in de restteller. */
+function whole(rests, key, amount) {
+  const total = rests[key] + amount;
+  const n = Math.floor(total);
+  rests[key] = total - n;
+  return n;
+}
+
+/** Hoeveel een cel nog vangt: niets boven een vol vak, weinig onder een drukke stroom. */
+const openness = (fill, load) => (1 - fill * fill) / (1 + load / S.crowding);
+
+/** Kans dat iets een cel verder is na dt, en de vangkans voor wat verder gaat (of wat blijft liggen). */
+function travel(kind, open, u, h, uStar, dt) {
+  const moving = (uStar * uStar) / kind.weight > kind.thetaC;
+  if (!moving) return { move: 0, settle: h > 0 ? 1 - Math.exp((-kind.settling * open * dt) / h) : 0 };
+  return {
+    move: Math.min(1, (kind.carry * u * dt) / G.cellLength),
+    settle: 1 - Math.exp((-kind.settling * open * G.cellLength) / (u * h)),
+  };
+}
+
+/** Tempo per seconde waarmee iets uit een vak losraakt. */
+function releaseRate(kind, uStarPocket, exposure) {
+  const theta = (uStarPocket * uStarPocket) / kind.weight;
+  return S.release * Math.max(0, theta / kind.thetaC - 1) * exposure;
+}
+
+/** Losgespoelde korrels komen onderweg in de laatste cel van hun vak. */
+function releaseGrains(bed, field, lastCell, dt) {
+  const exposure = { light: S.lightExposure, heavy: S.heavyExposure, gravel: S.lightExposure };
+  bed.pockets.forEach((pocket, k) => {
+    for (const key of CAUGHT) {
+      const rate = releaseRate(GRAINS[key], field.pockets[k].uStarPocket, exposure[key]);
+      const n = whole(bed.restReleased[k], key, pocket[key] * chance(rate, dt));
+      pocket[key] -= n;
+      bed.cells[lastCell[k]][key] += n;
+    }
+  });
+}
+
+/** Zet n korrels in een vak zolang er plaats is. Zwart zand verdringt daarna licht zand. Geeft hoeveel er bleef. */
+function settleInto(pocket, cell, key, n) {
+  const free = Math.min(n, CAPACITY - inPocket(pocket));
+  const swapped = key === 'heavy' ? Math.min(n - free, pocket.light) : 0;
+  pocket[key] += free + swapped;
+  pocket.light -= swapped;
+  cell.light += swapped;
+  return free + swapped;
+}
+
+/** Schuift de korrels door en laat er een deel in de vakken zakken. Van achter naar voren: niets gaat twee keer. */
+function moveGrains(bed, field, dt) {
+  for (let i = G.cells - 1; i >= 0; i--) {
+    const cell = bed.cells[i];
+    const load = inCell(cell);
+    if (load === 0) continue;
+    const { u, h, uStar, pocket: k } = field.cells[i];
+    const pocket = bed.pockets[k];
+    const next = bed.cells[i + 1] ?? bed.tailings;
+    for (const key of BULK) {
+      if (cell[key] === 0) continue;
+      let open = 0;
+      if (pocket && key !== 'clay') {
+        // voor zwart zand telt licht zand niet als vol: dat kan het verdringen
+        const taken = key === 'heavy' ? inPocket(pocket) - pocket.light : inPocket(pocket);
+        open = openness(taken / CAPACITY, load);
+      }
+      const { move, settle } = travel(GRAINS[key], open, u, h, uStar, dt);
+      const passing = move > 0 ? whole(bed.rest[i], key, cell[key] * move) : cell[key];
+      const caught = open > 0 ? settleInto(pocket, cell, key, whole(bed.restCaught[i], key, passing * settle)) : 0;
+      const onward = move > 0 ? passing - caught : 0;
+      cell[key] -= caught + onward;
+      next[key] += onward;
+    }
+  }
+}
+
+/** Een trekking die in stukken opgebruikt kan worden: na elke vraag is de rest weer gelijk verdeeld. */
+function makeDraw(value) {
+  return (p) => {
+    const hit = value < p;
+    value = hit ? value / p : (value - p) / (1 - p);
+    return hit;
+  };
+}
+
+/** Eén stap van één vondst; vult de lijsten in `events` aan. */
+function moveFind(bed, parcel, field, lastCell, draw, dt, steps, events) {
+  const kind = FINDS[parcel.type];
+  // in een scheve goot is het water per baan anders van diepte en snelheid
+  const { share, depthFactor } = field.bands[parcel.band];
+  const speedFactor = depthFactor > 0 ? (share * G.lanes) / depthFactor : 0;
+  const uStarFactor = depthFactor > 0 ? speedFactor / depthFactor ** (1 / 6) : 0;
+
+  if (parcel.where === 'pocket') {
+    const k = parcel.pocket;
+    const { finds } = bed.pockets[k];
+    const exposure = (1 - inPocket(bed.pockets[k]) / CAPACITY) * S.goldExposureGain + S.goldExposureBase;
+    if (!draw(chance(releaseRate(kind, field.pockets[k].uStarPocket * uStarFactor, exposure), dt))) return;
+    finds.splice(finds.indexOf(parcel.id), 1);
+    Object.assign(parcel, { where: 'transit', cell: lastCell[k], pocket: -1 });
+    events.released.push(parcel.id);
+    return;
+  }
+
+  if (parcel.inClay && field.cells[parcel.cell].u * speedFactor > 0 && draw(chance(S.clayBreakRate, dt))) {
+    parcel.inClay = false;
+    const cell = bed.cells[parcel.cell];
+    if (cell.clay > 0) { cell.clay--; cell.light++; } // de klont wordt zand
+  }
+
+  for (let n = 0; n < steps; n++) {
+    const { u, h, uStar, pocket: k } = field.cells[parcel.cell];
+    const pocket = parcel.inClay ? undefined : bed.pockets[k]; // in een klont wordt een vondst niet gevangen
+    const open = pocket ? openness(inPocket(pocket) / CAPACITY, inCell(bed.cells[parcel.cell])) : 0;
+    const { move, settle } = travel(parcel.inClay ? GRAINS.clay : kind, open, u * speedFactor, h * depthFactor, uStar * uStarFactor, dt / steps);
+    if (move > 0 && !draw(move)) continue;
+    if (draw(settle)) {
+      pocket.finds.push(parcel.id);
+      Object.assign(parcel, { where: 'pocket', pocket: k });
+      events.captured.push(parcel.id);
+      return;
+    }
+    if (move > 0) parcel.cell++;
+    if (parcel.cell === G.cells) {
+      Object.assign(parcel, { where: 'tailings', cell: -1 });
+      events.lost.push(parcel.id);
+      return;
+    }
+  }
+}
+
+/**
+ * Eén tijdstap van het sediment. Werkt `bed` en `parcels` bij en geeft de nummers van de vondsten
+ * die in deze stap gevangen, losgeraakt of verloren zijn.
+ */
+export function stepSediment(bed, parcels, field, rng, dt) {
+  const lastCell = [];
+  field.cells.forEach(({ pocket }, i) => { if (pocket >= 0) lastCell[pocket] = i; });
+  // hooguit één cel per deelstap, ook in de snelste baan
+  const fastestBand = Math.max(1, ...field.bands.map((b) => (b.depthFactor > 0 ? (b.share * G.lanes) / b.depthFactor : 0)));
+  const fastest = Math.max(...field.cells.map((c) => c.u)) * fastestBand * FASTEST;
+  const steps = Math.max(1, Math.ceil((fastest * dt) / G.cellLength));
+
+  releaseGrains(bed, field, lastCell, dt);
+  for (let n = 0; n < steps; n++) moveGrains(bed, field, dt / steps);
+
+  const events = { captured: [], released: [], lost: [] };
+  const inOrder = parcels.filter((p) => p.where !== 'tailings').sort((a, b) => a.id - b.id);
+  for (const parcel of inOrder) moveFind(bed, parcel, field, lastCell, makeDraw(rng.next()), dt, steps, events);
+  return events;
+}
