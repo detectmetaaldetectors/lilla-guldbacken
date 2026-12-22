@@ -7,6 +7,7 @@
 import { lightFor } from './titlefx.js';
 import { art } from './art.js';
 import { petSpot } from './scenes.js';
+import { PLACES, PAINT } from './sceneplaces.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const TAU = Math.PI * 2;
@@ -18,47 +19,9 @@ function mix(a, b, k) {
   return `rgb(${ch(16)},${ch(8)},${ch(0)})`;
 }
 
-// Per plek: het stuk schilderij dat je ziet (view), waar de zon vandaan komt (sun) en haar stralen
-// (hoek in graden vanaf recht omlaag, lengte, breedte), de mist boven het water, het stukje lucht
-// voor maan en sterren, en de paden van de dieren.
-// ground: [van, naar, schaal, heen-en-terug]; far: de eland in de verte; fly: hoogte van vogels;
-// pet: tot waar de kat en de hond een stukje lopen; first: het dier dat meteen bij het begin langskomt.
-// Elke plek heeft iets eigens: Ädelfors de ijsvogel, de das, stofjes in het zonlicht en vuurvliegjes;
-// Falun de vos, de ree en rook uit de schoorstenen; Lannavaara een kudde rendieren; Kiruna de poolvos,
-// de sneeuwuil, de sneeuwhaas en vallende sterren.
-const PLACES = {
-  adelfors: {
-    view: [0, 0, 900, 280], sun: [300, -30], rays: [[-34, 360, 90], [-14, 330, 60], [8, 340, 80], [30, 380, 70]],
-    mist: [[380, 228, 300, 26], [640, 205, 220, 20]], sky: [170, 0, 300, 85], stars: 16, moon: [305, 40, 19], forest: true,
-    ground: [[910, 270], [712, 262], 0.5, true], far: [[150, 207], [335, 201], 0.36], fly: [228, 46], pet: [770, 264],
-    motes: [150, 40, 380, 200], fireflies: true, first: 'kingfisher',
-    animals: ['squirrel', 'hare', 'moose', 'kingfisher', 'badger', 'owl'],
-  },
-  falun: {
-    view: [0, 0, 900, 330], sun: [240, -40], rays: [[-30, 380, 90], [-8, 360, 70], [16, 390, 80], [36, 420, 70]],
-    mist: [[420, 288, 320, 28], [300, 225, 240, 20]], sky: [170, 0, 360, 70], stars: 16, moon: [255, 32, 18], forest: true,
-    ground: [[910, 304], [650, 288], 0.5, true], far: [[455, 214], [585, 208], 0.32], fly: [296, 50], pet: [806, 302],
-    smoke: [[336, 34], [679, 50]], first: 'fox',
-    animals: ['squirrel', 'hare', 'moose', 'fox', 'roe', 'owl'],
-  },
-  lannavaara: {
-    view: [0, 30, 900, 340], sun: [40, 60], rays: [], mist: [[300, 250, 360, 26], [650, 300, 300, 24]],
-    sky: [0, 30, 900, 95], stars: 46, moon: [420, 72, 16], aurora: true,
-    ground: [[910, 300], [-10, 338], 0.5, false], far: [[120, 224], [330, 219], 0.27], fly: [0, 95], pet: [585, 338], first: 'reindeer',
-    animals: ['hare', 'reindeer', 'owl'],
-  },
-  kiruna: {
-    view: [0, 60, 900, 340], sun: [10, 190], rays: [], mist: [[500, 372, 380, 26], [220, 330, 280, 22]],
-    sky: [0, 60, 900, 90], stars: 46, moon: [735, 112, 16], aurora: true,
-    ground: [[910, 362], [-10, 378], 0.5, false], far: [[140, 333], [325, 328], 0.32], fly: [0, 120], pet: [585, 392],
-    meteors: true, first: 'arcticfox',
-    animals: ['snowhare', 'arcticfox', 'snowyowl', 'moose'],
-  },
-};
-
 /* ---- geschilderde dieren (Nano Banana, uitgeknipt uit de roze vellen; zie assets/game/wild-*.webp) ---- */
-// Alle dieren kijken naar rechts. SIZES: breedte en hoogte van elk plaatje. PAINT: welk plaatje de maat bepaalt (ref) en hoe hoog dat
-// in het landschap is, in eenheden van het schilderij (de zittende kat is ongeveer 64 hoog).
+// Alle dieren kijken naar rechts. SIZES: breedte en hoogte van elk plaatje. Hoe hoog een dier in het landschap is,
+// staat in PAINT (sceneplaces.js).
 const SIZES = {
   squirrel: [[176, 86], [152, 104], [98, 102]], hare: [[176, 89], [129, 109], [96, 130]], snowhare: [[176, 89], [129, 110], [96, 130]],
   // vos: lopen, draven, staan, sluipen, zitten; poolvos: lopen, draven, staan
@@ -68,11 +31,6 @@ const SIZES = {
   moose: [[174, 163], [171, 160], [176, 160], [168, 164], [158, 171]], reindeer: [[162, 171], [159, 169], [163, 168], [155, 171], [146, 176]],
   // vogels: vleugels omhoog, half, omlaag
   kingfisher: [[173, 137], [176, 108], [175, 124]], owl: [[149, 155], [163, 122], [176, 128]], snowyowl: [[149, 155], [163, 122], [176, 128]],
-};
-const PAINT = {
-  squirrel: { ref: 2, h: 28 }, hare: { ref: 2, h: 48 }, snowhare: { ref: 2, h: 48 }, fox: { ref: 2, h: 60 }, arcticfox: { ref: 2, h: 54 },
-  roe: { ref: 0, h: 84 }, badger: { ref: 0, h: 36 }, moose: { ref: 4, h: 165 }, reindeer: { ref: 4, h: 150 },
-  kingfisher: { ref: 1, h: 20 }, owl: { ref: 1, h: 30 }, snowyowl: { ref: 1, h: 32 },
 };
 
 
