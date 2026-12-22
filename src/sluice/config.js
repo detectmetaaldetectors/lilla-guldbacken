@@ -103,7 +103,8 @@ export const SLUICE = {
     cleanup: {
       dustInMesh: 0.3, // deel van het gevangen stof dat in het gaas zit; de rest zit in de mat
       spillAngle: 8, // tot en met deze hoek (graden) morst er niets bij het tillen
-      spillRange: 30, // zoveel graden daarboven morst alles in één seconde
+      spillRange: 30, // zoveel graden daarboven morst bijna alles in één seconde
+      spillMost: 0.999, // deel dat er per seconde hooguit af valt
     },
   },
 };

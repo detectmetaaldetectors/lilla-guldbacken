@@ -64,9 +64,12 @@ export function startLift(session) {
   session.phase = 'lifting';
 }
 
-/** Hoeveel hele stuks er van `count` afvallen; wat overblijft staat in de restteller. */
+/**
+ * Hoeveel hele stuks er van `count` afvallen. De restteller is wat er eigenlijk al af was: dat telt bij wat er nog
+ * ligt niet mee, zodat veel kleine stappen hetzelfde geven als één grote.
+ */
 function fallOff(rest, key, count, share) {
-  const total = rest[key] + count * share;
+  const total = rest[key] + Math.max(0, count - rest[key]) * share;
   const n = Math.min(count, Math.floor(total));
   rest[key] = n === count ? 0 : total - n;
   return n;
@@ -76,7 +79,8 @@ function fallOff(rest, key, count, share) {
 export function liftStep(session, { tilt, roll, overBucket, dt }) {
   const angle = Math.max(Math.abs(tilt), Math.abs(roll));
   if (angle <= RULES.spillAngle) return;
-  const share = Math.min(1, (angle - RULES.spillAngle) / RULES.spillRange) * dt;
+  const perSecond = Math.min(RULES.spillMost, (angle - RULES.spillAngle) / RULES.spillRange);
+  const share = 1 - (1 - perSecond) ** dt;
   for (const component of SPILLING) {
     const part = session.parts[component];
     const rest = session.spillRest[component];

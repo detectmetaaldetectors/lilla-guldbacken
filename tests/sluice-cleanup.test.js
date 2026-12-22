@@ -6,7 +6,8 @@ import { assertConserved, countByType, totals } from '../src/sluice/ledger.js';
 import {
   createSession, apply, tick, serialize, restore, placesOf, inputOf,
 } from '../src/sluice/session.js';
-import { COMPONENTS, takePortion } from '../src/sluice/cleanup.js';
+import { bedState } from '../src/sluice/sediment.js';
+import { COMPONENTS, liftStep, takePortion } from '../src/sluice/cleanup.js';
 
 const LOC = Object.keys(LOCATIONS)[0];
 const SITE = { depth: 0.2, speed: 0.8, drop: 0.05 };
@@ -158,9 +159,10 @@ test('scheef tillen naast de emmer is een geboekt verlies dat in het concentraat
 test('scheef tillen boven de emmer kost niets', () => {
   const s = lifted();
   const grains = partsBulk(s);
-  must(s, { type: 'lift', tilt: 0, roll: 90, overBucket: true, dt: 1 }); // ver genoeg om alles te laten vallen
-  assert.equal(sum(s.parts.channel.bulk) + sum(s.parts.riffles.bulk), 0);
-  assert.equal(s.parts.channel.finds.length + s.parts.riffles.finds.length, 0);
+  must(s, { type: 'lift', tilt: 0, roll: 90, overBucket: true, dt: 1 }); // ver genoeg om bijna alles te laten vallen
+  for (const { bulk, finds } of [s.parts.channel, s.parts.riffles]) {
+    assert.ok(BULK.every((key) => bulk[key] <= 1) && finds.length <= 1); // hooguit de laatste blijft hangen
+  }
   play(s, { type: 'endLift' }, ...ALL_SIDES, FINISH);
   assert.equal(s.spilled.parcels + sum(s.spilled.bulk), 0);
   assert.equal(sum(s.concentrate.bulk), grains);
@@ -171,9 +173,29 @@ test('ook in heel kleine stapjes morst er wat, in hele korrels', () => {
   const grains = partsBulk(s);
   for (let i = 0; i < 120; i++) must(s, { type: 'lift', tilt: 14, roll: 0, overBucket: false, dt: 1 / 60 });
   const gone = sum(s.spilled.bulk);
-  assert.ok(Math.abs(gone / grains - (1 - (1 - 0.2 / 60) ** 120)) < 0.02, `${gone} van ${grains}`);
+  assert.ok(Math.abs(gone / grains - (1 - 0.8 ** 2)) < 0.02, `${gone} van ${grains}`);
   assert.equal(partsBulk(s) + gone, grains);
   assert.ok(BULK.every((key) => Number.isInteger(s.spilled.bulk[key])));
+});
+
+test('hoeveel er morst hangt niet af van de grootte van de stapjes', () => {
+  for (const tilt of [10, 14, 20, 33, 60]) {
+    const held = { tilt, roll: 0, overBucket: false };
+    const once = lifted();
+    liftStep(once, { ...held, dt: 2 }); // een opdracht duurt hooguit 1 s, de rekenregel zelf niet
+    for (const [steps, dt] of [[2, 1], [20, 0.1], [120, 1 / 60]]) {
+      const s = lifted();
+      for (let i = 0; i < steps; i++) must(s, { type: 'lift', ...held, dt });
+      assert.ok(s.spilled.parcels > 0 || tilt < 20);
+      for (const component of ['channel', 'riffles']) {
+        for (const key of BULK) {
+          const [a, b] = [s.parts[component].bulk[key], once.parts[component].bulk[key]];
+          assert.ok(Math.abs(a - b) <= 1, `${tilt} graden, ${steps} stappen, ${component} ${key}: ${a} en ${b}`);
+        }
+        assert.deepEqual(s.parts[component].finds, once.parts[component].finds, `${tilt} graden, ${steps} stappen`);
+      }
+    }
+  }
 });
 
 test('elke kant geeft zijn helft één keer af', () => {
@@ -231,6 +253,38 @@ test('wat achterbleef ligt bij de volgende keer weer in de goot', () => {
   assert.ok(left.some((id) => again.includes(id)));
   assert.ok(!event.concentrate.finds.some(({ id }) => again.includes(id)));
   assert.ok(viaJson(s));
+});
+
+test('de hoop bij de uitloop blijft achter als een nieuwe ronde begint', () => {
+  const s = play(cleaning(), ...ALL_SIDES, FINISH, { type: 'takeConcentrate' });
+  const pile = { ...s.bed.tailings };
+  const cleared = { ...s.bed.tailingsCleared };
+  const lost = structuredClone(s.lost);
+  assert.ok(bedState(s.bed).outletBlock > 0);
+  must(s, { type: 'place', site: SITE });
+  assert.equal(bedState(s.bed).outletBlock, 0);
+  for (const key of BULK) assert.equal(s.bed.tailingsCleared[key], cleared[key] + pile[key], key);
+  assert.deepEqual(s.lost, lost);
+  assert.ok(viaJson(s));
+});
+
+test('tot het voeren mag de goot met zijn resten nog naar een andere plek', () => {
+  const s = play(withoutMat(), { type: 'takeConcentrate' }, { type: 'place', site: SITE });
+  const pockets = structuredClone(s.bed.pockets);
+  assert.ok(pockets[0].finds.length > 0);
+  const other = { depth: 0.3, speed: 0.5, drop: 0.03 };
+  must(s, { type: 'place', site: other });
+  assert.deepEqual(s.site, other);
+  assert.deepEqual(s.bed.pockets, pockets);
+  tick(s, 30); // ook als het water al even stroomde
+  const grains = boxBulk(s) + sum(s.bed.tailings) + sum(s.bed.tailingsCleared);
+  must(s, { type: 'place', site: SITE });
+  assert.equal(boxBulk(s) + sum(s.bed.tailingsCleared), grains);
+  play(s, { type: 'confirmSetup' }, { type: 'collect', pans: 1 }, { type: 'startFeeding' }, { type: 'scoop' }, { type: 'pour', rate: 250 });
+  tick(s, 5);
+  refused(s, { type: 'place', site: other });
+  play(s, { type: 'pour', rate: 0 }, { type: 'stopFeeding' });
+  refused(s, { type: 'place', site: other });
 });
 
 test('achtergebleven grind vult de vakken van voren af aan, de rest komt op de inloop', () => {

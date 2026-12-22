@@ -186,8 +186,9 @@ const COMMANDS = {
     phases: ['idle', 'placing', 'adjusting'],
     run(session, { site }) {
       if (!isSite(site)) return 'Op deze plek kan de goot niet staan.';
-      const { cells, pockets } = session.bed;
-      if (session.parcels.length > 0 || [...cells, ...pockets].some((c) => grainsOf(c) > 0)) return 'Er ligt nog grind in de goot.';
+      // In deze fasen is er deze ronde nog niets gevoerd: wat er in de goot ligt is een restant en verhuist mee.
+      // De hoop bij de uitloop blijft op de oude plek achter.
+      clearOutlet(session.bed);
       session.site = pickSite(site);
       session.flow = newFlowState();
       returnResidue(session);
