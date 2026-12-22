@@ -2,6 +2,7 @@
 // (met licht voor ochtend, avond en nacht eroverheen); anders tekenen we het nog in SVG.
 import { art, findImg } from './art.js';
 import { lightFor } from './titlefx.js';
+import { SIT_SPOT } from './sceneplaces.js';
 
 const SKY = [
   [0.0, '#f3a97f', '#fde0c2'],
@@ -98,17 +99,17 @@ function aurora(alpha, u) {
 
 /* ---- geschilderde plekken ---- */
 // view: welk stuk van het (900x900) schilderij in de strook past, zonder de pan in het water.
-// win: verlichte ramen voor de avond. cat: plek van Kanelbulle (onderkant midden, hoogte).
+// win: verlichte ramen voor de avond. De plek van Kanelbulle staat in SIT_SPOT (sceneplaces.js).
 const PAINTED = {
-  adelfors: { img: 'loc-adelfors', view: [0, 0, 900, 280], win: [[568, 100, 9], [655, 155, 11]], cat: [628, 252, 64] },
-  falun: { img: 'loc-falun', view: [0, 0, 900, 330], win: [[175, 135, 8], [225, 135, 8], [300, 96, 9], [300, 136, 9], [360, 136, 8], [405, 140, 8], [612, 125, 9], [705, 185, 9]], cat: [668, 306, 62] },
-  lannavaara: { img: 'loc-lannavaara', view: [0, 30, 900, 340], win: [[631, 186, 8], [698, 186, 8]], aurora: true, sky: 120, cat: [756, 344, 60] },
-  kiruna: { img: 'loc-kiruna', view: [0, 60, 900, 340], win: [[652, 321, 7], [436, 330, 5], [531, 326, 5], [582, 324, 5]], aurora: true, sky: 150, cat: [742, 392, 58] },
+  adelfors: { img: 'loc-adelfors', view: [0, 0, 900, 280], win: [[568, 100, 9], [655, 155, 11]] },
+  falun: { img: 'loc-falun', view: [0, 0, 900, 330], win: [[175, 135, 8], [225, 135, 8], [300, 96, 9], [300, 136, 9], [360, 136, 8], [405, 140, 8], [612, 125, 9], [705, 185, 9]] },
+  lannavaara: { img: 'loc-lannavaara', view: [0, 30, 900, 340], win: [[631, 186, 8], [698, 186, 8]], aurora: true, sky: 120 },
+  kiruna: { img: 'loc-kiruna', view: [0, 60, 900, 340], win: [[652, 321, 7], [436, 330, 5], [531, 326, 5], [582, 324, 5]], aurora: true, sky: 150 },
   village: { img: 'loc-village', view: [0, 170, 900, 300], win: [[295, 383, 9], [377, 315, 7], [527, 316, 7], [585, 357, 8], [668, 248, 8], [735, 268, 8]] },
 };
 
 /** Waar Kanelbulle zit op een geschilderde plek: [midden x, onderkant y, hoogte]. */
-export const petSpot = (key) => PAINTED[key]?.cat;
+export const petSpot = (key) => SIT_SPOT[key];
 
 const smooth01 = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
 
@@ -140,7 +141,7 @@ function paintedScene(key, t, petsSvg, live = false) {
   if (lit > 0.05) {
     for (const [wx, wy, r] of P.win) s += `<circle cx="${wx}" cy="${wy}" r="${r * 2}" fill="url(#pw${u})" opacity="${(lit * 0.85).toFixed(3)}" style="mix-blend-mode:screen"/><rect x="${wx - r * 0.6}" y="${wy - r * 0.6}" width="${r * 1.2}" height="${r * 1.2}" fill="#ffd77a" opacity="${(lit * 0.9).toFixed(3)}"/>`;
   }
-  if (P.cat && petsSvg) s += petsSvg(P.cat, night);
+  if (SIT_SPOT[key] && petsSvg) s += petsSvg(SIT_SPOT[key], night);
   return s + '</svg>';
 }
 

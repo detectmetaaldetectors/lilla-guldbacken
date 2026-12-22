@@ -1,0 +1,109 @@
+// De plekken bij de beek: wat er per plek te zien is, waar de dieren lopen en welke voorwerpen
+// uit het schilderij (stam, rots, varens) vóór de dieren staan.
+// Dit bestand gebruikt niets uit de browser, zodat de gegevens met `npm test` te controleren zijn.
+// Maten: dezelfde eenheden als het schilderij (900 breed), zie PAINTED in scenes.js.
+
+// Diepte: hoe ver iets weg staat. Een hoger getal is dichterbij. Een voorwerp verbergt een dier
+// als het voorwerp dichterbij staat dan het dier.
+export const DEPTH = { far: 10, owl: 20, ground: 30, kingfisher: 45, pet: 90 };
+// De dieptes die een voorwerp kan hebben: 25 = achter de loopdieren, maar voor de uil en de eland;
+// 40 = voor de loopdieren; 50 = ook voor de ijsvogel.
+export const COVER_Z = [25, 40, 50];
+
+/** Waar Kanelbulle zit op een geschilderde plek: [midden x, onderkant y, hoogte]. */
+export const SIT_SPOT = { adelfors: [628, 252, 64], falun: [668, 306, 62], lannavaara: [756, 344, 60], kiruna: [742, 392, 58] };
+
+// Per plek: het stuk schilderij dat je ziet (view), waar de zon vandaan komt (sun) en haar stralen
+// (hoek in graden vanaf recht omlaag, lengte, breedte), de mist boven het water, het stukje lucht
+// voor maan en sterren, en de paden van de dieren.
+// ground: [van, naar, schaal, heen-en-terug]; far: de eland in de verte; fly: hoogte van vogels;
+// pet: tot waar de kat en de hond een stukje lopen; first: het dier dat meteen bij het begin langskomt.
+// Elke plek heeft iets eigens: Ädelfors de ijsvogel, de das, stofjes in het zonlicht en vuurvliegjes;
+// Falun de vos, de ree en rook uit de schoorstenen; Lannavaara een kudde rendieren; Kiruna de poolvos,
+// de sneeuwuil, de sneeuwhaas en vallende sterren.
+// cover: de voorwerpen waar dieren achterlangs gaan: naam, diepte (z, zie COVER_Z) en omtrek (pts).
+export const PLACES = {
+  adelfors: {
+    view: [0, 0, 900, 280], sun: [300, -30], rays: [[-34, 360, 90], [-14, 330, 60], [8, 340, 80], [30, 380, 70]],
+    mist: [[380, 228, 300, 26], [640, 205, 220, 20]], sky: [170, 0, 300, 85], stars: 16, moon: [305, 40, 19], forest: true,
+    ground: [[910, 270], [712, 262], 0.5, true], far: [[150, 207], [335, 201], 0.36], fly: [228, 46], pet: [770, 264],
+    motes: [150, 40, 380, 200], fireflies: true, first: 'kingfisher',
+    animals: ['squirrel', 'hare', 'moose', 'kingfisher', 'badger', 'owl'],
+    cover: [],
+  },
+  falun: {
+    view: [0, 0, 900, 330], sun: [240, -40], rays: [[-30, 380, 90], [-8, 360, 70], [16, 390, 80], [36, 420, 70]],
+    mist: [[420, 288, 320, 28], [300, 225, 240, 20]], sky: [170, 0, 360, 70], stars: 16, moon: [255, 32, 18], forest: true,
+    ground: [[910, 304], [650, 288], 0.5, true], far: [[455, 214], [585, 208], 0.32], fly: [296, 50], pet: [806, 302],
+    smoke: [[336, 34], [679, 50]], first: 'fox',
+    animals: ['squirrel', 'hare', 'moose', 'fox', 'roe', 'owl'],
+    cover: [],
+  },
+  lannavaara: {
+    view: [0, 30, 900, 340], sun: [40, 60], rays: [], mist: [[300, 250, 360, 26], [650, 300, 300, 24]],
+    sky: [0, 30, 900, 95], stars: 46, moon: [420, 72, 16], aurora: true,
+    ground: [[910, 300], [-10, 338], 0.5, false], far: [[120, 224], [330, 219], 0.27], fly: [0, 95], pet: [585, 338], first: 'reindeer',
+    animals: ['hare', 'reindeer', 'owl'],
+    cover: [],
+  },
+  kiruna: {
+    view: [0, 60, 900, 340], sun: [10, 190], rays: [], mist: [[500, 372, 380, 26], [220, 330, 280, 22]],
+    sky: [0, 60, 900, 90], stars: 46, moon: [735, 112, 16], aurora: true,
+    ground: [[910, 362], [-10, 378], 0.5, false], far: [[140, 333], [325, 328], 0.32], fly: [0, 120], pet: [585, 392],
+    meteors: true, first: 'arcticfox',
+    animals: ['snowhare', 'arcticfox', 'snowyowl', 'moose'],
+    cover: [],
+  },
+};
+
+// PAINT: hoe hoog elk geschilderd dier in het landschap is, in eenheden van het schilderij (de zittende
+// kat is ongeveer 64 hoog), en welk plaatje (ref) die maat bepaalt. Zie SIZES in scenelife.js.
+export const PAINT = {
+  squirrel: { ref: 2, h: 28 }, hare: { ref: 2, h: 48 }, snowhare: { ref: 2, h: 48 }, fox: { ref: 2, h: 60 }, arcticfox: { ref: 2, h: 54 },
+  roe: { ref: 0, h: 84 }, badger: { ref: 0, h: 36 }, moose: { ref: 4, h: 165 }, reindeer: { ref: 4, h: 150 },
+  kingfisher: { ref: 1, h: 20 }, owl: { ref: 1, h: 30 }, snowyowl: { ref: 1, h: 32 },
+};
+
+const FAR = ['moose', 'reindeer'];
+const OWLS = ['owl', 'snowyowl'];
+
+/** Hoe ver een dier weg is (zie DEPTH). */
+export function depthOf(kind) {
+  if (FAR.includes(kind)) return DEPTH.far;
+  if (OWLS.includes(kind)) return DEPTH.owl;
+  if (kind === 'kingfisher') return DEPTH.kingfisher;
+  if (kind === 'cat' || kind === 'dog') return DEPTH.pet;
+  return DEPTH.ground;
+}
+
+/** De voorwerpen van een plek die dichterbij staan dan diepte z (en een dier op die diepte dus verbergen). */
+export function coversOver(P, z) {
+  return (P.cover || []).filter((c) => c.z > z);
+}
+
+/** Ligt het punt (x, y) binnen de omtrek pts? */
+export function inside(pts, x, y) {
+  let hit = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i]; const [xj, yj] = pts[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) hit = !hit;
+  }
+  return hit;
+}
+
+/** Zit het punt (x, y) voor dit dier achter een voorwerp? */
+export function hiddenAt(P, kind, x, y) {
+  return coversOver(P, depthOf(kind)).some((c) => inside(c.pts, x, y));
+}
+
+/**
+ * De route van een dier op een plek: de lijn waarover het loopt (from, to) en hoe hoog het dier daar is (h).
+ * Bij loopdieren is de lijn waar de voeten staan; bij vogels vliegt het midden van het dier over de lijn.
+ */
+export function bodyOf(P, kind) {
+  const [vx, , vw] = P.view; const h = PAINT[kind].h;
+  if (OWLS.includes(kind)) { const y = P.sky[1] + 0.675 * P.sky[3]; return { from: [vx, y], to: [vx + vw, y], h }; }
+  if (kind === 'kingfisher') return { from: [vx, P.fly[0]], to: [vx + vw, P.fly[0]], h };
+  if (FAR.includes(kind)) return { from: P.far[0], to: P.far[1], h: h * P.far[2] * (kind === 'reindeer' ? 1.1 : 1) };
+  return { from: P.ground[0], to: P.ground[1], h: (h * P.ground[2]) / 0.5 };
+}
