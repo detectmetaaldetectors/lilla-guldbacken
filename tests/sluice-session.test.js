@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { SLUICE, BULK, BUCKET_PANS } from '../src/sluice/config.js';
 import { LOCATIONS } from '../src/data.js';
 import { assertConserved } from '../src/sluice/ledger.js';
+import { makeRng } from '../src/sluice/rng.js';
+import { computeFlow } from '../src/sluice/flow.js';
+import { bedState, stepSediment } from '../src/sluice/sediment.js';
 import {
   PHASES, createSession, apply, tick, serialize, restore, placesOf, inputOf,
 } from '../src/sluice/session.js';
@@ -41,11 +44,18 @@ function refused(s, command) {
 
 /** Laat de tijd lopen en controleert elke 30 stappen de boekhouding. */
 function run(s, steps) {
+  const seen = { captured: 0, released: 0, lost: 0, moved: false };
   for (let left = steps; left > 0; left -= SECOND) {
-    tick(s, Math.min(SECOND, left));
+    const now = tick(s, Math.min(SECOND, left));
+    for (const key of ['captured', 'released', 'lost']) seen[key] += now[key];
+    seen.moved ||= now.moved;
     check(s);
   }
+  return seen;
 }
+
+/** Zoveel pakketjes gingen er ooit de goot in: wat er nog ligt en wat verloren is. */
+const fedFinds = (s) => s.parcels.length + s.lost.parcels;
 
 function play(s, script) {
   for (const step of script) {
@@ -190,6 +200,8 @@ test('herstellen van kapotte gegevens geeft null', () => {
     'halve korrels': (d) => { d.bed.tailings.light = 0.5; },
     'te vol vak': (d) => { d.bed.pockets[0].light = SLUICE.pockets.capacity + 1; },
     'cel te weinig': (d) => { d.bed.cells.pop(); },
+    'onbekende vondst verloren': (d) => { d.lost.tailings.diamant = 1; },
+    'te veel pakketjes verloren': (d) => { d.lost.parcels += 1; },
     'restteller te groot': (d) => { d.bed.rest[0].light = 1; },
     'gieten zonder schep': (d) => { d.scoop = null; },
     'te snel gieten': (d) => { d.pour.rate = 601; },
@@ -204,7 +216,7 @@ test('herstellen van kapotte gegevens geeft null', () => {
   }
 
   // elk veld dat ontbreekt of leeg is, ook dieper
-  const parts = (d) => [d, d.site, d.setup, d.flow, d.batch, d.batch.bulk, d.scoop, d.pour, d.rejects, d.bed, d.bed.cells[0], d.bed.pockets[0]];
+  const parts = (d) => [d, d.site, d.setup, d.flow, d.batch, d.batch.bulk, d.scoop, d.pour, d.rejects, d.lost, d.bed, d.bed.cells[0], d.bed.pockets[0]];
   parts(good).forEach((part, i) => {
     for (const key of Object.keys(part)) {
       const missing = structuredClone(good);
@@ -244,7 +256,7 @@ test('opdrachten in de verkeerde fase worden geweigerd en veranderen niets', () 
   refused(s, { type: 'classify', sieve: 'theezeef' });
   must(s, { type: 'startFeeding' });
 
-  refused(s, { type: 'classify', sieve: 'none' });
+  refused(s, { type: 'startFeeding' });
   refused(s, { type: 'pour', rate: 10 }); // niets in de schep
   must(s, { type: 'scoop' });
   refused(s, { type: 'scoop' }); // de schep is al vol
@@ -332,7 +344,7 @@ test('de hele emmer gaat schep voor schep de goot in, zonder verschil in korrels
     assert.equal(grainsIn(s), total);
   }
   assert.equal(s.batch.finds.length, 0);
-  assert.equal(s.parcels.length, finds);
+  assert.equal(fedFinds(s), finds);
 
   // lege emmer: scheppen en gieten voegen niets toe
   refused(s, { type: 'scoop' });
@@ -340,7 +352,7 @@ test('de hele emmer gaat schep voor schep de goot in, zonder verschil in korrels
   must(s, { type: 'pour', rate: 0 });
   run(s, 60);
   assert.equal(grainsIn(s), total);
-  assert.equal(s.parcels.length, finds);
+  assert.equal(fedFinds(s), finds);
 });
 
 test('gieten volgt het tempo, mengt gelijkmatig en spreidt de vondsten over de schep', () => {
@@ -357,7 +369,7 @@ test('gieten volgt het tempo, mengt gelijkmatig en spreidt de vondsten over de s
     const poured = 250 - sum(s.scoop.bulk);
     assert.ok(Math.abs(poured - 40 * second) <= 1, `${poured} korrels na ${second} s`);
     for (const key of BULK) assert.ok(Math.abs(full[key] - s.scoop.bulk[key] - (full[key] * poured) / 250) <= 1.5, key);
-    assert.ok(Math.abs(s.parcels.length - (count * poured) / 250) <= 0.5);
+    assert.ok(Math.abs(fedFinds(s) - (count * poured) / 250) <= 0.5);
   }
   // ook een tempo van minder dan één korrel per stap komt uit, al wordt het elke stap opnieuw doorgegeven
   const slow = play(fresh(), [...TO_FEEDING, { type: 'scoop' }]);
@@ -385,13 +397,107 @@ test('een volgende emmer mag pas als alles op is, en krijgt nieuwe nummers', () 
     play(s, [{ type: 'pour', rate: 600 }, 30]);
   }
   const first = inputOf(s).reduce((total, f) => total + f.count, 0);
-  const highest = Math.max(...s.parcels.map((p) => p.id), ...s.rejects.finds.map((f) => f.id));
+  const highest = s.lastFindId;
+  assert.ok(highest >= Math.max(...s.parcels.map((p) => p.id), ...s.rejects.finds.map((f) => f.id)));
   must(s, { type: 'collect', pans: 1 });
   assert.ok(inputOf(s).reduce((total, f) => total + f.count, 0) > first);
   assert.ok(s.batch.finds.every((f) => f.id > highest));
   assert.deepEqual(s.rejects, rejected);
   play(s, [{ type: 'scoop' }, { type: 'pour', rate: 600 }, 60]);
   assert.ok(viaJson(s));
+});
+
+test('een volgende emmer mag je tijdens het voeren en doorspoelen klaarmaken, tot de eerste schep', () => {
+  const PREPARE = [{ type: 'wet', amount: 0.8 }, { type: 'breakClay' }, { type: 'classify', sieve: 'sieve' }];
+  for (const phase of ['feeding', 'rinsing']) {
+    const s = play(fresh(), TO_FEEDING);
+    while (sum(s.batch.bulk) > 0) {
+      play(s, [{ type: 'scoop' }]);
+      for (const command of PREPARE) refused(s, command); // deze emmer is al aangebroken
+      play(s, [{ type: 'pour', rate: 600 }, 30]);
+    }
+    for (const command of PREPARE) refused(s, command); // en nu is hij op
+    if (phase === 'rinsing') must(s, { type: 'stopFeeding' });
+    must(s, { type: 'collect', pans: 2 });
+    const stuck = s.batch.finds.filter((f) => f.inClay).length;
+    play(s, PREPARE);
+    assert.equal(s.phase, phase);
+    assert.ok(s.batch.finds.filter((f) => f.inClay).length < stuck);
+    assert.equal(s.batch.bulk.gravel, 0);
+    assert.ok(s.rejects.gravel > 0);
+    assert.ok(viaJson(s));
+    if (phase === 'rinsing') must(s, { type: 'resumeFeeding' });
+    must(s, { type: 'scoop' });
+    assert.equal(sum(s.scoop.bulk), 250);
+    assert.equal(s.scoop.bulk.gravel, 0);
+    for (const command of PREPARE) refused(s, command);
+    must(s, { type: 'stopFeeding' });
+    for (const command of PREPARE) refused(s, command);
+  }
+});
+
+// een steile, snelle goot waar vondsten uit wegspoelen
+const STEEP = [
+  { type: 'place', site: { depth: 0.4, speed: 2, drop: 0.12 } }, { type: 'setHeights', zUp: -0.05, zDown: -0.05 }, { type: 'setBallast', on: true },
+  { type: 'confirmSetup' }, { type: 'collect', pans: 1 }, { type: 'startFeeding' }, { type: 'scoop' }, { type: 'pour', rate: 600 }, 13, { type: 'scoop' }, { type: 'pour', rate: 600 }, 13, { type: 'stopFeeding' },
+];
+
+test('verloren vondsten opgeteld bewaren verandert niets aan wat er nog in de goot ligt', () => {
+  const s = play(fresh(), STEEP);
+  // hetzelfde water en sediment, maar dan met alle verloren vondsten nog als pakketje in de lijst
+  const { bed, parcels, flow } = structuredClone(s);
+  const rng = makeRng(s.rng);
+  const lostBefore = s.lost.parcels;
+  const tally = { ...s.lost.tailings };
+  for (let i = 0; i < 900; i++) {
+    const field = computeFlow(flow, s.setup, s.site, { ...bedState(bed), scoopBlock: 0 }, SLUICE.TICK);
+    stepSediment(bed, parcels, field, rng, SLUICE.TICK);
+  }
+  run(s, 900);
+  const gone = parcels.filter((p) => p.where === 'tailings');
+  assert.ok(gone.length > 0 && s.parcels.length > 0);
+  assert.deepEqual(s.parcels, parcels.filter((p) => p.where !== 'tailings'));
+  assert.deepEqual(s.bed, bed);
+  assert.equal(s.rng, rng.state);
+  assert.equal(s.lost.parcels - lostBefore, gone.length);
+  for (const { type, count } of gone) tally[type] = (tally[type] ?? 0) + count;
+  assert.deepEqual(s.lost.tailings, tally);
+});
+
+test('de tijd vertelt wat er gebeurde: gevangen, losgeraakt, verloren en of er iets onderweg was', () => {
+  const nothing = { captured: 0, released: 0, lost: 0, moved: false };
+  const s = fresh();
+  assert.deepEqual(tick(s, 50), nothing);
+  play(s, TO_PREPARING.slice(0, 3));
+  assert.deepEqual(tick(s, 50), nothing); // wel water, nog geen grind
+  play(s, [{ type: 'confirmSetup' }, { type: 'collect', pans: 1 }, { type: 'startFeeding' }]);
+  assert.deepEqual(tick(s, 0), nothing);
+
+  const steep = fresh();
+  const seen = { captured: 0, released: 0, lost: 0 };
+  let moved = false;
+  for (const step of [...STEEP, 900]) {
+    if (typeof step !== 'number') { must(steep, step); continue; }
+    const now = run(steep, step);
+    for (const key of Object.keys(seen)) seen[key] += now[key];
+    moved ||= now.moved;
+  }
+  assert.equal(moved, true);
+  assert.ok(seen.lost > 0 && seen.captured > 0);
+  assert.equal(seen.lost, steep.lost.parcels);
+  assert.equal(seen.captured - seen.released, steep.parcels.filter((p) => p.where === 'pocket').length);
+  must(steep, { type: 'beginLift' });
+  assert.deepEqual(tick(steep, 50), nothing);
+
+  // in één keer of stap voor stap telt hetzelfde op
+  const [once, apart] = [play(fresh(), STEEP), play(fresh(), STEEP)];
+  const total = { ...nothing };
+  for (let i = 0; i < 200; i++) {
+    const now = tick(apart);
+    for (const key of ['captured', 'released', 'lost']) total[key] += now[key];
+    total.moved ||= now.moved;
+  }
+  assert.deepEqual(tick(once, 200), total);
 });
 
 test('buiten de fasen met stromend water doet de tijd niets', () => {
@@ -433,6 +539,13 @@ test('zonder ballast schuift een scheve goot weg, met ballast blijft hij liggen'
 test('na 10 minuten voeren past de sessie in 60 kB', (t) => {
   const s = play(fresh(), [...TO_PREPARING, { type: 'collect', pans: 6 }, { type: 'startFeeding' }]);
   let buckets = 1;
+  let halfway;
+  // de omvang zonder de rijtjes van vondsten die er nu zijn
+  const frame = () => {
+    const saved = serialize(s);
+    for (const pocket of saved.bed.pockets) pocket.finds = [];
+    return JSON.stringify({ ...saved, parcels: [], batch: null, scoop: null }).length;
+  };
   for (let second = 0; second < 600; second++) {
     if (!s.scoop) {
       if (sum(s.batch.bulk) === 0) { must(s, { type: 'collect', pans: 6 }); buckets++; }
@@ -441,9 +554,14 @@ test('na 10 minuten voeren past de sessie in 60 kB', (t) => {
     }
     if (second % 60 === 59) must(s, { type: 'clearOutlet', tx: `vrij-${second}` });
     run(s, SECOND);
+    if (second === 299) halfway = frame();
   }
   const size = Buffer.byteLength(JSON.stringify(serialize(s)));
-  t.diagnostic(`${size} bytes na ${buckets} emmers en ${s.parcels.length} vondsten in de goot`);
+  t.diagnostic(`${size} bytes na ${buckets} emmers en ${s.parcels.length} vondsten in de goot, ${s.lost.parcels} verloren; zonder vondsten ${halfway} en ${frame()}`);
+  assert.equal(s.parcels.length, s.parcels.filter((p) => p.where === 'transit' || p.where === 'pocket').length);
+  assert.equal(serialize(s).parcels.length, s.parcels.length);
+  assert.ok(s.lost.parcels > 0);
+  assert.ok(Math.abs(frame() - halfway) < 500, 'de rest groeit niet mee met het aantal emmers');
   assert.ok(buckets > 1);
   assert.ok(size < 60000, `${size} bytes`);
   assert.ok(viaJson(s));
