@@ -1,0 +1,94 @@
+// Alle getallen van de goudwasgoot op één plek. Eenheden: meters, seconden, m/s, kg/m³.
+// Zand en grind tellen in hele "korrels". De getallen onder `tuning` zijn een begin-afstelling.
+
+export const BULK = ['light', 'heavy', 'gravel', 'clay'];
+export const PAN_UNITS = 1000; // korrels per pan-inhoud
+export const BUCKET_PANS = 6; // pan-inhouden per emmer
+
+export const SLUICE = {
+  TICK: 1 / 30, // vaste tijdstap
+
+  // de goot zelf; s loopt van de inloop (0) naar de uitloop (length)
+  geometry: {
+    length: 0.90, width: 0.22, wall: 0.05,
+    inletWidth: 0.34, inletTaper: 0.18, // de inloop is breder en loopt over deze lengte toe
+    zones: {
+      mat: [0, 0.18], // inloop met ribbelmat
+      transition: [0.18, 0.24],
+      riffles: [0.24, 0.84], // vangbed
+      outlet: [0.84, 0.90],
+    },
+    riffleCount: 8, riffleSpacing: 0.075, riffleHeight: 0.012,
+    cellLength: 0.02, cells: 45, lanes: 3,
+  },
+
+  // 1 ribbelmat en 8 vakken achter de riffles
+  pockets: { count: 9, capacity: 400 },
+
+  // grenzen van de opstelling; hoeken in graden
+  setup: { rollMax: 6, yawMax: 60, pitchMin: 0, pitchMax: 12 },
+
+  // wat er per pan-inhoud in de emmer komt
+  batch: {
+    bulk: { light: [760, 840], heavy: [40, 80], gravel: [80, 120], clay: [30, 50] },
+    dust: [26, 34],
+    dustPacket: 12, // zoveel stof hooguit in één pakketje
+    inClayChance: 0.25,
+    wetForBreaking: 0.5, // zo nat moet het zijn om klei te breken
+    breakShare: 0.6, // deel van de vastzittende vondsten dat per keer loskomt
+    breakTimes: 3, // de zoveelste keer komt alles los
+  },
+
+  // zand, grind en klei: dichtheid en korrelmaat
+  classes: {
+    light: { density: 2650, d: 0.0008 },
+    heavy: { density: 5200, d: 0.0004 }, // zwart zand
+    gravel: { density: 2650, d: 0.012 },
+    clay: { density: 1900, d: 0.015 }, // kleiklont
+  },
+
+  // vondsten: shape = vormfactor van de bezinksnelheid; flat = komt eerder in beweging;
+  // oversize = 6 mm of groter en blijft in de zeef liggen
+  finds: {
+    dust: { density: 19300, d: 0.0001, shape: 0.4, flat: true },
+    grain: { density: 19300, d: 0.001, shape: 1 },
+    flake: { density: 19300, d: 0.002, shape: 0.5, flat: true },
+    picker: { density: 19300, d: 0.004, shape: 1 },
+    nugget: { density: 19300, d: 0.008, shape: 1, oversize: true },
+    garnet: { density: 4000, d: 0.006, shape: 1, oversize: true },
+    quartz: { density: 2650, d: 0.007, shape: 1, oversize: true },
+    amethyst: { density: 2650, d: 0.007, shape: 1, oversize: true },
+    copper: { density: 4200, d: 0.008, shape: 1, oversize: true },
+    magnetite: { density: 5200, d: 0.008, shape: 1, oversize: true },
+    fossil: { density: 2700, d: 0.010, shape: 1, oversize: true },
+    coin: { density: 8900, d: 0.007, shape: 1, oversize: true },
+    bead: { density: 2500, d: 0.006, shape: 1, oversize: true },
+    meteorite: { density: 7800, d: 0.009, shape: 1, oversize: true },
+  },
+
+  tuning: {
+    // stroming
+    flow: {
+      inletDivertGain: 0.5, // omleidstenen: tot zoveel hoger water op de inlooprand
+      weir: 0.34, speedGain: 0.9, headGain: 0.35, scoopBlockGain: 0.75,
+      gravity: 9.81,
+      response: 0.6, // tijdconstante waarmee het debiet bijtrekt
+      surge: 0.5, // tijd waarin opgehoopt water wegloopt
+      manning: 0.035, minSlope: 0.004,
+      outletBlockGain: 2.5, tailwaterGain: 0.6,
+      bedBase: 0.2, bedFill: 0.25, bedDeep: 0.6, bedDeepRiffles: 4,
+      driftSpeed: 1.2, driftRoll: 4, // zonder ballast schuift de goot hierboven weg
+    },
+    // sediment
+    sediment: {
+      waterDensity: 1000, viscosity: 0.001, drag: 1.0,
+      thetaC: 0.05, thetaCFlat: 0.035,
+      carry: { light: 0.6, heavy: 0.35, gravel: 0.15, clay: 0.15 }, // deel van de watersnelheid
+      crowding: 150, // lading in een cel waarbij het vangen halveert
+      release: 0.8,
+      goldExposureGain: 0.5, goldExposureBase: 0.1, heavyExposure: 0.6, lightExposure: 1,
+      tailingsFull: 6000, // korrels waarbij de uitloop helemaal dicht zit
+      clayBreakRate: 0.02, // kans per seconde dat een klont in stromend water breekt
+    },
+  },
+};
