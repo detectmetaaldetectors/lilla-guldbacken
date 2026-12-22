@@ -1,0 +1,165 @@
+#!/usr/bin/env node
+// Laat zien wat goede en slechte techniek met de goudwasgoot oplevert: speelt per scenario hele rondes
+// en drukt af waar het goud, het stof en het zand gemiddeld terechtkomen.
+//
+// Gebruik: node tools/sluice-report.mjs [--seeds N] [--pans N]
+import { pathToFileURL } from 'node:url';
+import { SLUICE, BUCKET_PANS } from '../src/sluice/config.js';
+import { createSession, apply, tick, placesOf, inputOf } from '../src/sluice/session.js';
+import { bedState } from '../src/sluice/sediment.js';
+import { COMPONENTS, SIDES } from '../src/sluice/cleanup.js';
+
+const LOC = 'adelfors';
+export const Z_DOWN = -0.008; // de uitloop net onder het beekwater
+const RINSE_SECONDS = 30;
+const COARSE_GOLD = ['grain', 'flake', 'picker', 'nugget'];
+const DUST = ['dust'];
+
+// zo hoort het; elk scenario verandert er één ding aan
+const GOOD = {
+  pitch: 5, // helling in graden
+  zUp: -0.03, roll: 0, divert: 0,
+  prepare: true, // nat maken en de klei breken
+  sieve: 'sieve',
+  rate: 60, // korrels per seconde
+  pile: 0, // hoop bij de uitloop aan het begin, als deel van een hoop die alles dichtzet
+  lift: { tilt: 0, overBucket: true, seconds: 2 },
+};
+
+const SCENARIOS = {
+  'goed afgesteld': {},
+  'te vlak': { pitch: 2 },
+  'te steil': { pitch: 10 },
+  'te weinig water': { zUp: -0.008 },
+  'te veel water': { zUp: -0.045, divert: 1 },
+  scheef: { roll: 5 },
+  'uitloop verstopt': { pile: 0.8 },
+  overladen: { rate: 600 },
+  ongezeefd: { sieve: 'none' },
+  'droog en ongebroken': { prepare: false },
+  'slordig getild': { lift: { tilt: 25, overBucket: false, seconds: 3 } },
+};
+
+function must(session, command) {
+  const result = apply(session, command);
+  if (!result.ok) throw new Error(`${command.type}: ${result.reason}`);
+  return result;
+}
+
+const unitsOf = (finds, types) => finds.reduce((sum, f) => sum + (!types || types.includes(f.type) ? f.count : 0), 0);
+const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
+/** Percentage, of null als er niets was om een deel van te nemen. */
+const percent = (part, whole) => (whole > 0 ? (100 * part) / whole : null);
+
+/** De werkplek met precies zoveel verval dat de goot met de inloop op `zUp` onder de helling `pitch` (graden) ligt. */
+export function siteFor({ pitch, zUp }) {
+  const drop = SLUICE.geometry.length * Math.sin((pitch * Math.PI) / 180) - zUp + Z_DOWN;
+  return { depth: 0.12, speed: 0.6, drop };
+}
+
+/** Speelt één hele ronde en geeft de kolommen van het rapport. */
+function playRound(way, seed, pans) {
+  const site = siteFor(way);
+  const s = createSession({ id: 'rapport', loc: LOC, seed, site });
+  must(s, { type: 'place', site });
+  must(s, { type: 'setHeights', zUp: way.zUp, zDown: Z_DOWN });
+  must(s, { type: 'setRoll', roll: way.roll });
+  must(s, { type: 'setDivert', divert: way.divert });
+  must(s, { type: 'setBallast', on: true });
+  must(s, { type: 'confirmSetup' });
+
+  must(s, { type: 'collect', pans });
+  if (way.prepare) {
+    must(s, { type: 'wet', amount: 1 });
+    for (let i = 0; i < SLUICE.batch.breakTimes; i++) must(s, { type: 'breakClay' });
+  }
+  must(s, { type: 'classify', sieve: way.sieve });
+  const sandFed = s.batch.bulk.light;
+
+  // De enige ingreep buiten de opdrachten om: een hoop zand die er van eerder werk al lag.
+  const pile = Math.round(way.pile * SLUICE.tuning.sediment.tailingsFull);
+  s.bed.tailings.light += pile;
+
+  let peakFill = 0;
+  const step = () => {
+    tick(s);
+    peakFill = Math.max(peakFill, mean(bedState(s.bed).fill));
+  };
+  must(s, { type: 'startFeeding' });
+  while (apply(s, { type: 'scoop' }).ok) { // tot de emmer leeg is
+    must(s, { type: 'pour', rate: way.rate });
+    while (s.scoop) step();
+  }
+  must(s, { type: 'stopFeeding' });
+  for (let i = 0; i < Math.round(RINSE_SECONDS / SLUICE.TICK); i++) step();
+  const sandOut = s.bed.tailings.light + s.bed.tailingsCleared.light - pile;
+
+  must(s, { type: 'beginLift' });
+  const { tilt, overBucket, seconds } = way.lift;
+  for (let i = 0; i < seconds; i++) must(s, { type: 'lift', tilt, roll: 0, overBucket, dt: 1 });
+  must(s, { type: 'endLift' });
+  for (const component of COMPONENTS) for (const side of SIDES) must(s, { type: 'rinse', component, side });
+  if (s.rejects.finds.length > 0) must(s, { type: 'takeRejects' });
+  must(s, { type: 'finishCleanup', id: 'concentraat' });
+  const { concentrate } = must(s, { type: 'takeConcentrate' }).events[0];
+
+  const input = inputOf(s);
+  const { spilled, residue } = placesOf(s);
+  const gold = [...COARSE_GOLD, ...DUST];
+  return {
+    goudGevangenPct: percent(unitsOf(concentrate.finds, COARSE_GOLD), unitsOf(input, COARSE_GOLD)),
+    stofGevangenPct: percent(unitsOf(concentrate.finds, DUST), unitsOf(input, DUST)),
+    zandUitloopPct: percent(sandOut, sandFed),
+    piekVulgraad: 100 * peakFill,
+    gemorstPct: percent(unitsOf(spilled), unitsOf(input)),
+    goudInResiduPct: percent(unitsOf(residue, gold), unitsOf(input, gold)),
+    duurSeconden: s.ticks * SLUICE.TICK, // de tijd loopt hier alleen bij het voeren en naspoelen
+  };
+}
+
+/** Gemiddelde op één decimaal. Een emmer zonder grof goud telt voor die kolom niet mee. */
+function average(values) {
+  const known = values.filter((value) => value !== null);
+  return known.length > 0 ? Math.round(mean(known) * 10) / 10 : 0;
+}
+
+/** Per scenario één rij met gemiddelden over `seeds` emmers van `pans` pannen; elk scenario krijgt dezelfde emmers. */
+export function report({ seeds = 40, pans = BUCKET_PANS } = {}) {
+  return Object.entries(SCENARIOS).map(([scenario, change]) => {
+    const way = { ...GOOD, ...change };
+    const rounds = Array.from({ length: seeds }, (_, i) => playRound(way, i + 1, pans));
+    const columns = Object.keys(rounds[0]).map((key) => [key, average(rounds.map((round) => round[key]))]);
+    return { scenario, ...Object.fromEntries(columns) };
+  });
+}
+
+/** De rijen als tekst, met rechte kolommen. */
+function asTable(rows) {
+  const keys = Object.keys(rows[0]);
+  const lines = [keys, ...rows.map((row) => keys.map((key) => (key === 'scenario' ? row[key] : row[key].toFixed(1))))];
+  const widths = keys.map((_, k) => Math.max(...lines.map((line) => line[k].length)));
+  return lines.map((line) => line.map((text, k) => (k === 0 ? text.padEnd(widths[k]) : text.padStart(widths[k]))).join('  ')).join('\n');
+}
+
+function readOptions(args) {
+  const most = { seeds: Infinity, pans: BUCKET_PANS };
+  const options = {};
+  for (let i = 0; i < args.length; i += 2) {
+    const key = args[i].replace(/^--/, '');
+    const value = Number(args[i + 1]);
+    if (!args[i].startsWith('--') || !Object.hasOwn(most, key) || !Number.isInteger(value) || value < 1 || value > most[key]) {
+      throw new Error(`Gebruik: node tools/sluice-report.mjs [--seeds N] [--pans 1-${BUCKET_PANS}]`);
+    }
+    options[key] = value;
+  }
+  return options;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    console.log(asTable(report(readOptions(process.argv.slice(2)))));
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}
