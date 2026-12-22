@@ -3,11 +3,13 @@
 // die af en toe langskomen (eekhoorn, haas, eland in de verte, ijsvogel, uil).
 // De laag staat los van het schilderij eronder: dat wordt bij elke stap opnieuw getekend,
 // deze laag blijft staan, zodat bewegingen niet steeds opnieuw beginnen.
+// De dieren lopen ín het landschap: waar een stam, rots of varen uit het schilderij dichterbij staat
+// dan het dier, wordt het dier daar onzichtbaar gemaakt (een masker per diepte, zie sceneplaces.js).
 // Maten: dezelfde eenheden als het schilderij (900 breed), zie PAINTED in scenes.js.
 import { lightFor } from './titlefx.js';
 import { art } from './art.js';
 import { petSpot } from './scenes.js';
-import { PLACES, PAINT } from './sceneplaces.js';
+import { PLACES, PAINT, DEPTH, depthOf, coversOver } from './sceneplaces.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const TAU = Math.PI * 2;
@@ -67,6 +69,7 @@ const el = (name, attrs = {}, html = '') => {
 };
 
 let L = null; // de ene levende laag die er tegelijk is
+let showCover = false; // testweergave van de voorwerpen aan of uit
 
 function build(host, loc) {
   const P = PLACES[loc];
@@ -127,8 +130,26 @@ function build(host, loc) {
     for (const [cx, cy] of P.smoke) for (let i = 0; i < 3; i++) s += `<circle class="sl-smoke" style="animation-delay:${-i * 2.4}s" cx="${cx}" cy="${cy}" r="10" fill="#f6f3ec"/>`;
     s += '</g>';
   }
-  s += '<g class="sl-animals"></g>';
-  svg.innerHTML = s;
+  // De dieren, per diepte in een eigen groep. Een masker maakt ze onzichtbaar achter de voorwerpen die
+  // dichterbij staan: wit = te zien, zwart (de omtrek van het voorwerp, met een zachte rand) = verborgen.
+  // Er wordt niets over het schilderij heen getekend, dus de kleur van dag en nacht blijft kloppen.
+  const box = `x="${vx}" y="${vy}" width="${vw}" height="${vh}"`;
+  const shape = (c, extra = '') => `<polygon points="${c.pts.map((p) => p.join(',')).join(' ')}"${extra}/>`;
+  let masks = `<filter id="slsoft" filterUnits="userSpaceOnUse" ${box}><feGaussianBlur stdDeviation="1.2"/></filter>`;
+  s += '<g class="sl-animals">';
+  for (const z of [...new Set(Object.values(DEPTH))].sort((a, b) => a - b)) {
+    const over = coversOver(P, z);
+    if (over.length) masks += `<mask id="slm${z}" maskUnits="userSpaceOnUse" ${box}><rect ${box} fill="#fff"/><g filter="url(#slsoft)" fill="#000">${over.map((c) => shape(c)).join('')}</g></mask>`;
+    s += `<g class="sl-depth" data-z="${z}"${over.length ? ` mask="url(#slm${z})"` : ''}></g>`;
+  }
+  s += '</g>';
+  // testweergave (alleen bij npm run dev): de omtrekken gekleurd over het schilderij, zie sceneLifeCover
+  if (import.meta.env.DEV) {
+    const tint = { 25: '#2f7bff', 40: '#ff9a1f', 50: '#ff2f4f' };
+    s += `<g class="sl-cover-debug">${(P.cover || []).map((c) => shape(c, ` fill="${tint[c.z]}" fill-opacity=".45" stroke="${tint[c.z]}" stroke-width="1"`)).join('')}</g>`;
+  }
+  svg.innerHTML = s.replace('</defs>', masks + '</defs>');
+  svg.classList.toggle('show-cover', showCover);
   host.appendChild(svg);
   return { host, svg, loc, P, t: -1, timer: 0, raf: 0, actor: null, last: 0, pets: {} };
 }
@@ -189,7 +210,7 @@ function spawn(Lr, kind = pick(Lr)) {
   const lift = (a, b) => { const d = Math.min(0, bottom - 3 - Math.max(a[1], b[1])); return [[a[0], a[1] + d], [b[0], b[1] + d]]; };
   const isOwl = kind === 'owl' || kind === 'snowyowl'; const isHare = kind === 'hare' || kind === 'snowhare'; const isFox = kind === 'fox' || kind === 'arcticfox';
   const g = el('g', { class: `sl-animal sl-${kind}` }, PET[kind] ? '' : '<image/>');
-  Lr.svg.querySelector('.sl-animals').appendChild(g);
+  Lr.svg.querySelector(`.sl-depth[data-z="${depthOf(kind)}"]`).appendChild(g);
   const A = { kind, g, body: g.firstChild, time: 0, phase: 0, dist: 0 };
   const paint = PAINT[kind];
   // k = van beeldpunten van het plaatje naar eenheden van het schilderij
@@ -409,6 +430,9 @@ export function stopSceneLife() {
   clearTimeout(L.timer); cancelAnimationFrame(L.raf);
   drop(L); L.svg.remove(); L = null;
 }
+
+/** Voor het testen: toon de omtrekken van de voorwerpen (blauw = diepte 25, oranje = 40, rood = 50). */
+export function sceneLifeCover(on = true) { showCover = !!on; if (L) L.svg.classList.toggle('show-cover', showCover); }
 
 /** Voor het testen: laat nu een dier langskomen ('squirrel', 'fox', 'reindeer', 'cat', 'dog', ...). */
 export function sceneLifeSpawn(kind) { if (L) { drop(L); spawn(L, kind); } }

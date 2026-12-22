@@ -7,7 +7,7 @@ import { Pan } from './pan.js';
 import { rollQuality, qArr, valueOf, visit, LOPPIS_FINDS, STALL_SLOTS, MODES } from './loppis.js';
 import { PET_ITEMS, PET_SHOP, PETS, MYS_MAX, ensurePets, adopt, buy as buyPetItem, owns, petNow, giveSnack, nightly, mood, mysPoints, dogFindChance, rescueNugget } from './pets.js';
 import { locationScene, villageScene, roomScene, findIcon, nightAmount } from './scenes.js';
-import { sceneLife, sceneLifeSpawn } from './scenelife.js';
+import { sceneLife, sceneLifeSpawn, sceneLifeCover } from './scenelife.js';
 import { art, hasArt, preloadArt } from './art.js';
 import { startPetRoom } from './petroom.js';
 import { titleScene, preloadTitleScene, syncTitleFrame } from './titlescene.js';
@@ -1178,7 +1178,7 @@ renderControls();
 renderTitle();
 pan.start();
 apply3d();
-if (import.meta.env.DEV) window.__game = { pan, get state() { return state; }, show, spawn: sceneLifeSpawn, setTime(v) { state.t = v; renderBeekScene(); } };
+if (import.meta.env.DEV) window.__game = { pan, get state() { return state; }, show, spawn: sceneLifeSpawn, cover: sceneLifeCover, setTime(v) { state.t = v; renderBeekScene(); } };
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { pan.stop(); save(); } else if (tab === 'beek') pan.start();

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEPTH, PLACES, SIT_SPOT, depthOf, coversOver, inside, hiddenAt, bodyOf } from '../src/sceneplaces.js';
+import { DEPTH, COVER_Z, PLACES, SIT_SPOT, depthOf, coversOver, inside, hiddenAt, bodyOf } from '../src/sceneplaces.js';
 
 const SQUARE = [[0, 0], [10, 0], [10, 10], [0, 10]];
 
@@ -67,3 +67,63 @@ test('bodyOf: vogels vliegen over de hele breedte, de uil in de lucht en de ijsv
 test('de zitplek van de kat is per plek bekend', () => {
   assert.deepEqual(SIT_SPOT, { adelfors: [628, 252, 64], falun: [668, 306, 62], lannavaara: [756, 344, 60], kiruna: [742, 392, 58] });
 });
+
+/* ---- de gegevens per plek: klopt wat de speler te zien krijgt? ---- */
+// Een plek doet mee zodra hij voorwerpen heeft. Per dier 41 meetpunten langs de route; het meetpunt is
+// het midden van het lijf (bij loopdieren de voeten min de halve hoogte, bij vogels de vlieglijn zelf).
+const PHONE = 2.63; // de smalste strook: breedte gedeeld door hoogte
+const FLYERS = ['kingfisher', 'owl', 'snowyowl'];
+function samples(P, kind) {
+  const { from, to, h } = bodyOf(P, kind); const up = FLYERS.includes(kind) ? 0 : h / 2;
+  return Array.from({ length: 41 }, (_, i) => { const k = i / 40; return [from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k - up]; });
+}
+// het stuk van het schilderij dat op de smalste telefoon te zien is (links en rechts valt er wat af)
+function phoneRange(P) {
+  const [vx, , vw, vh] = P.view; const w = Math.min(vw, vh * PHONE);
+  return [vx + (vw - w) / 2, vx + (vw + w) / 2];
+}
+const onPhone = (P, pts) => { const [a, b] = phoneRange(P); return pts.filter(([x]) => x >= a && x <= b); };
+
+for (const [loc, P] of Object.entries(PLACES)) {
+  if (!P.cover.length) continue;
+  // de ijsvogel vliegt vooraan (net als de kat en de hond lopen): die hoeft nergens achterlangs
+  const behind = P.animals.filter((k) => depthOf(k) < DEPTH.kingfisher);
+
+  for (const kind of behind) {
+    test(`${loc}: ${kind} gaat ergens achterlangs, ook op een smalle telefoon`, () => {
+      const seen = onPhone(P, samples(P, kind));
+      assert.ok(seen.some(([x, y]) => hiddenAt(P, kind, x, y)), 'nergens verborgen binnen het telefoonbeeld');
+    });
+  }
+
+  for (const kind of P.animals) {
+    test(`${loc}: ${kind} is op een smalle telefoon minstens de helft van de route te zien`, () => {
+      const seen = onPhone(P, samples(P, kind));
+      assert.ok(seen.length > 0, 'de route ligt buiten het telefoonbeeld');
+      const shown = seen.filter(([x, y]) => !hiddenAt(P, kind, x, y)).length;
+      assert.ok(shown >= seen.length / 2, `maar ${shown} van de ${seen.length} meetpunten zichtbaar`);
+    });
+  }
+
+  for (const kind of P.animals.filter((k) => !FLYERS.includes(k))) {
+    test(`${loc}: ${kind} loopt niet over de zittende kat of hond heen`, () => {
+      const [cx, by, ph] = SIT_SPOT[loc]; const { from, to, h } = bodyOf(P, kind);
+      const pets = { x0: cx - 1.5 * ph, x1: cx + 0.3 * ph, y0: by - 1.2 * ph, y1: by };
+      for (let i = 0; i <= 40; i++) {
+        const x = from[0] + (to[0] - from[0]) * (i / 40); const y = from[1] + (to[1] - from[1]) * (i / 40);
+        const apart = x + h < pets.x0 || x - h > pets.x1 || y < pets.y0 || y - h > pets.y1;
+        assert.ok(apart, `bij x ${x.toFixed(0)} raakt het dier de huisdieren`);
+      }
+    });
+  }
+
+  test(`${loc}: elk voorwerp heeft een naam, een geldige diepte en een omtrek binnen het schilderij`, () => {
+    const [vx, vy, vw, vh] = P.view;
+    for (const c of P.cover) {
+      assert.ok(c.name, 'voorwerp zonder naam');
+      assert.ok(COVER_Z.includes(c.z), `${c.name}: diepte ${c.z} bestaat niet`);
+      assert.ok(c.pts.length >= 3, `${c.name}: te weinig punten`);
+      for (const [x, y] of c.pts) assert.ok(x >= vx - 60 && x <= vx + vw + 60 && y >= vy - 60 && y <= vy + vh + 60, `${c.name}: punt ${x},${y} ligt buiten het schilderij`);
+    }
+  });
+}
