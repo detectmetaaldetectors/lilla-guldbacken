@@ -44,6 +44,7 @@ const SCENARIOS = {
 const SERIES = {
   helling: { key: 'pitch', values: [2, 3, 4, 5, 6, 7, 8, 10] },
   inlaatdiepte: { key: 'zUp', values: [-0.008, -0.015, -0.020, -0.025, -0.030, -0.035, -0.040, -0.045] },
+  scheefstand: { key: 'roll', values: [0, 1, 2, 3, 4, 5, 6] },
 };
 
 function must(session, command) {
@@ -141,7 +142,7 @@ export function report({ seeds = 40, pans = BUCKET_PANS, firstSeed = 1 } = {}) {
   return Object.entries(SCENARIOS).map(([scenario, change]) => ({ scenario, ...playRounds(change, { seeds, pans, firstSeed }) }));
 }
 
-/** Hoe de vangst verandert als alleen de helling (graden) of de diepte van de inloop (m) verandert. */
+/** Hoe de vangst verandert als alleen de helling (graden), de diepte van de inloop (m) of de scheefstand (graden) verandert. */
 export function sensitivity({ seeds = 20, pans = BUCKET_PANS, firstSeed = 1 } = {}) {
   return Object.entries(SERIES).flatMap(([reeks, { key, values }]) => values.map((waarde) => {
     const { goudGevangenPct, stofGevangenPct, zandUitloopPct, piekVulgraad } = playRounds({ [key]: waarde }, { seeds, pans, firstSeed });

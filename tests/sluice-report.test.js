@@ -55,7 +55,7 @@ test('de goot ligt echt onder de helling van het scenario, hoe diep de inloop oo
 test('goed afgesteld vangt het meeste stof van allemaal, en al het grove goud', () => {
   assert.ok(dust(good) >= 75 && good.goudGevangenPct >= 96);
   for (const row of rows) {
-    if (row === good || row.scenario === 'scheef') continue; // scheef: zie de proef hieronder
+    if (row === good) continue;
     const text = `${row.scenario}: ${dust(row)} tegen ${dust(good)}`;
     // gevangen stof zit in het gaas en de mat en valt er bij het tillen niet uit: slordig tillen kost alleen grover goud
     if (row.scenario === 'slordig getild') assert.equal(dust(row), dust(good), text);
@@ -65,25 +65,35 @@ test('goed afgesteld vangt het meeste stof van allemaal, en al het grove goud', 
 
 test('elke slechte techniek is op minstens één kolom 10 procentpunt slechter', () => {
   for (const row of rows) {
-    if (row === good || row.scenario === 'scheef') continue;
+    if (row === good) continue;
     const worse = Object.entries(BETTER).map(([column, sign]) => sign * (good[column] - row[column]));
     assert.ok(Math.max(...worse) >= 10, `${row.scenario} is hooguit ${Math.max(...worse).toFixed(1)} punt slechter`);
   }
 });
 
-const TILT = 'een scheve baan heeft de schuifkracht van ongeveer 6 graden helling, en die mag nauwelijks stof kosten; gemeten 1 tot 4 punten';
-test('scheef kost minstens 6 punten stof', { todo: TILT }, () => {
-  assert.ok(dust(good) - dust(scenario('scheef')) >= 6, `${dust(scenario('scheef'))} tegen ${dust(good)}`);
+test('hoe schever, hoe meer zand er vastpakt en hoe minder stof er blijft liggen', () => {
+  const [level, , two, , , five] = [0, 1, 2, 3, 4, 5].map((roll) => at('scheefstand', roll));
+  between(two, dust(level) - 6, 100); // een beetje scheef maakt nog weinig uit
+  between(five, dust(level) - 25, dust(level) - 5);
+  assert.ok(five.piekVulgraad >= 1.5 * level.piekVulgraad && five.zandUitloopPct < 97, `vulgraad ${five.piekVulgraad}, zand ${five.zandUitloopPct}`);
+  assert.ok(five.goudGevangenPct >= 94, `grof goud ${five.goudGevangenPct}`);
+  for (let roll = 1; roll <= 6; roll++) {
+    const [less, more] = [at('scheefstand', roll - 1), at('scheefstand', roll)];
+    assert.ok(more.zandUitloopPct <= less.zandUitloopPct, `zand bij ${roll} graden`);
+    assert.ok(dust(more) <= dust(less) + 10, `stof bij ${roll} graden`); // het zand is vloeiend, stof heeft bij zes zaden veel toeval
+  }
 });
 
-test('de gevoeligheid heeft twee reeksen van acht standen, en goed afgesteld zit in allebei', () => {
+test('de gevoeligheid heeft drie reeksen, en goed afgesteld zit in alle drie', () => {
   const values = (reeks) => sweep.filter((row) => row.reeks === reeks).map((row) => row.waarde);
   assert.deepEqual(values('helling'), [2, 3, 4, 5, 6, 7, 8, 10]);
   assert.deepEqual(values('inlaatdiepte'), [-0.008, -0.015, -0.02, -0.025, -0.03, -0.035, -0.04, -0.045]);
-  for (const row of [at('helling', 5), at('inlaatdiepte', -0.03)]) {
+  assert.deepEqual(values('scheefstand'), [0, 1, 2, 3, 4, 5, 6]);
+  for (const row of [at('helling', 5), at('inlaatdiepte', -0.03), at('scheefstand', 0)]) {
     assert.deepEqual(Object.keys(row), ['reeks', 'waarde', 'goudGevangenPct', 'stofGevangenPct', 'zandUitloopPct', 'piekVulgraad']);
     for (const key of Object.keys(row).slice(2)) assert.equal(row[key], good[key], key);
   }
+  assert.equal(dust(at('scheefstand', 5)), dust(scenario('scheef')));
 });
 
 test('een graad helling meer of minder maakt weinig uit, daarna loopt het stof geleidelijk terug', () => {

@@ -96,6 +96,8 @@ export const SLUICE = {
       release: 2,
       goldExposureGain: 0.02, goldExposureBase: 0.13, // goud ligt onderin en komt minder bloot dan zand
       heavyExposure: 0.6, lightExposure: 1,
+      // scheef: zoveel minder schuifkracht dan waterpas (deel) en een baan begint vast te pakken, of pakt helemaal vast
+      starvedFrom: 0.05, starvedFull: 0.18, starvedMost: 0.87, // ook helemaal vastgepakt blijft er een smal stukje open
       tailingsFull: 30000, // korrels waarbij de uitloop helemaal dicht zit
       clayBreakRate: 0.02, // kans per seconde dat een klont in stromend water breekt
     },

@@ -1,11 +1,13 @@
 // Tests voor het sediment in de goudwasgoot: meespoelen, blijven liggen, weer losraken en verloren gaan.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { SLUICE, BULK } from '../src/sluice/config.js';
 import { makeRng } from '../src/sluice/rng.js';
 import { assertConserved } from '../src/sluice/ledger.js';
 import { newFlowState, computeFlow } from '../src/sluice/flow.js';
 import { newBed, bedState, feed, stepSediment, clearOutlet } from '../src/sluice/sediment.js';
+import { createSession, apply, tick, serialize } from '../src/sluice/session.js';
 
 const DT = SLUICE.TICK;
 const { length: L, cells: CELLS } = SLUICE.geometry;
@@ -363,4 +365,50 @@ test('een uur lang een onmogelijke opstelling met een dichte uitloop: geen onzin
       ...[...box.bed.rest, ...box.bed.restCaught, ...box.bed.restReleased].flatMap((rest) => Object.values(rest))];
     assert.ok(numbers.every((n) => Number.isFinite(n) && n >= 0));
   }
+});
+
+test('een goot die waterpas ligt rekent precies zoals voordat scheef liggen iets met het zand deed', () => {
+  const site = { depth: 0.12, speed: 0.6, drop: 0.1 };
+  const s = createSession({ id: 'waterpas', loc: 'adelfors', seed: 7, site });
+  const play = (...commands) => { for (const command of commands) assert.equal(apply(s, command).ok, true, command.type); };
+  play({ type: 'place', site }, { type: 'setHeights', zUp: -0.03, zDown: -0.008 }, { type: 'setBallast', on: true }, { type: 'confirmSetup' });
+  play({ type: 'collect', pans: 2 }, { type: 'classify', sieve: 'sieve' }, { type: 'startFeeding' });
+  while (apply(s, { type: 'scoop' }).ok) {
+    play({ type: 'pour', rate: 60 });
+    while (s.scoop) tick(s);
+  }
+  tick(s, 300);
+  // Vingerafdruk van de hele sessie, opgenomen met versie e83e310. Alleen opnieuw opnemen als de afstelling in
+  // config.js of de vorm van de sessie met opzet verandert, nooit om een wijziging aan de banen goed te praten.
+  const print = createHash('sha256').update(JSON.stringify(serialize(s))).digest('hex');
+  assert.equal(print, 'd38bdd00e08a58b13177475bade430009c98e79c7aece6ce9a8b42b3442a967b');
+});
+
+const TILTED = { ...GOOD, roll: 5 };
+const TILTED_BACK = { ...GOOD, roll: -5 };
+
+test('scheef: aan de hoge kant pakt het zand vast en er spoelt minder weg dan waterpas', () => {
+  const level = average(GOOD), tilted = average(TILTED);
+  const packed = (r) => r.inPockets.light;
+  assert.ok(tilted(packed) > 2 * level(packed), `${tilted(packed)} tegen ${level(packed)} korrels`);
+  assert.ok(tilted((r) => r.tailings.light) < level((r) => r.tailings.light) - 0.03, `${tilted((r) => r.tailings.light)}`);
+  assert.ok(tilted((r) => r.kept.dust) < level((r) => r.kept.dust), `stof ${tilted((r) => r.kept.dust)}`);
+});
+
+test('scheef naar links of naar rechts maakt voor het zand niets uit en voor het stof alleen toeval', () => {
+  const right = average(TILTED), left = average(TILTED_BACK);
+  assert.ok(right((r) => r.inPockets.light) > 2 * average(GOOD)((r) => r.inPockets.light));
+  for (const key of ['light', 'heavy']) {
+    assert.ok(Math.abs(right((r) => r.inPockets[key]) - left((r) => r.inPockets[key])) <= 2, key);
+  }
+  assert.ok(Math.abs(right((r) => r.kept.dust) - left((r) => r.kept.dust)) < 0.12, `${right((r) => r.kept.dust)} en ${left((r) => r.kept.dust)}`);
+});
+
+test('behoud in een scheve goot: een hele emmer lang is alles terug te vinden', () => {
+  let checks = 0;
+  for (const setup of [TILTED, TILTED_BACK, { ...GOOD, roll: 6, gezeefd: false }, { ...LITTLE, roll: 6 }, { ...MUCH, roll: -6 }]) {
+    const { inPockets } = run({ ...setup, klei: true, check: (...args) => { assertAllThere(...args); checks++; } });
+    if (setup === TILTED) assert.ok(inPockets.light > 200, `er pakt nauwelijks zand vast: ${inPockets.light}`);
+  }
+  assert.ok(checks > 100);
 });

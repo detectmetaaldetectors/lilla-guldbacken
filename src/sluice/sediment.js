@@ -102,13 +102,54 @@ function releaseRate(kind, uStarPocket, exposure) {
   return S.release * Math.max(0, theta / kind.thetaC - 1) * exposure;
 }
 
+/**
+ * De banen van een goot die scheef ligt, of niets als hij waterpas ligt. `grip` is de schuifsnelheid ten opzichte van
+ * waterpas. `starved` is het deel van de baan dat te weinig water krijgt om zijn zand weg te spoelen.
+ */
+function tiltedLanes({ bands }) {
+  if (bands.every((b) => b.depthFactor === 1)) return null;
+  return bands.map(({ share, depthFactor }) => {
+    const grip = depthFactor > 0 ? (share * G.lanes) / depthFactor / depthFactor ** (1 / 6) : 0;
+    return { share, grip, starved: S.starvedMost * clamp((1 - grip * grip - S.starvedFrom) / (S.starvedFull - S.starvedFrom), 0, 1) };
+  });
+}
+
+/**
+ * Hoe een vak in een scheve goot over de banen gevuld is. Zand blijft eerst liggen waar te weinig water komt
+ * (`packed`: hoe vol die stukken zijn); de rest ligt gelijk verdeeld over wat wel doorspoelt (`loose`).
+ */
+function laneFill(lanes, fill) {
+  const starved = lanes.reduce((sum, lane) => sum + lane.starved, 0) / G.lanes;
+  const packed = starved > 0 ? Math.min(1, fill / starved) : 0;
+  const loose = starved < 1 ? Math.max(0, fill - packed * starved) / (1 - starved) : 0;
+  return { loose, of: (lane) => lane.starved * packed + (1 - lane.starved) * loose };
+}
+
+/** Openheid van een cel in een scheve goot: elke baan telt mee voor het water dat erdoor gaat. */
+function tiltedOpenness(lanes, fill, load) {
+  const fills = laneFill(lanes, fill);
+  return lanes.reduce((sum, lane) => sum + lane.share * openness(Math.min(1, fills.of(lane)), load), 0);
+}
+
+/** Deel van een soort dat in een stap uit een vak spoelt. Wat in de droge stukken vastgepakt ligt, blijft liggen. */
+function washedShare(lanes, fill, kind, uStarPocket, exposure, dt) {
+  if (!lanes) return chance(releaseRate(kind, uStarPocket, exposure), dt);
+  if (!(fill > 0)) return 0;
+  const { loose } = laneFill(lanes, fill);
+  return lanes.reduce((sum, lane) => {
+    const lying = ((1 - lane.starved) * loose) / (G.lanes * fill);
+    return sum + lying * chance(releaseRate(kind, uStarPocket * lane.grip, exposure), dt);
+  }, 0);
+}
+
 /** Losgespoelde korrels komen onderweg in de laatste cel van hun vak. */
-function releaseGrains(bed, field, lastCell, dt) {
+function releaseGrains(bed, field, lanes, lastCell, dt) {
   const exposure = { light: S.lightExposure, heavy: S.heavyExposure, gravel: S.lightExposure };
   bed.pockets.forEach((pocket, k) => {
+    const fill = inPocket(pocket) / CAPACITY;
     for (const key of CAUGHT) {
-      const rate = releaseRate(GRAINS[key], field.pockets[k].uStarPocket, exposure[key]);
-      const n = whole(bed.restReleased[k], key, pocket[key] * chance(rate, dt));
+      const share = washedShare(lanes, fill, GRAINS[key], field.pockets[k].uStarPocket, exposure[key], dt);
+      const n = whole(bed.restReleased[k], key, pocket[key] * share);
       pocket[key] -= n;
       bed.cells[lastCell[k]][key] += n;
     }
@@ -126,7 +167,7 @@ function settleInto(pocket, cell, key, n) {
 }
 
 /** Schuift de korrels door en laat er een deel in de vakken zakken. Van achter naar voren: niets gaat twee keer. */
-function moveGrains(bed, field, dt) {
+function moveGrains(bed, field, lanes, dt) {
   for (let i = G.cells - 1; i >= 0; i--) {
     const cell = bed.cells[i];
     const load = inCell(cell);
@@ -140,7 +181,7 @@ function moveGrains(bed, field, dt) {
       if (pocket && key !== 'clay') {
         // voor zwart zand telt licht zand niet als vol: dat kan het verdringen
         const taken = key === 'heavy' ? inPocket(pocket) - pocket.light : inPocket(pocket);
-        open = openness(taken / CAPACITY, load);
+        open = lanes ? tiltedOpenness(lanes, taken / CAPACITY, load) : openness(taken / CAPACITY, load);
       }
       const { move, settle } = travel(GRAINS[key], open, u, h, uStar, dt);
       const passing = move > 0 ? whole(bed.rest[i], key, cell[key] * move) : cell[key];
@@ -162,17 +203,22 @@ function makeDraw(value) {
 }
 
 /** Eén stap van één vondst; vult de lijsten in `events` aan. */
-function moveFind(bed, parcel, field, lastCell, draw, dt, steps, events) {
+function moveFind(bed, parcel, field, lanes, lastCell, draw, dt, steps, events) {
   const kind = FINDS[parcel.type];
   // in een scheve goot is het water per baan anders van diepte en snelheid
   const { share, depthFactor } = field.bands[parcel.band];
   const speedFactor = depthFactor > 0 ? (share * G.lanes) / depthFactor : 0;
   const uStarFactor = depthFactor > 0 ? speedFactor / depthFactor ** (1 / 6) : 0;
+  /** Hoe vol het vak is waar deze vondst langs komt: in een scheve goot telt zijn eigen baan. */
+  const fillOf = (pocket) => {
+    const fill = inPocket(pocket) / CAPACITY;
+    return lanes ? Math.min(1, laneFill(lanes, fill).of(lanes[parcel.band])) : fill;
+  };
 
   if (parcel.where === 'pocket') {
     const k = parcel.pocket;
     const { finds } = bed.pockets[k];
-    const exposure = (1 - inPocket(bed.pockets[k]) / CAPACITY) * S.goldExposureGain + S.goldExposureBase;
+    const exposure = (1 - fillOf(bed.pockets[k])) * S.goldExposureGain + S.goldExposureBase;
     if (!draw(chance(releaseRate(kind, field.pockets[k].uStarPocket * uStarFactor, exposure), dt))) return;
     finds.splice(finds.indexOf(parcel.id), 1);
     Object.assign(parcel, { where: 'transit', cell: lastCell[k], pocket: -1 });
@@ -189,7 +235,7 @@ function moveFind(bed, parcel, field, lastCell, draw, dt, steps, events) {
   for (let n = 0; n < steps; n++) {
     const { u, h, uStar, pocket: k } = field.cells[parcel.cell];
     const pocket = parcel.inClay ? undefined : bed.pockets[k]; // in een klont wordt een vondst niet gevangen
-    const open = pocket ? openness(inPocket(pocket) / CAPACITY, inCell(bed.cells[parcel.cell])) : 0;
+    const open = pocket ? openness(fillOf(pocket), inCell(bed.cells[parcel.cell])) : 0;
     const { move, settle } = travel(parcel.inClay ? GRAINS.clay : kind, open, u * speedFactor, h * depthFactor, uStar * uStarFactor, dt / steps);
     if (move > 0 && !draw(move)) continue;
     if (draw(settle)) {
@@ -219,11 +265,12 @@ export function stepSediment(bed, parcels, field, rng, dt) {
   const fastest = Math.max(...field.cells.map((c) => c.u)) * fastestBand * FASTEST;
   const steps = Math.max(1, Math.ceil((fastest * dt) / G.cellLength));
 
-  releaseGrains(bed, field, lastCell, dt);
-  for (let n = 0; n < steps; n++) moveGrains(bed, field, dt / steps);
+  const lanes = tiltedLanes(field);
+  releaseGrains(bed, field, lanes, lastCell, dt);
+  for (let n = 0; n < steps; n++) moveGrains(bed, field, lanes, dt / steps);
 
   const events = { captured: [], released: [], lost: [] };
   const inOrder = parcels.filter((p) => p.where !== 'tailings').sort((a, b) => a.id - b.id);
-  for (const parcel of inOrder) moveFind(bed, parcel, field, lastCell, makeDraw(rng.next()), dt, steps, events);
+  for (const parcel of inOrder) moveFind(bed, parcel, field, lanes, lastCell, makeDraw(rng.next()), dt, steps, events);
   return events;
 }
