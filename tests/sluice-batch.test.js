@@ -12,7 +12,8 @@ const OVERSIZE = ['nugget', 'fossil', 'coin', 'bead', 'meteorite', 'garnet', 'qu
 
 test('dezelfde zaadwaarde geeft precies dezelfde emmer, een andere een andere', () => {
   assert.deepEqual(make(), make());
-  assert.notDeepEqual(make(), make({ seed: 8 }));
+  const a = make(), b = make({ seed: 8 });
+  assert.notDeepEqual([a.bulk, a.finds], [b.bulk, b.finds]); // inhoud vergelijken: `seed` zelf staat ook in de emmer
 });
 
 test('op elke plek: alleen bekende vondsten, hele aantallen, unieke nummers en een vaste plek in de emmer', () => {
