@@ -30,7 +30,7 @@
 
 ---
 
-### Taak 1: plekgegevens en diepteregels in `src/sceneplaces.js`
+### Task 1: plekgegevens en diepteregels in `src/sceneplaces.js`
 
 **Files:**
 - Create: `src/sceneplaces.js`, `tests/sceneplaces.test.js`
@@ -64,7 +64,7 @@ export function bodyOf(P, kind);      // { from: [x, y], to: [x, y], h } — de 
 - [ ] **Stap 5:** in de browser (`npm run dev`): de beek ziet er precies zo uit als eerst, `__game.spawn('fox')` laat de vos lopen, de kat zit op haar plek.
 - [ ] **Stap 6: commit** "Plekgegevens van het landschap in een eigen bestand, met diepteregels".
 
-### Taak 2: maskers per diepte, testweergave, en Ädelfors als proef
+### Task 2: maskers per diepte, testweergave, en Ädelfors als proef
 
 **Files:**
 - Modify: `src/scenelife.js`, `src/sceneplaces.js` (cover en routes van Ädelfors), `src/style.css`, `src/main.js` (testhaak), `tests/sceneplaces.test.js`
@@ -88,7 +88,7 @@ export function bodyOf(P, kind);      // { from: [x, y], to: [x, y], h } — de 
 - [ ] **Stap 8: commit** "Ädelfors: dieren lopen achter stammen, varens en rotsen langs".
 - [ ] **Stap 9: stoppen en laten zien.** De gebruiker beoordeelt de proef voordat Taak 3 begint.
 
-### Taak 3: Falun, Lannavaara en Kiruna
+### Task 3: Falun, Lannavaara en Kiruna
 
 **Files:**
 - Modify: `src/sceneplaces.js`
@@ -99,7 +99,7 @@ export function bodyOf(P, kind);      // { from: [x, y], to: [x, y], h } — de 
 - [ ] **Stap 4:** per plek `npm test` groen (de gegevenstests gaan vanzelf meedoen) en dezelfde kijkproef als Taak 2 stap 7.
 - [ ] **Stap 5: commit** per plek.
 
-### Taak 4: dezelfde wijziging in de 2D-versie
+### Task 4: dezelfde wijziging in de 2D-versie
 
 **Files:** geen nieuwe; `src/scenelife.js` en `src/scenes.js` zijn in beide takken gelijk, `src/main.js` en `src/style.css` verschillen op andere plekken.
 
