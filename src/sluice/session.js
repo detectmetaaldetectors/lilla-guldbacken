@@ -1,0 +1,505 @@
+// De sessie bij de goudwasgoot: één gewoon object dat alles bezit. Alleen opdrachten (`apply`) en vaste
+// tijdstappen (`tick`) veranderen het, zodat opslaan en verder spelen precies hetzelfde geeft als doorspelen.
+import { LOCATIONS } from '../data.js';
+import { SLUICE, BULK, BUCKET_PANS } from './config.js';
+import { makeRng, seedFrom } from './rng.js';
+import { createRawBatch, wetBatch, breakClay, classify } from './batch.js';
+import { assertConserved, countByType } from './ledger.js';
+import { newFlowState, computeFlow, driftRisk } from './flow.js';
+import { newBed, bedState, feed, stepSediment, clearOutlet } from './sediment.js';
+
+export const PHASES = ['idle', 'placing', 'adjusting', 'preparing', 'feeding', 'rinsing', 'lifting', 'cleanup', 'concentrateReady'];
+
+const VERSION = 1;
+const FLOWING = ['adjusting', 'feeding', 'rinsing']; // hier stroomt het water en loopt de tijd
+const SCOOP_GRAINS = 250;
+const TX_KEEP = 64;
+const TX_LENGTH = 100; // langere namen worden geweigerd, zodat het opslaan klein blijft
+const DRIFT = { rate: 0.2, roll: 0.5, yaw: 1 }; // keer per seconde bij het grootste risico, en graden per keer
+
+// kleinste en grootste waarde
+const SITE = { depth: [0, 0.5], speed: [0, 3], drop: [0, 0.3] };
+const SETUP = {
+  zUp: [-0.15, 0.10], zDown: [-0.15, 0.10],
+  roll: [-SLUICE.setup.rollMax, SLUICE.setup.rollMax], yaw: [0, SLUICE.setup.yawMax], divert: [0, 1],
+};
+const POUR_RATE = [0, 600];
+
+const clamp = (value, [lo, hi]) => Math.min(hi, Math.max(lo, value));
+const within = (value, [lo, hi]) => Number.isFinite(value) && value >= lo && value <= hi;
+const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
+const isSeed = (value) => isCount(value) && value <= 0xffffffff;
+const isTx = (value) => typeof value === 'string' && value.length > 0 && value.length <= TX_LENGTH;
+const isSite = (site) => Object.entries(SITE).every(([key, range]) => within(site?.[key], range)) && site.depth > 0;
+const pickSite = ({ depth, speed, drop }) => ({ depth: depth + 0, speed: speed + 0, drop: drop + 0 });
+const grainsOf = (grains) => BULK.reduce((sum, key) => sum + (grains[key] ?? 0), 0);
+
+const noPour = () => ({ rate: 0, submerged: false, carry: 0 });
+const bucketEmpty = (session) => !session.batch || grainsOf(session.batch.bulk) === 0;
+
+/** Een nieuwe sessie op een plek uit LOCATIONS. `seed` is een geheel getal van 0 tot 2^32. */
+export function createSession({ id, loc, seed, site }) {
+  if (typeof id !== 'string') throw new Error('Een sessie heeft een naam nodig');
+  if (!Object.hasOwn(LOCATIONS, loc)) throw new Error(`Onbekende plek: ${loc}`);
+  if (!isSeed(seed)) throw new Error(`Ongeldig zaad: ${seed}`);
+  if (site !== undefined && !isSite(site)) throw new Error('Ongeldige werkplek');
+  return {
+    version: VERSION,
+    id,
+    loc,
+    seed,
+    phase: 'placing',
+    site: site ? pickSite(site) : null,
+    setup: { zUp: 0.02, zDown: 0.02, roll: 0, yaw: 0, divert: 0, ballast: false }, // nog boven water
+    flow: newFlowState(),
+    batches: 0, // zoveel emmers zijn er gevuld
+    lastFindId: 0,
+    input: {}, // wat er per soort in de emmers zat
+    batch: null, // de emmer; `full` is wat erin zat voor de eerste schep, `bulk` wat er nog in zit
+    rejects: { gravel: 0, finds: [] }, // zeefbak
+    scoop: null, // { full, bulk, count, finds }: `count` vondsten bij het scheppen, `finds` wat er nog in zit
+    pour: noPour(),
+    bed: newBed(),
+    parcels: [], // alle vondsten die ooit de goot in gingen
+    rng: seed, // toestand van de generator
+    ticks: 0,
+    seq: 0, // aantal uitgevoerde opdrachten
+    txDone: [],
+  };
+}
+
+// ---- boekhouding ----
+
+/** Waar elke vondst nu is, in de vorm die `assertConserved` wil. */
+export function placesOf(session) {
+  const inBox = (where) => session.parcels.filter((p) => p.where === where);
+  return {
+    bucket: [...(session.batch?.finds ?? []), ...(session.scoop?.finds ?? [])],
+    transit: inBox('transit'),
+    pockets: inBox('pocket'),
+    rejects: session.rejects.finds,
+    catchBucket: [],
+    concentrate: [],
+    tailings: inBox('tailings'),
+    spilled: [],
+    residue: [],
+  };
+}
+
+/** Wat er in de emmers zat toen ze gevuld werden, opgeteld per soort. */
+export function inputOf(session) {
+  return Object.entries(session.input).map(([type, count]) => ({ type, count }));
+}
+
+// ---- scheppen en gieten ----
+
+/**
+ * Haalt n korrels uit `store` ({ full, bulk }), korrel voor korrel uit de soort die het verst achterloopt op
+ * zijn aandeel in het geheel. Zo blijft het mengsel gelijk en gaat alles precies op.
+ */
+function takeGrains(store, n) {
+  const { full, bulk } = store;
+  const size = grainsOf(full);
+  const taken = Object.fromEntries(BULK.map((key) => [key, 0]));
+  let out = size - grainsOf(bulk);
+  for (let i = 0; i < n; i++) {
+    out++;
+    let best = null;
+    let most = -Infinity;
+    for (const key of BULK) {
+      const behind = full[key] * out - (full[key] - bulk[key]) * size;
+      if (bulk[key] > 0 && behind > most) { best = key; most = behind; }
+    }
+    bulk[best]--;
+    taken[best]++;
+  }
+  return taken;
+}
+
+/** Deel van de emmer dat al geschept is. */
+const scoopedShare = ({ full, bulk }) => 1 - grainsOf(bulk) / grainsOf(full);
+
+/** Zoveel vondsten horen nog in de schep: ze gaan er gelijk verdeeld over de inhoud uit. */
+function findsDue({ full, bulk, count }) {
+  const size = grainsOf(full);
+  const poured = size - grainsOf(bulk);
+  return count - Math.floor((2 * count * poured + size) / (2 * size));
+}
+
+/** Giet één stap lang uit de schep in de inloop. */
+function pourStep(session) {
+  const { scoop, pour } = session;
+  if (!(pour.rate > 0)) return;
+  const amount = pour.carry + pour.rate * SLUICE.TICK;
+  const whole = Math.floor(amount);
+  pour.carry = amount - whole;
+  const grains = takeGrains(scoop, Math.min(whole, grainsOf(scoop.bulk)));
+  const leaving = scoop.finds.splice(0, scoop.finds.length - findsDue(scoop));
+  // `order` is de plek in de emmer en telt in de goot niet meer
+  const finds = leaving.map(({ id, type, count, inClay, oversize }) => ({ id, type, count, inClay, oversize }));
+  feed(session.bed, session.parcels, { ...grains, finds });
+  if (grainsOf(scoop.bulk) === 0) {
+    session.scoop = null;
+    session.pour = noPour();
+  }
+}
+
+// ---- opdrachten ----
+
+/** Zet waarden van de opstelling, als ze allemaal binnen hun bereik liggen. */
+function changeSetup(session, command, keys) {
+  if (!keys.every((key) => within(command[key], SETUP[key]))) return 'Die stand kan niet.';
+  for (const key of keys) session.setup[key] = command[key] + 0; // + 0 maakt van -0 een gewone 0
+}
+
+const ADJUSTABLE = FLOWING;
+
+// per opdracht: in welke fasen hij mag, en wat hij doet. `run` geeft een reden terug als het niet kan
+// en verandert dan niets.
+const COMMANDS = {
+  place: {
+    phases: ['placing', 'adjusting'],
+    run(session, { site }) {
+      if (!isSite(site)) return 'Op deze plek kan de goot niet staan.';
+      const { cells, pockets } = session.bed;
+      if (session.parcels.length > 0 || [...cells, ...pockets].some((c) => grainsOf(c) > 0)) return 'Er ligt nog grind in de goot.';
+      session.site = pickSite(site);
+      session.flow = newFlowState();
+      session.phase = 'adjusting';
+    },
+  },
+  setHeights: { phases: ADJUSTABLE, run: (session, command) => changeSetup(session, command, ['zUp', 'zDown']) },
+  setRoll: { phases: ADJUSTABLE, run: (session, command) => changeSetup(session, command, ['roll']) },
+  setYaw: { phases: ADJUSTABLE, run: (session, command) => changeSetup(session, command, ['yaw']) },
+  setDivert: { phases: ADJUSTABLE, run: (session, command) => changeSetup(session, command, ['divert']) },
+  setBallast: {
+    phases: ADJUSTABLE,
+    run(session, { on }) {
+      if (typeof on !== 'boolean') return 'Ballast ligt er wel of niet.';
+      session.setup.ballast = on;
+    },
+  },
+  confirmSetup: {
+    phases: ['adjusting'],
+    run(session) {
+      if (session.setup.zUp >= 0) return 'De inloop ligt boven het water.';
+      session.phase = 'preparing';
+    },
+  },
+  collect: {
+    phases: ['preparing', 'feeding', 'rinsing'],
+    run(session, { pans }) {
+      if (!Number.isInteger(pans) || pans < 1 || pans > BUCKET_PANS) return `Een emmer is 1 tot ${BUCKET_PANS} pannen grind.`;
+      if (!bucketEmpty(session) || session.scoop) return 'Er is nog grind over.';
+      const number = session.batches + 1;
+      const batch = createRawBatch({ id: `${session.id}-${number}`, loc: session.loc, seed: seedFrom(`${session.seed}:${number}`), pans });
+      for (const find of batch.finds) find.id += session.lastFindId; // elk nummer komt maar één keer voor
+      for (const [type, count] of Object.entries(countByType(batch.finds))) session.input[type] = (session.input[type] ?? 0) + count;
+      session.lastFindId += batch.finds.length;
+      session.batches = number;
+      session.batch = { ...batch, full: { ...batch.bulk } };
+    },
+  },
+  wet: {
+    phases: ['preparing'],
+    run(session, { amount }) {
+      if (!session.batch) return 'De emmer is leeg.';
+      if (!within(amount, [0, 1])) return 'Zoveel water kan niet.';
+      wetBatch(session.batch, amount);
+    },
+  },
+  breakClay: {
+    phases: ['preparing'],
+    run(session) {
+      if (!session.batch) return 'De emmer is leeg.';
+      if (session.batch.moisture < SLUICE.batch.wetForBreaking) return 'De klei is nog te droog om te breken.';
+      const rng = makeRng(session.rng);
+      breakClay(session.batch, rng);
+      session.rng = rng.state;
+    },
+  },
+  classify: {
+    phases: ['preparing'],
+    run(session, { sieve }) {
+      if (!session.batch) return 'De emmer is leeg.';
+      let result;
+      try { result = classify(session.batch, sieve); } catch { return 'Die zeef is er niet.'; }
+      session.rejects.gravel += result.rejects.gravel;
+      session.rejects.finds.push(...result.rejects.finds);
+      session.batch.full = { ...session.batch.bulk };
+    },
+  },
+  startFeeding: {
+    phases: ['preparing'],
+    run(session) {
+      if (bucketEmpty(session)) return 'De emmer is leeg.';
+      session.phase = 'feeding';
+    },
+  },
+  scoop: {
+    phases: ['feeding'],
+    run(session) {
+      if (session.scoop) return 'Er zit nog grind in de schep.';
+      if (bucketEmpty(session)) return 'De emmer is leeg.';
+      const { batch } = session;
+      const full = takeGrains(batch, Math.min(SCOOP_GRAINS, grainsOf(batch.bulk)));
+      const share = scoopedShare(batch);
+      const finds = batch.finds.filter((f) => f.order < share).sort((a, b) => a.order - b.order || a.id - b.id);
+      batch.finds = batch.finds.filter((f) => f.order >= share);
+      session.scoop = { full, bulk: { ...full }, count: finds.length, finds };
+    },
+  },
+  pour: {
+    phases: ['feeding'],
+    run(session, { rate, submerged = false }) {
+      if (!within(rate, POUR_RATE) || typeof submerged !== 'boolean') return 'Zo kun je niet gieten.';
+      if (rate > 0 && !session.scoop) return 'De schep is leeg.';
+      session.pour.rate = rate + 0;
+      session.pour.submerged = rate > 0 && submerged;
+    },
+  },
+  stopFeeding: {
+    phases: ['feeding'],
+    run(session) {
+      if (session.pour.rate > 0) return 'Je bent nog aan het gieten.';
+      session.phase = 'rinsing';
+    },
+  },
+  resumeFeeding: { phases: ['rinsing'], run(session) { session.phase = 'feeding'; } },
+  clearOutlet: { phases: ['feeding', 'rinsing'], run(session) { clearOutlet(session.bed); } },
+  beginLift: {
+    phases: ['rinsing'],
+    run(session) {
+      session.phase = 'lifting';
+      session.flow = newFlowState();
+    },
+  },
+};
+
+/**
+ * Voert een opdracht uit: { ok: true, events } of { ok: false, reason, events }. Een geweigerde opdracht verandert
+ * niets. Een `tx` die al verwerkt is, geeft { ok: true, repeated: true, events } en verandert ook niets.
+ */
+export function apply(session, command) {
+  const refuse = (reason) => ({ ok: false, reason, events: [] });
+  const type = command?.type;
+  if (typeof type !== 'string' || !Object.hasOwn(COMMANDS, type)) return refuse('Onbekende opdracht.');
+  const { tx } = command;
+  if (tx !== undefined && !isTx(tx)) return refuse('Ongeldig kenmerk bij de opdracht.');
+  if (session.txDone.includes(tx)) return { ok: true, repeated: true, events: [] };
+  const { phases, run } = COMMANDS[type];
+  if (!phases.includes(session.phase)) return refuse('Dat kan nu niet.');
+  const reason = run(session, command);
+  if (reason) return refuse(reason);
+  session.seq++;
+  if (tx !== undefined) session.txDone = [...session.txDone, tx].slice(-TX_KEEP);
+  return { ok: true, events: [] };
+}
+
+// ---- tijd ----
+
+/** Zonder ballast kan de goot een beetje verschuiven. Trekt alleen als er risico is. */
+function drift(session, field, rng) {
+  const { setup } = session;
+  const risk = driftRisk(field, setup);
+  if (!(risk > 0) || rng.next() >= 1 - Math.exp(-risk * DRIFT.rate * SLUICE.TICK)) return;
+  const sign = rng.next() < 0.5 ? -1 : 1;
+  setup.roll = clamp(setup.roll + sign * DRIFT.roll, SETUP.roll);
+  setup.yaw = clamp(setup.yaw + sign * DRIFT.yaw, SETUP.yaw);
+}
+
+/** Laat de tijd `steps` vaste stappen lopen. Doet niets in een fase zonder stromend water. */
+export function tick(session, steps = 1) {
+  if (!FLOWING.includes(session.phase)) return;
+  const rng = makeRng(session.rng);
+  for (let i = 0; i < steps; i++) {
+    const { bed, pour } = session;
+    const scoopBlock = pour.rate > 0 && pour.submerged ? 1 : 0;
+    const field = computeFlow(session.flow, session.setup, session.site, { ...bedState(bed), scoopBlock }, SLUICE.TICK);
+    drift(session, field, rng);
+    pourStep(session);
+    stepSediment(bed, session.parcels, field, rng, SLUICE.TICK);
+    session.ticks++;
+  }
+  session.rng = rng.state;
+}
+
+// ---- opslaan en herstellen ----
+// Vondsten worden als korte rijtjes bewaard: er kunnen er honderden zijn.
+//   emmer, schep en zeefbak: [nummer, soort, aantal, inKlei, order]
+//   goot: [nummer, soort, aantal, inKlei] in de uitloop, met een cel erbij onderweg, met cel en vak erbij in een vak
+
+const copy = (data) => JSON.parse(JSON.stringify(data));
+const packHead = ({ id, type, count, inClay }) => [id, type, count, inClay ? 1 : 0];
+const packLoose = (find) => [...packHead(find), find.order];
+const packParcel = (p) => {
+  if (p.where === 'tailings') return packHead(p);
+  return p.where === 'transit' ? [...packHead(p), p.cell] : [...packHead(p), p.cell, p.pocket];
+};
+
+/** De sessie als gewoon object, geschikt voor JSON en los van de sessie zelf. */
+export function serialize(session) {
+  const { batch, scoop, rejects, parcels } = session;
+  return copy({
+    ...session,
+    batch: batch && { ...batch, finds: batch.finds.map(packLoose) },
+    rejects: { ...rejects, finds: rejects.finds.map(packLoose) },
+    scoop: scoop && { ...scoop, finds: scoop.finds.map(packLoose) },
+    parcels: parcels.map(packParcel),
+  });
+}
+
+function need(condition) {
+  if (!condition) throw new Error('Ongeldige opgeslagen sessie');
+}
+
+/** Een object met precies deze velden, elk goedgekeurd door zijn eigen controle. */
+function needShape(data, checks) {
+  need(data !== null && typeof data === 'object' && !Array.isArray(data));
+  const keys = Object.keys(checks);
+  need(Object.keys(data).length === keys.length && keys.every((key) => Object.hasOwn(data, key)));
+  for (const key of keys) need(checks[key](data[key]));
+}
+
+const shape = (checks) => (data) => { needShape(data, checks); return true; };
+const listOf = (length, check) => (data) => Array.isArray(data) && data.length === length && data.every((item) => check(item));
+const range = (limits) => (value) => within(value, limits);
+const ranges = (table) => Object.fromEntries(Object.entries(table).map(([key, limits]) => [key, range(limits)]));
+const every = (keys, check) => Object.fromEntries(keys.map((key) => [key, check]));
+const isText = (value) => typeof value === 'string';
+const isFlag = (value) => typeof value === 'boolean';
+const isRest = (value) => within(value, [0, 1]) && value < 1;
+const isLoc = (value) => isText(value) && Object.hasOwn(LOCATIONS, value);
+const isFindType = (value) => isText(value) && Object.hasOwn(SLUICE.finds, value);
+const later = () => true; // wordt hieronder apart nagekeken
+
+const IN_POCKET = ['light', 'heavy', 'gravel'];
+const grains = shape(every(BULK, isCount));
+const { cells: CELLS, lanes: LANES } = SLUICE.geometry;
+const POCKETS = SLUICE.pockets;
+
+const SAVED = {
+  version: (value) => value === VERSION,
+  id: isText,
+  loc: isLoc,
+  seed: isSeed,
+  phase: (value) => PHASES.includes(value),
+  site: later,
+  setup: shape({ ...ranges(SETUP), ballast: isFlag }),
+  flow: shape({ Q: range([0, Infinity]), pond: range([0, SLUICE.tuning.flow.pondMax]) }),
+  batches: isCount,
+  lastFindId: isCount,
+  input: later,
+  batch: later,
+  rejects: shape({ gravel: isCount, finds: later }),
+  scoop: later,
+  pour: shape({ rate: range(POUR_RATE), submerged: isFlag, carry: isRest }),
+  bed: shape({
+    cells: listOf(CELLS, grains),
+    rest: listOf(CELLS, shape(every(BULK, isRest))),
+    restCaught: listOf(CELLS, shape(every(IN_POCKET, isRest))),
+    pockets: listOf(POCKETS.count, shape({ ...every(IN_POCKET, isCount), finds: Array.isArray })),
+    restReleased: listOf(POCKETS.count, shape(every(IN_POCKET, isRest))),
+    tailings: grains,
+    tailingsCleared: grains,
+  }),
+  parcels: later,
+  rng: isSeed,
+  ticks: isCount,
+  seq: isCount,
+  txDone: (value) => Array.isArray(value) && value.length <= TX_KEEP && value.every(isTx),
+};
+const SAVED_BATCH = {
+  id: isText, loc: isLoc, seed: isSeed,
+  pans: (value) => Number.isInteger(value) && value >= 1 && value <= BUCKET_PANS,
+  moisture: range([0, 1]), broken: range([0, 1]), classified: isFlag,
+  bulk: grains, full: grains, finds: later,
+};
+
+function unpackHead([id, type, count, inClay]) {
+  need(isCount(id) && id > 0 && isFindType(type) && isCount(count) && count > 0 && (inClay === 0 || inClay === 1));
+  return { id, type, count, inClay: inClay === 1, oversize: Boolean(SLUICE.finds[type].oversize) };
+}
+
+function unpackLoose(row) {
+  need(Array.isArray(row) && row.length === 5 && isRest(row[4]));
+  return { ...unpackHead(row), order: row[4] };
+}
+
+function unpackParcel(row) {
+  need(Array.isArray(row) && row.length >= 4 && row.length <= 6);
+  const [, , , , cell = -1, pocket = -1] = row;
+  need(row.length < 5 || (isCount(cell) && cell < CELLS));
+  need(row.length < 6 || (isCount(pocket) && pocket < POCKETS.count));
+  const head = unpackHead(row);
+  return { ...head, where: ['tailings', 'transit', 'pocket'][row.length - 4], cell, pocket, band: head.id % LANES };
+}
+
+function unpackList(rows, unpack) {
+  need(Array.isArray(rows));
+  return rows.map((row) => unpack(row));
+}
+
+/** Controleert { full, bulk }: er zat iets in en er kan niet meer in zitten dan toen. */
+function needStore({ full, bulk }) {
+  need(grainsOf(full) > 0 && BULK.every((key) => bulk[key] <= full[key]));
+}
+
+function unpackBatch(data) {
+  if (data === null) return null;
+  needShape(data, SAVED_BATCH);
+  needStore(data);
+  const batch = { ...data, finds: unpackList(data.finds, unpackLoose) };
+  need(batch.finds.every((f) => f.order >= scoopedShare(batch)));
+  return batch;
+}
+
+function unpackScoop(data) {
+  if (data === null) return null;
+  needShape(data, { full: grains, bulk: grains, count: isCount, finds: later });
+  needStore(data);
+  need(grainsOf(data.full) <= SCOOP_GRAINS && grainsOf(data.bulk) > 0);
+  const scoop = { ...data, finds: unpackList(data.finds, unpackLoose) };
+  need(scoop.finds.length === findsDue(scoop));
+  return scoop;
+}
+
+/** Klopt alles onderling: fase, schep, nummers, vakken en boekhouding? */
+function needConsistent(session) {
+  const { phase, site, batch, scoop, pour, bed, parcels, rejects } = session;
+  need(site === null ? ['idle', 'placing'].includes(phase) : isSite(site));
+  need((batch === null) === (session.batches === 0) && (!batch || batch.loc === session.loc));
+  need(pour.rate === 0 || (scoop !== null && phase === 'feeding'));
+
+  const ids = [...(batch?.finds ?? []), ...(scoop?.finds ?? []), ...rejects.finds, ...parcels].map((f) => f.id);
+  need(new Set(ids).size === ids.length && ids.every((id) => id <= session.lastFindId));
+
+  bed.pockets.forEach((pocket, k) => {
+    need(grainsOf(pocket) <= POCKETS.capacity);
+    const caught = parcels.filter((p) => p.where === 'pocket' && p.pocket === k).map((p) => p.id);
+    need(pocket.finds.length === caught.length && caught.every((id) => pocket.finds.includes(id)));
+  });
+  assertConserved(inputOf(session), placesOf(session));
+}
+
+/** Maakt een sessie van opgeslagen gegevens, of geeft null als er iets niet klopt. */
+export function restore(data) {
+  try {
+    const saved = copy(data);
+    needShape(saved, SAVED);
+    needShape(saved.input, every(Object.keys(saved.input), isCount));
+    need(Object.keys(saved.input).every(isFindType));
+    if (saved.site !== null) needShape(saved.site, ranges(SITE));
+    const session = {
+      ...saved,
+      batch: unpackBatch(saved.batch),
+      rejects: { ...saved.rejects, finds: unpackList(saved.rejects.finds, unpackLoose) },
+      scoop: unpackScoop(saved.scoop),
+      parcels: unpackList(saved.parcels, unpackParcel),
+    };
+    needConsistent(session);
+    return session;
+  } catch {
+    return null;
+  }
+}
