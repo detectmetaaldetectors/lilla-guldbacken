@@ -24,16 +24,16 @@
 
 **Goot** (`SLUICE` in `config.js`): lengte `L = 0.90`, binnenbreedte `W = 0.22`, wandhoogte `wall = 0.05`, inloop verbreedt naar `0.34` over de eerste `0.18` m. Zones langs `s` (0 = inloop, `L` = uitloop): inloop met ribbelmat `0–0.18`, overgang `0.18–0.24`, vangbed `0.24–0.84` met 8 riffles (hart op hart `0.075`, hoogte `0.012`), uitloop `0.84–0.90`. Vakken (`pockets`): 1 ribbelmat + 8 achter de riffles = 9, elk met `capacity = 400` korrels. Rooster: 45 cellen van `0.02` m; 3 banen in de breedte.
 
-**Opstelling** (`setup`): `zUp`, `zDown` = hoogte van de bodem van de goot bij inloop en uitloop ten opzichte van het wateroppervlak ter plaatse (negatief = onder water); `roll` in graden (±6); `yaw` in graden (scheef op de stroom, 0–60); `divert` 0–1 (stenen die water naar de inloop leiden); `ballast` ja/nee. Helling `pitch = asin((zUp − zDown) / L)`, begrensd op 0–12°. Werkplek (`site`): `{ depth, speed }` van de beek op die plek.
+**Opstelling** (`setup`): `zUp`, `zDown` = hoogte van de bodem van de goot bij inloop en uitloop ten opzichte van het wateroppervlak ter plaatse (negatief = onder water); `roll` in graden (±6); `yaw` in graden (scheef op de stroom, 0–60); `divert` 0–1 (stenen die water naar de inloop leiden); `ballast` ja/nee. Werkplek (`site`): `{ depth, speed, drop }` van de beek op die plek; `drop` is het verval: hoeveel het wateroppervlak bij de uitloop lager ligt dan bij de inloop. Helling `pitch = asin((zUp − zDown + site.drop) / L)`, begrensd op 0–12°. Een plek met weinig verval laat dus geen steile goot toe zonder de inloop droog te tillen of de uitloop te verdrinken: dat is de afweging bij het kiezen van een plek.
 
 **Stroming** (`flow.js`, begin-afstelling):
 - Waterhoogte op de inlooprand `hIn = clamp(−zUp, 0, wall) × (1 + 0.5 × divert)`, hooguit `wall`.
 - Doel-debiet `Qdoel = 0.34 × hIn × (0.9 × site.speed × cos(yaw) + 0.35 × √(g × hIn)) × (1 − 0.75 × scoopBlock)`.
 - Het echte debiet `Q` loopt naar `Qdoel` toe met tijdconstante 0,6 s. Water dat een ondergedompelde schep tegenhoudt, hoopt zich op (`pond`, m³) en komt na het weghalen in ongeveer 0,5 s extra door de goot: een echte, eindige golf.
 - Per cel: breedte `w(s)`, `q = Q / w`, normale diepte `h = (q × n / √S)^0.6` met `S = sin(pitch)` (ondergrens 0.004) en ruwheid `n = 0.035`; snelheid `u = q / h`. Diepte is nooit meer dan `wall`: wat er niet in past, stroomt over de rand (`overflow`).
-- Stuwing: aan de uitloop `hUit = h × (1 + 2.5 × outletBlock) + max(0, −zDown) × 0.6`; die verhoging neemt stroomopwaarts af over een lengte `hUit / S`. Meer diepte bij gelijk debiet betekent lagere snelheid.
+- Stuwing: een verstopte uitloop maakt het water daar dieper, `h × (1 + 2.5 × outletBlock)`, aflopend stroomopwaarts. Ligt de uitloop onder het water van de beek (`tail = max(0, −zDown)`), dan staat daar een vlakke plas: de diepte is minstens `tail − S × (L − s)`. Meer diepte bij gelijk debiet betekent lagere snelheid.
 - Scheef (`roll`): de drie banen krijgen diepte `h ± tan(roll) × x` (niet onder 0) en een deel van het debiet naar rato van `diepte^(5/3)`.
-- Schuifsnelheid `uStar = √(g × h × S)`. Per vak: `bedFactor = (0.2 + 0.25 × f²) × (1 + 0.6 × max(0, h / (4 × riffelhoogte) − 1))`, hooguit 1, met `f` de vulgraad; de bodemsnelheid in het vak is `uStarPocket = uStar × bedFactor`. Een leeg vak onder ondiep water is goed beschut; een vol vak of een dikke waterlaag die eroverheen schiet niet.
+- Schuifsnelheid uit de wrijving van het stromende water, niet uit de bodemhelling: `uStar = √g × n × u / h^(1/6)`. In vrij stromend water is dat gelijk aan `√(g × h × S)`; in opgestuwd, traag water wordt het kleiner (traag water laat sediment liggen). Per vak: `bedFactor = (0.2 + 0.25 × f²) × (1 + 0.6 × max(0, h / (4 × riffelhoogte) − 1))`, hooguit 1, met `f` de vulgraad; de bodemsnelheid in het vak is `uStarPocket = uStar × bedFactor`. Een leeg vak onder ondiep water is goed beschut; een vol vak of een dikke waterlaag die eroverheen schiet niet.
 - Zonder ballast en met `u > 1.2` of `|roll| > 4` verschuift de goot: `roll` en `yaw` lopen elke seconde een beetje weg (vast patroon uit de generator).
 
 **Sediment** (`sediment.js`): soorten met dichtheid en korrel: licht zand (2650, 0.8 mm), zwart zand (5200, 0.4 mm), grof grind (2650, 12 mm, alleen als er niet gezeefd is), kleiklont (1900, 15 mm). Vondsten: goud 19300 met korrel stof 0.1 mm (plat, vormfactor 0.4), korrel 1 mm, vlok 2 mm (plat, 0.5), picker 4 mm, klompje 8 mm; overige vondsten met een redelijke dichtheid (granaat 4000, kwarts en amethist 2650, koper 4200, magnetiet 5200, fossiel 2700, munt 8900, kraal 2500, meteoriet 7800) en korrel 6–10 mm.
@@ -124,12 +124,13 @@ export function computeFlow(state, setup, site, bed, dt);
 export function sampleFlow(field, s, x, hRel);        // { u, v, w, depth, turbulence, pocket } — vloeiend tussen cellen, begrensd
 ```
 
-- [ ] **Stap 1: tests schrijven** (vaste werkplek `{ depth: 0.12, speed: 0.6 }`, standaardopstelling `zUp = −0.03`, `zDown = −0.03 − L × sin(5°)`, `roll = 0`, `yaw = 0`, `divert = 0`, lege vakken; eerst 5 s laten inlopen met `dt = 1/30`):
+- [ ] **Stap 1: tests schrijven** (vaste werkplek `{ depth: 0.12, speed: 0.6, drop: 0.10 }`, standaardopstelling `zUp = −0.03`, `zDown = zUp + drop − L × sin(5°)` (ongeveer −0.008), `roll = 0`, `yaw = 0`, `divert = 0`, lege vakken; eerst 5 s laten inlopen met `dt = 1/30`):
   - standaard: `Q > 0`, in het vangbed `0.5 < u < 1.5` en `0.015 < h < 0.05`, niet droog, geen overloop.
   - inloop boven water (`zUp = +0.01`): `Q = 0`, `dry` waar, alle getallen eindig.
-  - steiler (zelfde `zUp`, `zDown` lager, 9°) → hogere `u` en hogere `uStar` in het vangbed dan bij 5°; vlakker (2°) → lager.
+  - meer verval op de plek bij dezelfde hoogtes (`drop` zo dat de helling 9° is) → hogere `u` en hogere `uStar` in het vangbed dan bij 5°; minder verval (2°) → lager.
+  - de uitloop 6 cm onder het beekwater laten zakken (`zDown = −0.06`) → in de laatste vakken meer diepte, minder snelheid en een kleinere `uStar` dan bij de standaardopstelling.
   - `divert = 1` → meer `Q` dan `divert = 0`; `yaw = 45` → minder `Q` dan `yaw = 0`.
-  - `outletBlock = 0.8` → in de laatste vakken meer diepte en minder snelheid dan zonder; `Q` niet hoger.
+  - `outletBlock = 0.8` → in de laatste vakken meer diepte, minder snelheid en een kleinere `uStar` dan zonder; `Q` niet hoger.
   - `scoopBlock = 1` gedurende 2 s → `Q` zakt; daarna `scoopBlock = 0` → `Q` komt binnen 1,5 s tijdelijk bóven de evenwichtswaarde en zakt er daarna naar terug; `pond` is nooit negatief.
   - `roll = 5` → de lage baan heeft het grootste aandeel, de hoge het kleinste; de aandelen tellen op tot 1.
   - volle vakken (`fill = 1`) → `bedFactor` en `uStarPocket` groter dan bij lege vakken (een vol vak beschut niet meer).
@@ -163,7 +164,7 @@ export function stepSediment(bed, parcels, field, rng, dt);
 export function clearOutlet(bed);                     // hoop naar tailingsCleared; outletBlock daalt
 ```
 
-- [ ] **Stap 1: tests schrijven.** Hulp in de test: `run({ pitch, zUp, feedPerSecond, seconds, seed, gezeefd })` die een vaste proefemmer (bekende aantallen: 200 stof in 20 pakketjes, 40 korrels, 12 vlokken, 4 pickers, 3000 licht, 250 zwart) met het gegeven tempo voert, daarna 30 s laat doorstromen, en per soort teruggeeft wat in de vakken, in de uitloop en nog onderweg is.
+- [ ] **Stap 1: tests schrijven.** Hulp in de test: `run({ pitch, zUp, feedPerSecond, seconds, seed, gezeefd })` (de helling wordt gemaakt met het verval van de plek: `drop = L × sin(pitch) + zUp + 0.008`, zodat de uitloop steeds 8 mm onder het beekwater ligt) die een vaste proefemmer (bekende aantallen: 200 stof in 20 pakketjes, 40 korrels, 12 vlokken, 4 pickers, 3000 licht, 250 zwart) met het gegeven tempo voert, daarna 30 s laat doorstromen, en per soort teruggeeft wat in de vakken, in de uitloop en nog onderweg is.
   - behoud: na elke 30 stappen is per soort `gevoerd = onderweg + vakken + uitloop` (vondsten én korrels), met 5 zaden en 3 opstellingen.
   - goede opstelling (5°, `zUp = −0.03`, 60 korrels/s): gemiddeld over 20 zaden blijft minstens 85% van de goudkorrels en minstens 40% van het stof in de vakken, en gaat minstens 80% van het lichte zand de uitloop in.
   - te weinig stroming (2°, `zUp = −0.008`): gemiddeld blijft meer dan 50% van het lichte zand in de goot liggen (vakken plus onderweg) en is de vulgraad van de eerste vakken ≥ 0.9; er wordt minder stof gevangen dan bij de goede opstelling.
