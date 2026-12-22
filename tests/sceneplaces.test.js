@@ -135,3 +135,41 @@ for (const [loc, P] of Object.entries(PLACES)) {
     }
   });
 }
+
+/* ---- wat de onafhankelijke controle van 22-12 vond ---- */
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { restPoint } from '../src/sceneplaces.js';
+
+test('bij elke plek en elke diepte hoort een maskerplaatje, en het is een gewoon stilstaand plaatje', () => {
+  for (const [loc, P] of Object.entries(PLACES)) {
+    for (const z of new Set(P.cover.map((c) => c.z))) {
+      const file = fileURLToPath(new URL(`../src/assets/game/cover-${loc}-${z}.webp`, import.meta.url));
+      assert.ok(existsSync(file), `cover-${loc}-${z}.webp ontbreekt: draai node tools/cover-masks.mjs ${loc}`);
+      // een animatie-webp (ANMF) kan niet elk programma lezen
+      assert.ok(!readFileSync(file).subarray(0, 96).includes('ANMF'), `cover-${loc}-${z}.webp is als animatie opgeslagen`);
+    }
+  }
+});
+
+test('een loopdier houdt alleen stil op een plek waar het te zien is', () => {
+  let seed = 1; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (const [loc, P] of Object.entries(PLACES)) {
+    for (const kind of P.animals.filter((k) => depthOf(k) === DEPTH.ground)) {
+      const { from, to, h } = bodyOf(P, kind);
+      for (let i = 0; i < 200; i++) {
+        const s = restPoint(P, kind, rnd);
+        assert.ok(s >= 0.4 && s <= 0.9, `${loc} ${kind}: rustpunt ${s} buiten de route`);
+        const x = from[0] + (to[0] - from[0]) * s; const y = from[1] + (to[1] - from[1]) * s;
+        assert.ok(!hiddenAt(P, kind, x, y - h / 2), `${loc} ${kind}: houdt stil achter een voorwerp bij x ${x.toFixed(0)}`);
+      }
+    }
+  }
+});
+
+test('in Lannavaara staan de berkenstammen naast het huisje voor de rendieren', () => {
+  const P = PLACES.lannavaara;
+  assert.equal(hiddenAt(P, 'reindeer', 569, 200), true, 'de rechterstam');
+  assert.equal(hiddenAt(P, 'reindeer', 545, 195), true, 'de linkerstam');
+  assert.equal(hiddenAt(P, 'hare', 569, 200), false, 'de haas loopt ervoor langs');
+});
