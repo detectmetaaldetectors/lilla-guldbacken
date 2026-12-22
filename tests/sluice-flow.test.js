@@ -70,7 +70,24 @@ test('inloop boven water: de goot is droog en alle getallen blijven eindig', () 
   assert.equal(field.Q, 0);
   assert.equal(field.dry, true);
   assertSound(field);
-  assert.ok(field.cells.every((c) => c.h === 0 && c.u === 0));
+  assert.ok(field.cells.every((c) => c.u === 0 && c.uStar === 0));
+  assert.ok(inRiffles(field).filter((c) => c.s < 0.8).every((c) => c.h === 0)); // alleen bij de uitloop staat nog beekwater
+});
+
+test('inloop boven water en uitloop eronder: in het verdronken deel staat stil water', () => {
+  const field = run(makeSetup({ zUp: 0.01, zDown: -0.04 }));
+  assert.equal(field.Q, 0);
+  assert.equal(field.dry, true);
+  assertSound(field);
+  assert.ok(field.cells.every((c) => c.u === 0 && c.uStar === 0));
+  assert.ok(field.cells.slice(-3).every((c) => c.h > 0));
+  assert.ok(field.cells.filter((c) => c.s < 0.5).every((c) => c.h === 0));
+  assert.equal(field.overflow, 0);
+  const p = sampleFlow(field, field.cells.at(-1).s, 0, 0.5);
+  assert.ok(Math.abs(p.depth - field.cells.at(-1).h) < 1e-12);
+  // net wel of net geen water over de inlooprand: de plas springt niet
+  const [just, none] = [-1e-6, 0].map((zUp) => run(makeSetup({ zUp, zDown: -0.04 })).cells.at(-1).h);
+  assert.ok(Math.abs(just - none) < 1e-4);
 });
 
 test('til je de inloop uit het water, dan loopt de goot leeg en valt hij echt droog', () => {
@@ -150,6 +167,23 @@ test('een schep in de inloop houdt water tegen; na het weghalen komt er een golf
   const after = run(makeSetup(), makeBed(), 10, state).Q;
   assert.ok(Math.abs(after - steady) < 0.001 * steady);
   assert.ok(state.pond >= 0 && state.pond < 1e-6);
+});
+
+test('een half ingestoken schep blijft water tegenhouden zolang hij er zit, en geeft daarna nog een golf', () => {
+  const free = run(makeSetup(), makeBed(), 10).Q;
+  for (const scoopBlock of [0.25, 0.5, 0.75, 1]) {
+    const state = newFlowState();
+    run(makeSetup(), makeBed(), 10, state);
+    const held = run(makeSetup(), makeBed({ scoopBlock }), 60, state).Q;
+    assert.ok(Math.abs(held - free * (1 - 0.75 * scoopBlock)) < 0.001 * free, `schep ${scoopBlock}: ${held}`);
+    assert.ok(state.pond > 0 && state.pond <= SLUICE.tuning.flow.pondMax);
+    let peak = 0;
+    for (let i = 0; i < 3 / DT; i++) {
+      peak = Math.max(peak, computeFlow(state, makeSetup(), SITE, makeBed(), DT).Q);
+      assert.ok(state.pond >= 0);
+    }
+    assert.ok(peak > 1.02 * free && peak < 2 * free, `schep ${scoopBlock}: piek ${peak}`);
+  }
 });
 
 test('een golf is eindig: een uur lang tegenhouden geeft geen vloedgolf', () => {
@@ -267,7 +301,11 @@ test('in de toelopende inloop buigt het water naar het midden', () => {
 
 test('zonder water staat elk proefpunt stil', () => {
   const field = run(makeSetup({ zUp: 0.01, roll: 5 }));
-  for (const s of [-1, 0, 0.3, 0.9, 5]) for (const hRel of [0, 0.2, 1]) {
+  for (const s of [0.9, 5]) { // stilstaand beekwater bij de uitloop
+    const p = sampleFlow(field, s, 0.05, 0.5);
+    for (const key of ['u', 'v', 'w', 'turbulence']) assert.equal(p[key], 0, key);
+  }
+  for (const s of [-1, 0, 0.3, 0.7]) for (const hRel of [0, 0.2, 1]) {
     const p = sampleFlow(field, s, 0.05, hRel);
     for (const key of ['u', 'v', 'w', 'depth', 'turbulence']) assert.equal(p[key], 0, key);
   }

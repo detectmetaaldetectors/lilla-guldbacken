@@ -49,9 +49,11 @@ function advance(state, setup, site, scoopBlock, dt) {
   if (!(dt > 0)) return;
   const free = freeInflow(setup, site);
   const blocked = free * F.scoopBlockGain * scoopBlock;
-  // hoe verder de schep weg is, hoe sneller het opgehoopte water wegloopt
-  const released = state.pond * (1 - Math.exp((-dt * (1 - scoopBlock)) / F.surge));
-  state.pond = clamp(state.pond - released + blocked * dt, 0, F.pondMax);
+  // de schep bepaalt hoeveel water erachter kan staan. Past er minder achter dan er staat, dan loopt het teveel
+  // door de goot; is het vol, dan gaat nieuw tegengehouden water om de goot heen.
+  const room = F.pondMax * scoopBlock;
+  const released = Math.max(0, state.pond - room) * (1 - Math.exp(-dt / F.surge));
+  state.pond = state.pond > room ? state.pond - released : Math.min(room, state.pond + blocked * dt);
   const target = free - blocked + released / dt;
   state.Q += (target - state.Q) * (1 - Math.exp(-dt / F.response));
   if (free === 0 && state.Q < F.dryFlow) state.Q = 0;
@@ -94,8 +96,8 @@ export function computeFlow(state, setup, site, bed, dt) {
 
   let overflow = 0;
   const cells = LAYOUT.map(({ s, w, pocket }) => {
-    if (Q === 0) return { s, w, h: 0, u: 0, uStar: 0, pocket };
-    const level = Math.max(normalDepth(w) + rise * Math.max(0, 1 - (G.length - s) / reach), poolDepth(s));
+    const level = Math.max(0, normalDepth(w) + rise * Math.max(0, 1 - (G.length - s) / reach), poolDepth(s));
+    if (level === 0) return { s, w, h: 0, u: 0, uStar: 0, pocket };
     const h = Math.min(G.wall, level);
     overflow = Math.max(overflow, Q * (1 - h / level)); // het deel boven de wand loopt eroverheen
     const u = Q / w / level;
@@ -113,7 +115,7 @@ export function computeFlow(state, setup, site, bed, dt) {
   });
 
   const roll = clamp(setup.roll, -SLUICE.setup.rollMax, SLUICE.setup.rollMax);
-  return { Q, pitch, overflow, cells, pockets, bands: computeBands(average(cells, RIFFLE_CELLS, 'h'), roll), dry: Q === 0 };
+  return { Q, pitch, overflow, cells, pockets, bands: computeBands(Q > 0 ? average(cells, RIFFLE_CELLS, 'h') : 0, roll), dry: Q === 0 };
 }
 
 /** Verandering per meter van een celwaarde, gemeten over de buren. */
@@ -131,7 +133,6 @@ export function sampleFlow(field, s, x, hRel) {
   const sIn = clamp(s, 0, G.length);
   const pocket = pocketAt(sIn);
   const still = { u: 0, v: 0, w: 0, depth: 0, turbulence: 0, pocket };
-  if (field.dry) return still;
 
   const at = clamp(sIn / G.cellLength - 0.5, 0, cells.length - 1);
   const i = Math.min(cells.length - 2, Math.floor(at));
@@ -146,6 +147,7 @@ export function sampleFlow(field, s, x, hRel) {
   const laneSpeed = (b) => (b.depthFactor > 0 ? (b.share * G.lanes) / b.depthFactor : 0);
   const depth = Math.min(G.wall, along('h') * lerp(bands[k].depthFactor, bands[k + 1].depthFactor, lane - k));
   if (!(depth > 0)) return still;
+  if (field.dry) return { ...still, depth }; // stilstaand beekwater bij een verdronken uitloop
   const cellSpeed = along('u');
   const speed = cellSpeed * lerp(laneSpeed(bands[k]), laneSpeed(bands[k + 1]), lane - k);
 
