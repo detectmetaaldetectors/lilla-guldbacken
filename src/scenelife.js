@@ -234,7 +234,7 @@ function spawn(Lr, kind = pick(Lr)) {
     Lr.host.classList.add(`pet-out-${kind}`);
   } else if (FLYERS.includes(kind)) {
     const dir = Math.random() < 0.5 ? 1 : -1;
-    Object.assign(A, { fly: true, dir, x: dir > 0 ? vx - 50 : vx + vw + 50, y0: isOwl ? P.sky[1] + P.sky[3] * rand(0.45, 0.9) : P.fly[0] + rand(-10, 8),
+    Object.assign(A, { fly: true, dir, x: dir > 0 ? vx - 50 : vx + vw + 50, y0: isOwl ? (P.owl ? rand(P.owl[0], P.owl[1]) : P.sky[1] + P.sky[3] * rand(0.45, 0.9)) : P.fly[0] + rand(-10, 8),
       v: isOwl ? rand(95, 125) : rand(250, 330), amp: isOwl ? 9 : 6, flap: isOwl ? 2.4 : 11, scale: isOwl ? 0.62 : 0.6 });
   } else if (FAR.includes(kind)) {
     const [a, b] = lift(P.far[0], P.far[1]); const sc = P.far[2] * (kind === 'reindeer' ? 1.1 : 1); const dir = Math.random() < 0.5 ? 1 : -1;
