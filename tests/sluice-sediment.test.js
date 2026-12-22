@@ -367,22 +367,35 @@ test('een uur lang een onmogelijke opstelling met een dichte uitloop: geen onzin
   }
 });
 
-test('een goot die waterpas ligt rekent precies zoals voordat scheef liggen iets met het zand deed', () => {
-  const site = { depth: 0.12, speed: 0.6, drop: 0.1 };
+/** Speelt een kleine emmer door een goot die waterpas ligt en geeft een vingerafdruk van de hele sessie. */
+function levelPrint({ zUp, drop, change = [] }) {
+  const site = { depth: 0.12, speed: 0.6, drop };
   const s = createSession({ id: 'waterpas', loc: 'adelfors', seed: 7, site });
   const play = (...commands) => { for (const command of commands) assert.equal(apply(s, command).ok, true, command.type); };
-  play({ type: 'place', site }, { type: 'setHeights', zUp: -0.03, zDown: -0.008 }, { type: 'setBallast', on: true }, { type: 'confirmSetup' });
+  play({ type: 'place', site }, { type: 'setHeights', zUp, zDown: -0.008 }, ...change, { type: 'setBallast', on: true }, { type: 'confirmSetup' });
   play({ type: 'collect', pans: 2 }, { type: 'classify', sieve: 'sieve' }, { type: 'startFeeding' });
   while (apply(s, { type: 'scoop' }).ok) {
     play({ type: 'pour', rate: 60 });
     while (s.scoop) tick(s);
   }
   tick(s, 300);
-  // Vingerafdruk van de hele sessie, opgenomen met versie e83e310. Alleen opnieuw opnemen als de afstelling in
-  // config.js of de vorm van de sessie met opzet verandert, nooit om een wijziging aan de banen goed te praten.
-  const print = createHash('sha256').update(JSON.stringify(serialize(s))).digest('hex');
-  assert.equal(print, 'd38bdd00e08a58b13177475bade430009c98e79c7aece6ce9a8b42b3442a967b');
-});
+  return createHash('sha256').update(JSON.stringify(serialize(s))).digest('hex');
+}
+
+// Opgenomen met versie e83e310, van voordat scheef liggen iets met het zand deed. Alleen opnieuw opnemen als de
+// afstelling in config.js of de vorm van de sessie met opzet verandert, nooit om een wijziging aan de banen goed te praten.
+const LEVEL = {
+  ondiep: [{ zUp: -0.03, drop: 0.1 }, 'd38bdd00e08a58b13177475bade430009c98e79c7aece6ce9a8b42b3442a967b'],
+  // hier staat het water tot de rand: dan komt de diepte van een baan een haartje onder het gemiddelde uit
+  'zonder verval': [{ zUp: -0.03, drop: 0 }, '682b3b7431391c5702b4399d88d4479f5679119251a02146e4566ca818989b5c'],
+  'te veel water': [{ zUp: -0.045, drop: 0.045, change: [{ type: 'setDivert', divert: 1 }] }, 'ec999626c09566d38fed73b89c9db65928213bb3b09b5227942301ff995075e7'],
+};
+
+for (const [name, [setup, expected]] of Object.entries(LEVEL)) {
+  test(`een goot die waterpas ligt rekent precies zoals voordat scheef liggen iets met het zand deed: ${name}`, () => {
+    assert.equal(levelPrint(setup), expected);
+  });
+}
 
 const TILTED = { ...GOOD, roll: 5 };
 const TILTED_BACK = { ...GOOD, roll: -5 };

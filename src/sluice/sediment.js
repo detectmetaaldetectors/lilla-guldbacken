@@ -107,7 +107,8 @@ function releaseRate(kind, uStarPocket, exposure) {
  * waterpas. `starved` is het deel van de baan dat te weinig water krijgt om zijn zand weg te spoelen.
  */
 function tiltedLanes({ bands }) {
-  if (bands.every((b) => b.depthFactor === 1)) return null;
+  // waterpas zijn de banen even diep als elkaar, maar bij water tot de rand door afronden niet altijd precies 1
+  if (bands.every((b) => b.depthFactor === bands[0].depthFactor)) return null;
   return bands.map(({ share, depthFactor }) => {
     const grip = depthFactor > 0 ? (share * G.lanes) / depthFactor / depthFactor ** (1 / 6) : 0;
     return { share, grip, starved: S.starvedMost * clamp((1 - grip * grip - S.starvedFrom) / (S.starvedFull - S.starvedFrom), 0, 1) };
