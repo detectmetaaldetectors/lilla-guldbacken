@@ -4,16 +4,20 @@
 // Dit bestand rekent alleen; het lezen en schrijven van de plaatjes doet cover-masks.mjs.
 import { inside } from '../src/sceneplaces.js';
 
-/** Heeft dit punt de kleur van blad? Geelgroen blad, donkergroen blad met zijn omlijning, of een rode bes. */
-export function isLeaf(r, g, b) {
+/**
+ * Heeft dit punt de kleur van blad? Geelgroen blad, donkergroen blad met zijn omlijning, of een rode bes.
+ * tone: hoe blauw het groen hooguit mag zijn (blauw gedeeld door groen). Lager = strenger; nodig waar
+ * achter het blad zonnig gras ligt, dat bijna dezelfde kleur heeft.
+ */
+export function isLeaf(r, g, b, tone = 0.62) {
   if (r > 1.9 * g && r > 100) return true; // rode bes
   if (Math.max(r, g, b) < 80) return b < 0.86 * g && r <= 1.02 * g; // donker blad of omlijning (mist is blauwer)
-  return b < 0.62 * g && r <= 1.06 * g; // geelgroen blad (mist is blauwer, een stam roder)
+  return b < tone * g && r <= 1.06 * g; // geelgroen blad (mist is blauwer, een stam roder)
 }
 
 /**
  * Waar de voorwerpen zitten in een plaatje van w bij h punten (rgba, vier getallen per punt).
- * covers: [{ kind: 'solid' | 'leaf', pts }] met de omtrek in de maten van het schilderij; (ox, oy) is de
+ * covers: [{ kind: 'solid' | 'leaf', pts, tone }] met de omtrek in de maten van het schilderij; (ox, oy) is de
  * hoek van het schilderij waar het plaatje begint. Geeft per punt 0 (vrij) tot 255 (gedekt), met een zachte rand.
  */
 export function coverAlpha(rgba, w, h, covers, ox = 0, oy = 0) {
@@ -26,7 +30,7 @@ export function coverAlpha(rgba, w, h, covers, ox = 0, oy = 0) {
       for (let x = x0; x <= x1; x++) {
         if (!inside(c.pts, x + ox + 0.5, y + oy + 0.5)) continue;
         const o = (y * w + x) * 4;
-        if (c.kind !== 'leaf' || isLeaf(rgba[o], rgba[o + 1], rgba[o + 2])) m[y * w + x] = 1;
+        if (c.kind !== 'leaf' || isLeaf(rgba[o], rgba[o + 1], rgba[o + 2], c.tone)) m[y * w + x] = 1;
       }
     }
   }
