@@ -71,6 +71,7 @@ function computeBands(h, roll) {
 
 /**
  * Eén tijdstap van de stroming. Werkt `state` bij en geeft het stromingsbeeld.
+ * `site.drop` is het verval: zoveel lager ligt het beekwater bij de uitloop dan bij de inloop (m).
  * `pitch` is in graden, `Q` en `overflow` in m³/s. `u × h × w` van een cel is wat er binnen de wanden blijft.
  */
 export function computeFlow(state, setup, site, bed, dt) {
@@ -78,22 +79,29 @@ export function computeFlow(state, setup, site, bed, dt) {
   advance(state, setup, site, clamp(bed.scoopBlock, 0, 1), dt);
   const Q = state.Q;
 
-  const pitch = clamp(Math.asin(clamp((setup.zUp - setup.zDown) / G.length, -1, 1)) / RAD, SLUICE.setup.pitchMin, SLUICE.setup.pitchMax);
+  const drop = Number.isFinite(site.drop) ? site.drop : 0;
+  const pitch = clamp(Math.asin(clamp((setup.zUp - setup.zDown + drop) / G.length, -1, 1)) / RAD, SLUICE.setup.pitchMin, SLUICE.setup.pitchMax);
   const slope = Math.max(F.minSlope, Math.sin(pitch * RAD));
   const normalDepth = (w) => (((Q / w) * F.manning) / Math.sqrt(slope)) ** 0.6;
 
-  // stuwing: extra diepte aan de uitloop, die stroomopwaarts afneemt
+  // een verstopte uitloop geeft daar extra diepte, die stroomopwaarts afneemt
   const hEnd = normalDepth(G.width);
-  const rise = hEnd * F.outletBlockGain * outletBlock + Math.max(0, -setup.zDown) * F.tailwaterGain;
+  const rise = hEnd * F.outletBlockGain * outletBlock;
   const reach = (hEnd + rise) / slope;
+  // ligt de uitloop onder het beekwater, dan staat daar een vlakke plas
+  const tail = Math.max(0, -setup.zDown);
+  const poolDepth = (s) => tail - Math.sin(pitch * RAD) * (G.length - s);
 
   let overflow = 0;
   const cells = LAYOUT.map(({ s, w, pocket }) => {
     if (Q === 0) return { s, w, h: 0, u: 0, uStar: 0, pocket };
-    const level = normalDepth(w) + rise * Math.max(0, 1 - (G.length - s) / reach);
+    const level = Math.max(normalDepth(w) + rise * Math.max(0, 1 - (G.length - s) / reach), poolDepth(s));
     const h = Math.min(G.wall, level);
     overflow = Math.max(overflow, Q * (1 - h / level)); // het deel boven de wand loopt eroverheen
-    return { s, w, h, u: Q / w / level, uStar: Math.sqrt(F.gravity * h * slope), pocket };
+    const u = Q / w / level;
+    // uit de wrijving van het water zelf: opgestuwd, traag water trekt minder aan de bodem
+    const uStar = (Math.sqrt(F.gravity) * F.manning * u) / h ** (1 / 6);
+    return { s, w, h, u, uStar, pocket };
   });
 
   const pockets = POCKET_CELLS.map((indices, k) => {

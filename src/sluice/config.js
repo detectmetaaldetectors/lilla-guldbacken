@@ -78,7 +78,7 @@ export const SLUICE = {
       siteSpeedMax: 5, // sneller dan dit rekent de goot de beek niet
       dryFlow: 1e-6, // onder dit debiet (m³/s) is een goot zonder toevoer droog
       manning: 0.035, minSlope: 0.004,
-      outletBlockGain: 2.5, tailwaterGain: 0.05,
+      outletBlockGain: 2.5,
       bedBase: 0.2, bedFill: 0.25, bedDeep: 0.6, bedDeepRiffles: 4,
       driftSpeed: 1.2, driftRoll: 4, // zonder ballast schuift de goot hierboven weg
       // proefpunten in het water

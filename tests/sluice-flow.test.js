@@ -6,11 +6,14 @@ import { newFlowState, computeFlow, sampleFlow, driftRisk } from '../src/sluice/
 
 const { length: L, wall, zones, riffleHeight } = SLUICE.geometry;
 const DT = SLUICE.TICK;
-const SITE = { depth: 0.12, speed: 0.6 };
 const sinDeg = (deg) => Math.sin((deg * Math.PI) / 180);
+const SITE = { depth: 0.12, speed: 0.6, drop: 0.10 };
+const Z_UP = -0.03, Z_DOWN = Z_UP + SITE.drop - L * sinDeg(5); // samen met SITE een helling van 5 graden
+/** Werkplek waar de standaardopstelling precies deze helling krijgt: zelfde hoogtes, ander verval in de beek. */
+const siteAt = (deg, extra = {}) => ({ ...SITE, drop: L * sinDeg(deg) + Z_DOWN - Z_UP, ...extra });
 
-const makeSetup = (extra = {}, slope = 5) => ({
-  zUp: -0.03, zDown: -0.03 - L * sinDeg(slope), roll: 0, yaw: 0, divert: 0, ballast: true, ...extra,
+const makeSetup = (extra = {}) => ({
+  zUp: Z_UP, zDown: Z_DOWN, roll: 0, yaw: 0, divert: 0, ballast: true, ...extra,
 });
 const makeBed = (extra = {}) => ({ fill: Array(9).fill(0), outletBlock: 0, scoopBlock: 0, ...extra });
 
@@ -78,8 +81,8 @@ test('til je de inloop uit het water, dan loopt de goot leeg en valt hij echt dr
   assert.equal(field.dry, true);
 });
 
-test('steiler stroomt sneller en trekt harder aan de bodem, vlakker juist minder', () => {
-  const [flat, normal, steep] = [2, 5, 9].map((deg) => inRiffles(run(makeSetup({}, deg))));
+test('meer verval in de beek: steiler stroomt sneller en trekt harder aan de bodem, vlakker juist minder', () => {
+  const [flat, normal, steep] = [2, 5, 9].map((deg) => inRiffles(run(makeSetup(), makeBed(), 5, newFlowState(), siteAt(deg))));
   normal.forEach((c, i) => {
     assert.ok(steep[i].u > c.u && steep[i].uStar > c.uStar, `steil bij s = ${c.s}`);
     assert.ok(flat[i].u < c.u && flat[i].uStar < c.uStar, `vlak bij s = ${c.s}`);
@@ -92,14 +95,35 @@ test('omleidstenen geven meer water, scheef op de stroom geeft minder', () => {
   assert.ok(run(makeSetup({ yaw: 45 })).Q < base);
 });
 
-test('een halfdichte uitloop stuwt het water op: dieper en trager in de laatste vakken', () => {
+test('een halfdichte uitloop stuwt het water op: dieper, trager en minder trek aan de bodem in de laatste vakken', () => {
   const open = run();
   const blocked = run(makeSetup(), makeBed({ outletBlock: 0.8 }));
   for (const i of [7, 8]) {
     assert.ok(blocked.pockets[i].h > open.pockets[i].h, `diepte vak ${i}`);
     assert.ok(blocked.pockets[i].u < open.pockets[i].u, `snelheid vak ${i}`);
+    assert.ok(blocked.pockets[i].uStarPocket < open.pockets[i].uStarPocket, `trek aan de bodem vak ${i}`);
   }
   assert.ok(blocked.Q <= open.Q);
+});
+
+test('een verdronken uitloop: het laatste vak staat dieper, stroomt trager en trekt minder aan de bodem', () => {
+  const free = run();
+  const drowned = run(makeSetup({ zDown: -0.06 }));
+  const lastCells = (field) => field.cells.filter((c) => c.pocket === 8);
+  lastCells(free).forEach((c, i) => {
+    const d = lastCells(drowned)[i];
+    assert.ok(d.h > c.h && d.u < c.u && d.uStar < c.uStar, `bij s = ${c.s}`);
+  });
+});
+
+test('bij gelijkmatige stroming hoort de bodemsnelheid bij diepte en helling', () => {
+  for (const c of inRiffles(run())) assert.ok(Math.abs(c.uStar - Math.sqrt(9.81 * c.h * sinDeg(5))) < 1e-9);
+});
+
+test('zonder bekend verval rekent de goot met verval 0', () => {
+  const at = (drop) => run(makeSetup(), makeBed(), 1, newFlowState(), { depth: 0.12, speed: 0.6, drop });
+  assert.deepEqual(at(undefined), at(0));
+  assert.deepEqual(at(NaN), at(0));
 });
 
 test('wat niet binnen de wanden past loopt over de rand, en nooit meer dan er door de goot gaat', () => {
@@ -156,11 +180,12 @@ test('een vol vak beschut niet meer', () => {
 });
 
 test('onmogelijke opstelling, een uur lang: alles eindig, niets negatief, niet boven de wand', () => {
-  const setup = makeSetup({ zDown: -0.03, roll: 6, yaw: 60, ballast: false });
+  const setup = makeSetup({ zDown: Z_UP, roll: 6, yaw: 60, ballast: false });
   const state = newFlowState();
   const bed = makeBed({ outletBlock: 1 });
+  const site = { ...SITE, drop: 0 }; // helling 0
   for (let i = 0; i < 3600 / DT; i++) {
-    const field = computeFlow(state, setup, SITE, bed, DT);
+    const field = computeFlow(state, setup, site, bed, DT);
     if (i % 3000 === 0) {
       assertSound(field);
       assertSound(state, 'state');
@@ -172,10 +197,10 @@ test('onmogelijke opstelling, een uur lang: alles eindig, niets negatief, niet b
 test('rare invoer geeft nooit een oneindig of negatief getal', () => {
   const setups = [makeSetup({ zUp: -9, zDown: 9 }), makeSetup({ zUp: 0, zDown: -50, roll: 90, yaw: -400, divert: 7 }), makeSetup({ zUp: -1e-9 })];
   const beds = [makeBed(), makeBed({ fill: Array(9).fill(3), outletBlock: 5, scoopBlock: 2 }), makeBed({ fill: Array(9).fill(-1), outletBlock: -2, scoopBlock: -2 })];
-  for (const setup of setups) for (const bed of beds) for (const speed of [-3, 0, 1e9]) for (const dt of [0, DT, 100]) {
+  for (const setup of setups) for (const bed of beds) for (const speed of [-3, 0, 1e9]) for (const drop of [-1e9, NaN, 1e9]) for (const dt of [0, DT, 100]) {
     const state = newFlowState();
     for (let i = 0; i < 5; i++) {
-      const field = computeFlow(state, setup, { depth: 0, speed }, bed, dt);
+      const field = computeFlow(state, setup, { depth: 0, speed, drop }, bed, dt);
       assertSound(field);
       assertSound(state, 'state');
       for (const x of [-1, 0, 0.05]) for (const key of ['u', 'v', 'w', 'depth', 'turbulence']) {
@@ -186,7 +211,7 @@ test('rare invoer geeft nooit een oneindig of negatief getal', () => {
 });
 
 test('proefpunten: de hoofdstroom gaat overal naar de uitloop en alles blijft binnen twee keer de snelheid ter plaatse', () => {
-  for (const field of [run(), run(makeSetup({ roll: 6 })), run(makeSetup(), makeBed({ outletBlock: 0.8 }))]) {
+  for (const field of [run(), run(makeSetup({ roll: 6 })), run(makeSetup(), makeBed({ outletBlock: 0.8 })), run(makeSetup({ zDown: -0.06 }))]) {
     for (let s = 0; s <= L; s += 0.005) for (const x of [-0.17, -0.08, 0, 0.04, 0.11]) for (let hRel = 0; hRel <= 1; hRel += 0.1) {
       const p = sampleFlow(field, s, x, hRel);
       if (hRel >= 0.5) assert.ok(p.u >= 0, `u = ${p.u} bij s = ${s}`);
@@ -249,9 +274,9 @@ test('zonder water staat elk proefpunt stil', () => {
 });
 
 test('zonder ballast kan een scheve of te snel doorstroomde goot verschuiven, met ballast nooit', () => {
-  const risk = (extra, slope, speed = 0.6) => {
-    const setup = makeSetup(extra, slope);
-    return driftRisk(run(setup, makeBed(), 5, newFlowState(), { depth: 0.12, speed }), setup);
+  const risk = (extra, slope = 5, speed = 0.6) => {
+    const setup = makeSetup(extra);
+    return driftRisk(run(setup, makeBed(), 5, newFlowState(), siteAt(slope, { speed })), setup);
   };
   assert.equal(risk({ ballast: true, roll: 6 }, 12, 2), 0);
   assert.equal(risk({ ballast: false }), 0);
