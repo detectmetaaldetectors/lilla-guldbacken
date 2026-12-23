@@ -67,6 +67,29 @@ const NL = {
         <li><b>Licht zand over</b>: hoeveel licht zand er nog in de pan zit.</li>
         <li>De stappen <b>1 t/m 5</b> laten zien waar je bent.</li>
       </ul>`],
+    ['🌊', 'Goudwasgoot', `
+      <p>Met de <b>goudwasgoot</b> was je een hele emmer grind in één keer. De beek doet het werk: het water neemt het lichte zand mee, en het zware goud blijft achter de ribbels (de <i>riffles</i>) en in de mat liggen. Je koopt hem bij <b>IJzerwaren</b> in het dorp. Bij de beek tik je daarna op <b>Goot gebruiken</b>, en met <b>Goudpan pakken</b> wissel je weer terug.</p>
+      <h4>1 · Plaatsen</h4>
+      <p>Kies een plek in de beek. In ondiep water stroomt het hard, in een diepe kom juist rustig.</p>
+      <h4>2 · Afstellen</h4>
+      <p>Leg de inloop onder water en de goot een beetje schuin naar beneden. Met het bolletje in de waterpas zie je of hij niet naar links of rechts hangt. Leg er <b>ballast</b> op, dan schuift de stroming hem niet weg.</p>
+      <h4>3 · Voeren</h4>
+      <p>Vul de emmer, maak het grind nat en breek de klei: daar kan goud in vastzitten. Houd dan <b>Materiaal toevoegen</b> ingedrukt en begin rustig. Te veel tegelijk stopt de goot vol.</p>
+      <h4>4 · Uitspoelen</h4>
+      <p>Is de emmer leeg, laat het water dan nog even doorlopen. Zo spoelt het laatste lichte zand weg en houd je minder over om te wassen.</p>
+      <h4>5 · Opruimen</h4>
+      <p>Til de goot op en spoel elk onderdeel aan <b>beide kanten</b> uit in de emmer. Heb je het grind gezeefd, kijk dan ook de zeefbak na: tussen de stenen kan een klompje liggen. Wat overblijft heet <b>concentraat</b> en gaat in je rugzak. Tik daar op <b>In de goudpan</b> om het goud eruit te wassen.</p>
+      <h4>Kijk naar het water</h4>
+      <ul>
+        <li><b>Goed</b>: het water loopt rustig over de hele breedte. Licht zand trekt mee naar de uitloop en het donkere zand blijft achter de ribbels liggen.</li>
+        <li><b>Het zand blijft liggen</b>: er is te weinig stroming. Leg de inloop wat lager in het water of de goot wat schuiner.</li>
+        <li><b>Het water schiet erdoorheen</b>: dan spoelt fijn goud mee. Leg de goot wat vlakker of laat er minder water in.</li>
+        <li><b>Het water loopt langs één kant</b>: de goot ligt scheef.</li>
+        <li><b>Er ligt een hoop zand bij de uitloop</b>: maak de uitloop vrij, anders kan het water niet weg.</li>
+      </ul>
+      <p class="tip">💡 Houd de goot recht als je hem optilt. Hangt hij scheef, dan glijdt er zand met goud uit, en dat valt naast de emmer zolang je er nog niet boven bent.</p>
+      <h4>Zwart zand</h4>
+      <p>Was je concentraat met een gewone pan, dan blijft er <b>zwart zand</b> over. Daar kan nog heel fijn goud in zitten, en alleen de <b>XP-pan</b> krijgt dat eruit. Heb je die nog niet, bewaar het zwarte zand dan in je rugzak. Het is de moeite waard.</p>`],
     ['🗺️', 'De schermen', `
       <p>Bovenin zie je waar je bent, de dag en tijd, en je geld in kronen (kr). Het menu daaronder heeft vier knoppen:</p>
       <h4>Beek</h4>
@@ -174,6 +197,29 @@ const SV = {
         <li><b>Lätt sand kvar</b>: hur mycket lätt sand som är kvar i pannan.</li>
         <li>Stegen <b>1–5</b> visar var du är.</li>
       </ul>`],
+    ['🌊', 'Vaskränna', `
+      <p>Med <b>vaskrännan</b> vaskar du en hel hink grus på en gång. Bäcken gör jobbet: vattnet tar med sig den lätta sanden, och det tunga guldet blir kvar bakom räfflorna och i mattan. Du köper den i <b>järnhandeln</b> i byn. Vid bäcken trycker du sedan på <b>Använd rännan</b>, och med <b>Ta vaskpannan</b> byter du tillbaka.</p>
+      <h4>1 · Placera</h4>
+      <p>Välj en plats i bäcken. I grunt vatten är strömmen stark, i en djup hölja är den lugn.</p>
+      <h4>2 · Justera</h4>
+      <p>Lägg inloppet under vattnet och låt rännan luta lite nedåt. Bubblan i vattenpasset visar om den lutar åt vänster eller höger. Lägg på <b>tyngd</b>, så flyttar strömmen den inte.</p>
+      <h4>3 · Mata</h4>
+      <p>Fyll hinken, blöt gruset och bryt leran: det kan sitta guld i den. Håll sedan in <b>Häll i grus</b> och börja lugnt. För mycket på en gång täpper till rännan.</p>
+      <h4>4 · Skölj</h4>
+      <p>När hinken är tom låter du vattnet rinna en stund till. Då spolas den sista lätta sanden bort och du får mindre kvar att vaska.</p>
+      <h4>5 · Töm</h4>
+      <p>Lyft upp rännan och skölj ur varje del på <b>båda sidorna</b> i hinken. Har du sållat gruset, kolla sållådan också: det kan ligga en klimp bland stenarna. Det som blir kvar heter <b>koncentrat</b> och hamnar i ryggsäcken. Tryck på <b>I vaskpannan</b> där för att vaska ut guldet.</p>
+      <h4>Titta på vattnet</h4>
+      <ul>
+        <li><b>Bra</b>: vattnet rinner lugnt över hela bredden. Lätt sand följer med mot utloppet och den mörka sanden ligger kvar bakom räfflorna.</li>
+        <li><b>Sanden blir liggande</b>: strömmen är för svag. Lägg inloppet lite djupare i vattnet eller låt rännan luta lite mer.</li>
+        <li><b>Vattnet skjuter igenom</b>: då följer det fina guldet med. Låt rännan luta lite mindre eller släpp in mindre vatten.</li>
+        <li><b>Vattnet rinner längs ena sidan</b>: rännan ligger snett.</li>
+        <li><b>Det ligger en hög med sand vid utloppet</b>: rensa utloppet, annars kommer vattnet inte undan.</li>
+      </ul>
+      <p class="tip">💡 Håll rännan rakt när du lyfter den. Lutar den glider det ut sand med guld i, och det hamnar bredvid hinken så länge du inte är framme över den.</p>
+      <h4>Svart sand</h4>
+      <p>Vaskar du koncentratet i en vanlig panna blir det <b>svart sand</b> kvar. Det kan finnas mycket fint guld i den, och bara <b>XP-pannan</b> får ut det. Har du ingen sådan än, spara den svarta sanden i ryggsäcken. Det är värt det.</p>`],
     ['🗺️', 'Skärmarna', `
       <p>Överst ser du var du är, dag och tid, och dina pengar i kronor (kr). Menyn under har fyra knappar:</p>
       <h4>Bäcken</h4>
@@ -281,6 +327,29 @@ const EN = {
         <li><b>Light sand left</b>: how much light sand is still in the pan.</li>
         <li>Steps <b>1–5</b> show where you are.</li>
       </ul>`],
+    ['🌊', 'Sluice box', `
+      <p>With the <b>sluice box</b> you wash a whole bucket of gravel at once. The stream does the work: the water carries the light sand away, and the heavy gold stays behind the riffles and in the mat. You buy it at <b>Hardware</b> in the village. At the stream, tap <b>Use the sluice box</b>, and tap <b>Take the gold pan</b> to switch back.</p>
+      <h4>1 · Place</h4>
+      <p>Pick a spot in the stream. Shallow water runs fast, a deep pool moves slowly.</p>
+      <h4>2 · Adjust</h4>
+      <p>Set the inlet under water and let the box slope down a little. The bubble in the spirit level shows whether it leans left or right. Put <b>ballast</b> on it, so the current can't push it out of place.</p>
+      <h4>3 · Feed</h4>
+      <p>Fill the bucket, wet the gravel and break the clay: there may be gold stuck in it. Then hold <b>Add material</b> and start gently. Too much at once clogs the box.</p>
+      <h4>4 · Rinse</h4>
+      <p>When the bucket is empty, let the water run a little longer. The last light sand washes away and you have less left to pan.</p>
+      <h4>5 · Clean up</h4>
+      <p>Lift the box out and rinse every part on <b>both sides</b> into the bucket. If you sieved the gravel, check the sieve tray too: there may be a nugget among the stones. What is left is called <b>concentrate</b> and goes into your backpack. Tap <b>Into the pan</b> there to wash out the gold.</p>
+      <h4>Watch the water</h4>
+      <ul>
+        <li><b>Good</b>: the water runs calmly across the whole width. Light sand moves along to the outlet and the dark sand stays behind the riffles.</li>
+        <li><b>The sand stays put</b>: there is too little flow. Set the inlet a little deeper in the water or give the box a bit more slope.</li>
+        <li><b>The water shoots through</b>: fine gold goes with it. Give the box a bit less slope or let in less water.</li>
+        <li><b>The water runs along one side</b>: the box is leaning.</li>
+        <li><b>There is a heap of sand at the outlet</b>: clear the outlet, or the water can't get away.</li>
+      </ul>
+      <p class="tip">💡 Keep the box level when you lift it. If it leans, sand with gold in it slides out, and that lands beside the bucket until you are above it.</p>
+      <h4>Black sand</h4>
+      <p>If you wash concentrate in a regular pan, <b>black sand</b> is left over. There may still be very fine gold in it, and only the <b>XP pan</b> can get that out. If you don't have one yet, keep the black sand in your backpack. It is worth it.</p>`],
     ['🗺️', 'The screens', `
       <p>At the top you see where you are, the day and time, and your money in kronor (kr). The menu below has four buttons:</p>
       <h4>Stream</h4>

@@ -73,3 +73,25 @@ export function seedRandom(seed) {
   };
   return () => { Math.random = real; };
 }
+
+/**
+ * Speelt de goudpan met de knoppen uit het spel tot een van deze stappen, of tot hij leeg is. `timers` zijn de
+ * nagemaakte timers van de test. `step(pan)` komt elke stap vlak voordat de tijd loopt en mag de knoppen anders zetten.
+ */
+export function playTo(pan, timers, stages, step) {
+  for (let i = 0; i < 30 * 300 && ![...stages, 'empty'].includes(pan.stage); i++) {
+    pan.holdSieve = pan.stage === 'sieve';
+    pan.holdKnead = pan.stage === 'soak';
+    pan.holdTilt = pan.stage === 'pan' && pan.water.frac > 0.5;
+    step?.(pan);
+    const inSieve = pan.stones.some((stone) => !stone.out) || pan.sieveFinds.some((find) => !find.taken && !find.discarded);
+    if (pan.stage === 'stones' && inSieve) pan.tossAllStones();
+    if (pan.stage === 'pan') {
+      for (const pebble of pan.pebbles) if (!pebble.out) pan.toss(pebble);
+      if (!pan.holdTilt) pan.scoopWater();
+    }
+    if (pan.stage === 'ready') pan.liftPan();
+    pan.update(1 / 30);
+    timers.tick(33);
+  }
+}

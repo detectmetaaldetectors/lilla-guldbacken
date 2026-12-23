@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { LOCATIONS, LOCATION_ORDER, PANS, PAN_ORDER } from '../src/data.js';
-import { installFakeDom, fakeCanvas, seedRandom } from './helpers/fake-canvas.js';
+import { installFakeDom, fakeCanvas, seedRandom, playTo } from './helpers/fake-canvas.js';
 
 installFakeDom();
 const { Pan } = await import('../src/pan.js');
@@ -115,24 +115,6 @@ function loadAndLift(made, load, { held = 0, order = [] } = {}) {
   pan.liftPan();
   for (const find of pan.finds) find.exposure = 1;
   if (pan.dustPend) pan.dustPend.sep = 1;
-}
-
-/** Speelt de pan met de knoppen uit het spel tot een van deze stappen, of tot hij leeg is. */
-function playTo(pan, timers, stages) {
-  for (let step = 0; step < 30 * 300 && ![...stages, 'empty'].includes(pan.stage); step++) {
-    pan.holdSieve = pan.stage === 'sieve';
-    pan.holdKnead = pan.stage === 'soak';
-    pan.holdTilt = pan.stage === 'pan' && pan.water.frac > 0.5;
-    const inSieve = pan.stones.some((stone) => !stone.out) || pan.sieveFinds.some((find) => !find.taken && !find.discarded);
-    if (pan.stage === 'stones' && inSieve) pan.tossAllStones();
-    if (pan.stage === 'pan') {
-      for (const pebble of pan.pebbles) if (!pebble.out) pan.toss(pebble);
-      if (!pan.holdTilt) pan.scoopWater();
-    }
-    if (pan.stage === 'ready') pan.liftPan();
-    pan.update(1 / 30);
-    timers.tick(33);
-  }
 }
 
 test('een geladen pan bevat precies de opgegeven vondsten', () => {
