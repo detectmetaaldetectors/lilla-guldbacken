@@ -914,7 +914,21 @@ body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none
 .level { position: relative; height: 26px; border-radius: 999px; background: #c9d66b; box-shadow: inset 0 0 0 3px #6b5a2c; overflow: hidden; }
 .level::before { content: ""; position: absolute; inset: 0 calc(50% - 15px); border: solid #4b5320; border-width: 0 2px; }
 .level i { position: absolute; left: var(--bubble, 50%); top: 5px; width: 22px; height: 16px; margin-left: -11px; border-radius: 50%; background: rgba(255, 255, 255, .85); transition: left .25s; }
-.paces { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+/* het tempo bij het voeren: één smalle rij van drie die aan elkaar vastzitten */
+.paces { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 2px; border-radius: 12px; background: rgba(0, 0, 0, .28); }
+.sluice-ui .paces .btn { min-height: 44px; padding: 4px 6px; border-radius: 4px; box-shadow: none; background: rgba(246, 239, 226, .16); color: var(--cream); }
+.sluice-ui .paces .btn:first-child { border-radius: 12px 4px 4px 12px; }
+.sluice-ui .paces .btn:last-child { border-radius: 4px 12px 12px 4px; }
+.sluice-ui .paces .btn.toggle.on { background: var(--gold); color: #3a2a08; }
+.sluice-ui .paces .btn:active { transform: none; }
+/* drie knoppen naast elkaar; een knop die er soms bij komt (recht leggen, uitloop vrijmaken) krijgt een eigen rij eronder */
+.trio { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 6px; }
+.sluice-ui .trio .btn { padding: 6px 6px; font-size: 14px; }
+.trio > [data-key="straight"], .trio > [data-key="clear"] { grid-column: 1 / -1; order: 1; }
+/* bij het voeren staan de knoppen dicht op elkaar: de ruimte is voor de tekening */
+.steps.tight, .meters.tight { margin-bottom: 6px; }
+.sluice-hint.tight { margin-bottom: 5px; }
+.sluice-ui.tight { gap: 6px; }
 .sluice-end { display: flex; gap: 8px; }
 .sluice-end .big { flex: 1; width: auto; }
 .sieve-note { margin: 0; padding: 4px 12px 10px; text-align: center; font-weight: 800; color: var(--cream); }

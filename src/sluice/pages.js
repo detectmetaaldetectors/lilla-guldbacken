@@ -226,17 +226,20 @@ export function renderPages({ controller, controls, getState, t, toast, modal, o
       if (adjusting) return openAdjust(session);
       if (refilling) return refillPage(session);
       const adjust = button('adjust', t('sluice.adjust'), () => { adjusting = true; });
+      // Bij het voeren is de goot zelf het beeld: de knoppen staan zo laag mogelijk. Het tempo is één smalle rij, de
+      // grote knop blijft groot, en de rest staat naast elkaar. De volgorde in de pagina (en dus van de tabtoets) is
+      // dezelfde gebleven; de twee knoppen die er soms bij komen, vullen dan een eigen rij eronder (zie .trio).
       if (allEmpty(session)) {
         return `<p class="sluice-note">${t('sluice.bucketEmpty')}</p>
-          <div class="two">${nextBucket()}${command('stop', t('sluice.stop'), { type: 'stopFeeding' }, { cls: 'primary' })}</div>
-          ${straightButton(session)}${clearButton(session)}${adjust}`;
+          <div class="trio">${nextBucket()}${command('stop', t('sluice.stop'), { type: 'stopFeeding' }, { cls: 'primary' })}
+          ${straightButton(session)}${clearButton(session)}${adjust}</div>`;
       }
       return `<div class="paces" role="group" aria-label="${t('sluice.pace')}">${PACES.map((_, i) => (
         `<button class="btn toggle ${i === controller.pace() ? 'on' : ''}" data-pace="${i}" aria-pressed="${i === controller.pace()}">${t(`sluice.pour${i + 1}`)}</button>`)).join('')}</div>
         <button class="btn big gold hold" id="sl-pour">${t('sluice.pour')}</button>
-        <div class="two"><button class="btn toggle ${controller.dip() ? 'on' : ''}" id="sl-dip" aria-pressed="${controller.dip()}">${t('sluice.dip')}</button>${adjust}</div>
+        <div class="trio"><button class="btn toggle ${controller.dip() ? 'on' : ''}" id="sl-dip" aria-pressed="${controller.dip()}">${t('sluice.dip')}</button>${adjust}
         ${straightButton(session)}${clearButton(session)}
-        ${command('stop', t('sluice.stop'), { type: 'stopFeeding' }, { cls: 'wide' })}`;
+        ${command('stop', t('sluice.stop'), { type: 'stopFeeding' })}</div>`;
     },
     rinsing(session) {
       if (adjusting) return openAdjust(session);
@@ -322,7 +325,7 @@ export function renderPages({ controller, controls, getState, t, toast, modal, o
       ${straightButton(session)}`;
   }
 
-  const meters = () => `<div class="meters three">${[['flow', ''], ['load', 'sand'], ['bucket', 'sand']].map(([key, cls]) => (
+  const meters = (tight) => `<div class="meters three${tight}">${[['flow', ''], ['load', 'sand'], ['bucket', 'sand']].map(([key, cls]) => (
     `<div class="meter"><span>${t(`sluice.m.${key}`)}</span><div class="bar ${cls}"><i id="sl-${key}"></i></div></div>`)).join('')}</div>`;
 
   function render() {
@@ -349,10 +352,11 @@ export function renderPages({ controller, controls, getState, t, toast, modal, o
     const focused = active?.id ? `#${active.id}` : active?.dataset.key && `[data-key="${active.dataset.key}"]`;
     actions = {};
     steps = {};
-    controls.innerHTML = `${step === undefined ? '' : `<ol class="steps">${STEPS.map((k, i) => `<li class="${i < step ? 'done' : i === step ? 'on' : ''}">${t(`sluice.step.${k}`)}</li>`).join('')}</ol>`}
-      ${WATCHING.includes(page) ? meters() : ''}
-      ${WATCHING.includes(page) || page === 'lifting' ? '<p class="sluice-hint" id="sl-hint" aria-live="polite"></p>' : ''}
-      <div class="sluice-ui">${PAGES[page](session)}</div>`;
+    const tight = page === 'feeding' && !adjusting && !refilling ? ' tight' : ''; // bij het voeren krijgt de tekening elke punt
+    controls.innerHTML = `${step === undefined ? '' : `<ol class="steps${tight}">${STEPS.map((k, i) => `<li class="${i < step ? 'done' : i === step ? 'on' : ''}">${t(`sluice.step.${k}`)}</li>`).join('')}</ol>`}
+      ${WATCHING.includes(page) ? meters(tight) : ''}
+      ${WATCHING.includes(page) || page === 'lifting' ? `<p class="sluice-hint${tight}" id="sl-hint" aria-live="polite"></p>` : ''}
+      <div class="sluice-ui${tight}">${PAGES[page](session)}</div>`;
     for (const el of controls.querySelectorAll('[data-key]')) {
       const { key } = el.dataset;
       if (steps[key]) { bindRepeat(el, steps[key]); continue; }

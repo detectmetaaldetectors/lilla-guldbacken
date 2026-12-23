@@ -162,7 +162,10 @@ function project({ position, target, fov }, aspect, [x, y, z]) {
 }
 
 const SCREENS = [[390, 844], [358, 612], [412, 915], [844, 390], [1280, 800]];
-const CANVASES = [[370, 229], [370, 262], [540, 172]]; // het tekenvlak zoals het nu in het spel staat: telefoon en breed scherm
+// het tekenvlak zoals het in het spel staat: op een telefoon bijna vierkant bij het voeren (UPRIGHT) en een lage strook
+// bij het afstellen, en een heel lage strook op een breed scherm
+const UPRIGHT = [[370, 300], [370, 335], [370, 385]];
+const CANVASES = [...UPRIGHT, [370, 211], [370, 229], [540, 172]];
 const IN_STREAM = ['adjusting', 'preparing', 'feeding', 'rinsing'];
 const ON_BANK = ['placing', 'lifting', 'cleanup', 'concentrateReady', 'idle'];
 
@@ -176,6 +179,8 @@ function seen(view, aspect, pose) {
     fill: Math.max(Math.abs(outlet.x - inlet.x), Math.abs(outlet.y - inlet.y)) / 2,
     inside: corners.every((c) => c.depth > 0 && Math.abs(c.x) <= 1 && Math.abs(c.y) <= 1),
     most: Math.max(...corners.map((c) => Math.max(Math.abs(c.x), Math.abs(c.y)))),
+    // het deel van de breedte dat links en rechts van de goot vrij is
+    sides: { left: (1 + Math.min(...corners.map((c) => c.x))) / 2, right: (1 - Math.max(...corners.map((c) => c.x))) / 2 },
   };
 }
 
@@ -184,7 +189,7 @@ test('bij het voeren vult de goot twee derde tot ruim vier vijfde van het beeld,
   for (const [w, h] of [...SCREENS, ...CANVASES]) {
     const aspect = w / h;
     const view = framing(aspect, 'feeding');
-    const { inlet, outlet, fill, inside, most } = seen(view, aspect, pose);
+    const { inlet, outlet, fill, inside, most, sides } = seen(view, aspect, pose);
     assert.ok(inside, `${w}×${h}: de goot valt buiten beeld`);
     assert.ok(most <= 0.95, `${w}×${h}: de goot raakt de rand van het beeld (${most.toFixed(2)})`);
     // op het lage, brede tekenvlak van een breed scherm past hij alleen kleiner: daar is de hoogte op
@@ -198,10 +203,16 @@ test('bij het voeren vult de goot twee derde tot ruim vier vijfde van het beeld,
     const [dx, dy, dz] = view.position.map((value, i) => value - view.target[i]);
     const elevation = Math.atan2(dy, Math.hypot(dx, dz)) / RAD;
     assert.ok(elevation >= 55 && elevation <= 65, `${w}×${h}: de camera kijkt onder ${elevation.toFixed(0)} graden`);
-    // op een staand scherm loopt de goot van boven naar beneden, op een liggend van links naar rechts
+    // tot een beeld dat 1,3 keer zo breed is als hoog loopt de goot van boven naar beneden, op een brede strook van
+    // links naar rechts
     const upright = Math.abs(outlet.y - inlet.y) * h > Math.abs(outlet.x - inlet.x) * w;
-    if (aspect < 0.8) assert.ok(upright, `${w}×${h}: de goot ligt dwars op een staand scherm`);
-    if (aspect > 1.5) assert.ok(!upright, `${w}×${h}: de goot staat rechtop op een liggend scherm`);
+    if (aspect <= 1.3) assert.ok(upright, `${w}×${h}: de goot ligt dwars op een beeld dat daar niet breed genoeg voor is`);
+    if (aspect >= 1.5) assert.ok(!upright, `${w}×${h}: de goot staat rechtop op een brede strook`);
+    // naast een rechtop staande goot is er plek voor een hand, een schep en de emmer: aan elke kant een vijfde van het beeld
+    if (UPRIGHT.some(([cw, ch]) => cw === w && ch === h)) {
+      assert.ok(Math.abs(Math.atan2(outlet.x - inlet.x, inlet.y - outlet.y)) < 0.35, `${w}×${h}: de goot staat te schuin`);
+      assert.ok(sides.left >= 0.2 && sides.right >= 0.2, `${w}×${h}: naast de goot is ${(sides.left * 100).toFixed(0)}% en ${(sides.right * 100).toFixed(0)}% van het beeld vrij`);
+    }
   }
 });
 

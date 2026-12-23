@@ -18,12 +18,12 @@ const SMALLEST = 60; // punten: op een kleiner vlak (of een verborgen vlak) is e
 const STEP_MOST = 3; // s: langer dan dit telt één beeld niet
 const SETTLED = 1e-5; // kleiner dan dit beweegt er niets meer
 const MEASURE = 300; // beelden per meting van de tekentijd
-const DAY = new THREE.Color('#1d3b2f'), NIGHT = new THREE.Color('#050b12'); // de verte: bosgroen, 's nachts bijna zwart
+const DAY = new THREE.Color('#2c5038'), NIGHT = new THREE.Color('#050b12'); // de verte: bosgroen, 's nachts bijna zwart
 // De zon staat aan de overkant, iets stroomopwaarts: voor de speler achter de goot. De schaduw van de verre wand valt
 // dan in de goot en die van de goot zelf naar de speler toe op de bodem, en dat geeft de werkplek zijn diepte.
 const SUN_FROM = new THREE.Vector3(1.6, 2.2, -1.4);
-const LIGHT = { sun: 1.9, sky: 0.55, around: 0.6 }; // ten opzichte van het licht bij de goudpan
-const FOG = [3.6, 8.5]; // m van de camera: van hier tot daar verdwijnt de beek in de verte
+const LIGHT = V.light;
+const FOG = [4.5, 10]; // m van de camera: van hier tot daar verdwijnt de beek in de verte
 const LIFT_FROM = [-0.6, 0.05]; // x en z: boven deze plek aan de waterkant begint het tillen
 const LANTERN = [-0.74, 0.34, 0.62]; // de stormlamp staat op de grindbank naast de beek
 const SETUP_KEYS = ['zUp', 'zDown', 'roll', 'yaw', 'divert'];
@@ -62,7 +62,7 @@ function build(canvas, renderer, scene) {
   const slowGuard = makeSlowGuard(renderer, scene);
 
   // licht: de zon met de enige schaduw, het licht van de hemel, en de lampen voor de nacht
-  const hemi = new THREE.HemisphereLight(0xcfe6ff, 0x38452f, 0.55);
+  const hemi = new THREE.HemisphereLight(0xfff1d6, 0x6d7a4c, 0.55); // warm licht door de boomkruinen, groen-bruin van onderen
   const sun = new THREE.DirectionalLight(0xfff0d6, 2);
   sun.castShadow = true;
   sun.shadow.mapSize.set(V.shadowMap, V.shadowMap);
@@ -112,7 +112,8 @@ function build(canvas, renderer, scene) {
     h = Math.max(1, Math.round(r.height));
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    rig.aim(w / h, phase, true, shown.zUp, shown.zDown - site.drop, shown.yaw);
+    // een andere vorm van het beeld (andere knoppen eronder): de camera gaat er zacht heen, behalve bij het begin
+    rig.aim(w / h, phase, !posed, shown.zUp, shown.zDown - site.drop, shown.yaw);
   }
 
   /** Schuift `from` naar `to`; geeft hoeveel er nog te gaan was. Met `ease` 1 staat hij er meteen. */
@@ -179,10 +180,11 @@ function build(canvas, renderer, scene) {
     mood.night = night;
     mood.lamp = !look.lamp ? null : night >= DARK_FROM ? LAMPS[look.lamp] ?? LAMPS.headlamp : look.lamp === 'uvlamp' ? UV_BY_DAY : null;
     const { strength, color } = applyDayNight(mood, lights);
-    // dezelfde dag en nacht als bij de goudpan, maar met meer zon en minder licht van rondom: hier moeten schaduwen de diepte geven
+    // dezelfde dag en nacht als bij de goudpan, op de sterkte van deze werkplek (SLUICE.view3d.light)
     sun.intensity *= LIGHT.sun;
-    hemi.intensity *= LIGHT.sky;
+    hemi.intensity *= LIGHT.sky * (1 + LIGHT.nightSky * night);
     scene.environmentIntensity *= LIGHT.around;
+    renderer.toneMappingExposure *= LIGHT.exposure;
     const storm = mood.lamp?.key === 'stormlamp';
     lantern.intensity = storm ? 2.4 * strength : 0;
     headlamp.intensity = mood.lamp && !storm ? 11 * strength : 0;

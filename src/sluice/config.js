@@ -60,6 +60,17 @@ export const SLUICE = {
     bank: { x: -1.3, z: 0.1, rest: 0.07 }, // waar de goot op de oever ligt, en hoe hoog boven het grind
     carry: 0.2, // m: zo hoog boven het water hangt de goot bij het tillen
     shadowMap: 1024, // beeldpunten van de schaduw van de zon
+    // Het beekwater: helder en ondiep, je kijkt naar de bodem. Het water in de goot hoort er straks hetzelfde uit te zien.
+    water: {
+      shallow: '#3f8590', deep: '#1c4d59', // de kleur van het water zelf: aan de waterlijn, en waar het diep is
+      depthFade: 5, // per meter: zo snel gaat de ene kleur met de diepte over in de andere
+      veil: [0.07, 0.3], // zo sterk ligt die kleur over de bodem: aan de waterlijn, en waar het diep is
+      wetDark: 0.3, // zoveel donkerder is een natte steen vlak boven het water
+      underDark: 0.18, // en zoveel donkerder is alles wat onder water ligt
+    },
+    // Het licht, ten opzichte van dat bij de goudpan: meer en warmere zon (schaduwen geven hier de diepte), en warm
+    // licht van rondom dat 's nachts minder ver wegzakt, zodat de goot en de waterlijn te zien blijven
+    light: { sun: 2.2, sky: 0.8, around: 0.75, nightSky: 1.6, exposure: 1.06 },
     camera: {
       fov: 38, // graden over de langste kant van het beeld
       ease: 3.2, // per seconde: zo snel gaat de camera naar een andere stand
@@ -69,10 +80,10 @@ export const SLUICE = {
       // handen); `turn` = hoe ver de camera om de goot heen staat (0 = recht stroomafwaarts, 90 = van opzij) bij
       // een verhouding breedte/hoogte van het beeld, met rechte stukken ertussen.
       presets: {
-        // voeren en naspoelen: schuin van boven, de inloop ver weg en de uitloop dichtbij. Op een staand beeld loopt
-        // de goot van boven naar beneden, op een liggend van links naar rechts; daartussen past hij nergens goed,
-        // dus daar springt de camera in één keer om
-        overview: { elevation: 60, fill: 0.76, lift: 0, turn: [[0.45, 7], [0.6, 12], [0.8, 18], [0.95, 60], [1.3, 64], [1.62, 68], [2, 78], [2.4, 84], [3.2, 86]] },
+        // voeren en naspoelen: schuin van boven, de inloop ver weg en de uitloop dichtbij. Tot een beeld dat 1,3 keer
+        // zo breed is als hoog loopt de goot van boven naar beneden, een beetje schuin, zoals op een telefoon; pas
+        // op een duidelijk brede strook (vanaf 1,5) ligt hij van links naar rechts. Daartussen past hij nergens goed.
+        overview: { elevation: 60, fill: 0.8, lift: 0, turn: [[0.45, 6], [0.9, 9], [1.3, 11], [1.5, 66], [1.62, 68], [2, 78], [2.4, 84], [3.2, 86]] },
         // afstellen: lager en van opzij, zodat de helling en de waterlijn te lezen zijn
         adjust: { elevation: 30, fill: 0.74, lift: 0.03, turn: [[0.45, 64], [1.6, 74], [3.2, 84]] },
         // tillen en opruimen: de goot op de oever, met plek voor de emmer

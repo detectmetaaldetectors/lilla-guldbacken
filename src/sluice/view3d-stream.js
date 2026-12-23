@@ -4,11 +4,13 @@
 // werkplek: bij de inloop staat het water op 0, bij de uitloop `drop` lager, en de bodem ligt er `depth` onder.
 import * as THREE from 'three';
 import { SLUICE } from './config.js';
-import { GLSL_NOISE, rng, vnoise, lumpGeometry, canvasTex } from '../three-kit.js';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { GLSL_NOISE, rng, vnoise, canvasTex } from '../three-kit.js';
 import { BOX, boxPoint, halfWidthAt } from './view3d-box.js';
 
 const G = SLUICE.geometry;
 const V = SLUICE.view3d;
+const W = V.water;
 const L = G.length;
 const TAU = Math.PI * 2;
 
@@ -92,7 +94,8 @@ float creekLevel(float z) {
 }`;
 
 /**
- * Maakt een gewoon materiaal nat waar het in of vlak boven het beekwater ligt: donkerder, en op de waterlijn glanzend.
+ * Maakt een gewoon materiaal nat waar het vlak boven het beekwater ligt: donkerder en glanzend. Onder het heldere
+ * water wordt het maar een fractie donkerder: een steen houdt daar zijn eigen kleur.
  * Met `moss` groeit er mos op wat boven water naar boven wijst (de geometrie heeft daarvoor een kenmerk `moss`).
  */
 function wetMaterial(material, shared, moss = 0) {
@@ -116,9 +119,11 @@ function wetMaterial(material, shared, moss = 0) {
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.045, 0.1, 0.02), vec3(0.13, 0.2, 0.045), wetNoise(vWetWorld.xz * 23.0)) + 0.08 * diffuseColor.rgb, mossy);` : ''}
         // een beetje gevlekt, zodat geen steen één egale kleur heeft
         diffuseColor.rgb *= 0.86 + 0.28 * wetNoise(vWetWorld.xz * 34.0 + vWetWorld.y * 21.0);
-        float wet = 1.0 - smoothstep(0.004, 0.04, aboveWater);
-        diffuseColor.rgb *= mix(1.0, 0.6, wet);
-        roughnessFactor = mix(roughnessFactor, 0.3, wet * smoothstep(-0.03, 0.0, aboveWater)${moss ? ' * (1.0 - mossy)' : ''});`);
+        // nat: vlak boven het water is een steen donker en glanst hij; onder het heldere water houdt hij zijn eigen kleur
+        float under = 1.0 - smoothstep(-0.012, 0.0, aboveWater);
+        float wetRim = (1.0 - under) * (1.0 - smoothstep(0.004, 0.04, aboveWater));
+        diffuseColor.rgb *= 1.0 - ${W.wetDark.toFixed(2)} * wetRim - ${W.underDark.toFixed(2)} * under;
+        roughnessFactor = mix(roughnessFactor, 0.3, wetRim${moss ? ' * (1.0 - mossy)' : ''});`);
   };
   material.customProgramCacheKey = () => `goot-nat-${moss ? 'mos' : 'kaal'}`;
   return material;
@@ -140,7 +145,8 @@ varying vec3 vW;
 varying float vDepth;
 uniform float uTime, uNight, uBoxOn;
 uniform vec3 uShallow, uDeep, uSun, uSky, uLampCol, uLampPos, uFogColor;
-uniform vec2 uFog, uFlow;
+uniform vec2 uFog, uFlow, uVeil;
+uniform float uDepthFade;
 uniform mat4 uBoxInv;
 ${GLSL_NOISE}
 // de hoogte van de rimpels; q is de plek, al meegeschoven met de stroming en een beetje verbogen
@@ -183,22 +189,27 @@ void main() {
   float spec = (pow(sd, 1500.0) * 0.9 + pow(sd, 320.0) * 0.4 * sparkle) * (1.0 - uNight);
   float glit = pow(sd, 30.0) * 0.03 * (1.0 - uNight);
   // helder en ondiep: je kijkt naar de bodem; hoe dieper, hoe meer de kleur van het water zelf
-  float deep = 1.0 - exp(-vDepth * 7.0);
-  vec3 col = mix(uShallow, uDeep, deep) * 0.68;
+  float deep = 1.0 - exp(-vDepth * uDepthFade);
+  vec3 col = mix(uShallow, uDeep, deep);
   float ca = sin(pc.x * 9.0 + N.x * 30.0 + uTime * 0.6) * sin(pc.y * 8.0 + N.z * 30.0 - uTime * 0.5);
   col += smoothstep(0.55, 1.0, ca) * 0.14 * uShallow * (1.0 - uNight);
-  float a = (0.12 + 0.42 * deep) * smoothstep(0.0, 0.012, vDepth);
+  // 's nachts is water een donker vlak: daaraan zie je dan dat het er is
+  float a = (mix(uVeil.x, uVeil.y, deep) + 0.3 * uNight * deep) * smoothstep(0.0, 0.012, vDepth);
 
   // ook recht van boven zie je iets van de lucht tussen de boomkruinen: zachte lichte plekken die meedrijven
-  float sheen = 0.07 * smoothstep(0.3, 0.85, canopy);
+  float sheen = 0.1 * smoothstep(0.3, 0.85, canopy);
   col = mix(col, refl, fres + sheen) + spec + glit * uSky;
   a = clamp(mix(a, 1.0, fres + sheen * 0.6) + spec, 0.0, 1.0);
   col *= mix(1.0, 0.2, uNight);
   // de lamp: een zachte gloed dichtbij, en zijn licht dat op de rimpels danst
   float lampD = distance(vW, uLampPos);
-  float lampGlint = pow(max(dot(R, normalize(uLampPos - vW)), 0.0), 90.0);
+  float lampGlint = pow(max(dot(R, normalize(uLampPos - vW)), 0.0), 36.0) * (0.35 + 0.65 * sparkle);
   col += uLampCol * ((0.05 * (0.6 + 0.4 * canopy) + 0.9 * lampGlint) / (0.25 + lampD * lampD));
-  a = clamp(a + lampGlint * dot(uLampCol, vec3(0.3)), 0.0, 1.0);
+  // rimpels die naar het licht toe hellen, lichten op: daaraan zie je in het donker dat er water is
+  float toLamp = smoothstep(0.05, 0.15, dot(N.xz, normalize(uLampPos.xz - vW.xz))) / (0.5 + lampD * lampD);
+  float toMoon = smoothstep(0.05, 0.15, dot(N.xz, normalize(uSun.xz))) * uNight;
+  col += uLampCol * toLamp * 0.16 + vec3(0.3, 0.42, 0.6) * toMoon * 0.05;
+  a = clamp(a + (lampGlint + toLamp * 0.3) * dot(uLampCol, vec3(0.3)) + toMoon * 0.12, 0.0, 1.0);
   col = mix(col, uFogColor, smoothstep(uFog.x, uFog.y, distance(cameraPosition, vW)));
   gl_FragColor = vec4(col, a);
   #include <tonemapping_fragment>
@@ -208,14 +219,15 @@ void main() {
 // ---------- Getekende vellen en vormen ----------
 
 const GRAVEL_TILE = 0.55;
-const STONE_COLORS = ['#8a8f86', '#6f746d', '#a39a88', '#57604f', '#7c6d5a', '#9aa39a', '#4c5a4c', '#aaa291', '#8c887e', '#6b665c', '#93826c', '#767c78'];
+// warme grijzen, oker, bruin en olijf: de kleuren van de stenen op het schilderij erboven
+const STONE_COLORS = ['#928e82', '#7a776c', '#a89c86', '#646852', '#8c7557', '#a5a297', '#73694f', '#b5a98f', '#99875f', '#6f6a5e', '#9e8164', '#82867c'];
 
 /** Het grind van de beekbodem, in de kleuren van de beek bij de goudpan. Eén vel is `GRAVEL_TILE` m. */
 function gravelTexture() {
   const R = rng(11);
   const shade = (hex, k) => `rgb(${[1, 3, 5].map((i) => Math.min(255, Math.round(parseInt(hex.slice(i, i + 2), 16) * k))).join(',')})`;
   const tex = canvasTex(512, (g, S) => {
-    g.fillStyle = '#565f50'; g.fillRect(0, 0, S, S);
+    g.fillStyle = '#6c6c5a'; g.fillRect(0, 0, S, S);
     for (let i = 0; i < 7000; i++) { g.fillStyle = `rgba(${R() < 0.55 ? '30,34,28' : '176,168,144'},${0.08 + R() * 0.22})`; g.fillRect(R() * S, R() * S, 1 + R() * 2, 1 + R() * 2); } // zand ertussen
     // veel kleine steentjes en een paar grote; elk rond geschilderd: licht van boven, donker aan de rand
     for (let i = 0; i < 2100; i++) {
@@ -237,9 +249,38 @@ function gravelTexture() {
   return tex;
 }
 
-/** Een steen met een kenmerk `moss`: 1 waar hij naar boven wijst. */
-function stoneGeometry(seed, rough, detail) {
-  const geometry = lumpGeometry(seed, rough, 1.15, detail);
+const SLAB = 0.5; // een platte steen is, voor hij neergelegd wordt, zo hoog boven en onder zijn midden
+
+/**
+ * Een beeksteen in plaats van een bal: van een bol zijn een paar scheve platte kanten afgehaald (zo breekt steen), en
+ * daarna is hij op twee schalen gedeukt en weer rondgesleten. `flat`: ook boven en onder is er een plak af, op
+ * `SLAB` van het midden: een platte steen die stapelt. Maat: ongeveer 1 in elke richting; de steen wordt pas plat of
+ * langwerpig door hoe hij neergelegd wordt. Heeft een kenmerk `moss`: 1 waar hij naar boven wijst.
+ */
+function stoneGeometry(seed, { detail = 2, cuts = 5, coarse = 0.2, fine = 0.07, flat = false } = {}) {
+  let geometry = new THREE.IcosahedronGeometry(1, detail);
+  geometry.deleteAttribute('uv');
+  geometry.deleteAttribute('normal');
+  geometry = mergeVertices(geometry, 1e-4);
+  const R = rng(seed);
+  // de breukvlakken: [nx, ny, nz, afstand van het midden]
+  const planes = Array.from({ length: cuts }, (_, k) => {
+    const turn = ((k + R() * 0.8) / cuts) * TAU, tilt = (R() - 0.5) * (flat ? 0.5 : 1.3);
+    const flatness = Math.cos(tilt);
+    return [Math.cos(turn) * flatness, Math.sin(tilt), Math.sin(turn) * flatness, 0.6 + R() * 0.32];
+  });
+  if (flat) planes.push([0.06, 1, -0.04, SLAB], [-0.05, -1, 0.07, SLAB]);
+  const p = geometry.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    for (const [nx, ny, nz, far] of planes) {
+      const over = (x * nx + y * ny + z * nz) / Math.hypot(nx, ny, nz) - far;
+      if (over > 0) { x -= nx * over; y -= ny * over; z -= nz * over; }
+    }
+    const k = 1 + coarse * (vnoise(x * 1.2 + seed, y * 1.2 + seed * 1.7, z * 1.2 - seed) - 0.5) * 2 + fine * (vnoise(x * 3.6 - seed, y * 3.6, z * 3.6 + seed) - 0.5) * 2;
+    p.setXYZ(i, x * k, y * (flat ? 1 + (k - 1) * 0.35 : k), z * k);
+  }
+  geometry.computeVertexNormals();
   const n = geometry.attributes.normal;
   const moss = new Float32Array(n.count);
   for (let i = 0; i < n.count; i++) moss[i] = smooth((n.getY(i) - 0.2) / 0.5 + (vnoise(n.getX(i) * 3, n.getY(i) * 3, n.getZ(i) * 3) - 0.5) * 0.7);
@@ -329,12 +370,13 @@ function scatter() {
 
 // ---------- De stenen die bij de goot horen ----------
 
-const LAYERS = [0.1, 0.085, 0.075, 0.065, 0.055, 0.05, 0.045]; // dikte van de lagen van een stapel, van onder naar boven
-const STRETCH = 1.12; // zoveel dikker dan gewoon mag een laag worden voor er een steen bij komt
-const PER_STACK = LAYERS.length * 2;
+const SLAB_THICK = 0.042; // m: zo dik is een platte steen in een stapel ongeveer
+const STACK_MOST = 9; // meer stenen dan dit liggen er niet op elkaar; in diep water zijn ze dan dikker
 const WING_STONES = 3;
-const MOVERS = 2 * PER_STACK + 2 * WING_STONES + 1 + 2; // twee stapels, twee omleidstenen, de ballaststeen, twee stenen op de oever
-const BALLAST = 2 * PER_STACK + 2 * WING_STONES; // het nummer van de ballaststeen
+const MOVERS = 2 * STACK_MOST + 2 * WING_STONES + 1 + 2; // twee stapels, twee omleidstenen, de ballaststeen, twee stenen op de oever
+const BALLAST = 2 * STACK_MOST + 2 * WING_STONES; // het nummer van de ballaststeen
+const BALLAST_SIZE = [0.048, 0.042, 0.072]; // m: half zo breed, helemaal zo dik en half zo lang: een kei van 14 bij 10 cm
+const FLARE_TURN = Math.atan2((G.inletWidth - G.width) / 2, G.inletTaper); // zo schuin loopt de wand van de inloop
 const BALLAST_REST = [0.43, -0.2]; // x en z: daar ligt de ballaststeen in de beek als hij niet op de goot ligt
 
 /**
@@ -394,7 +436,8 @@ export function makeStream(shared) {
   const uniforms = {
     uTime: shared.uTime, uNight: shared.uNight, uFog: shared.uFog, uFogColor: shared.uFogColor,
     uBoxOn: { value: 0 }, uBoxInv: { value: new THREE.Matrix4() }, uFlow: { value: new THREE.Vector2(FLOW[0], FLOW[1]) },
-    uShallow: { value: new THREE.Color('#3f7f8f') }, uDeep: { value: new THREE.Color('#24505c') },
+    uShallow: { value: new THREE.Color(W.shallow) }, uDeep: { value: new THREE.Color(W.deep) },
+    uVeil: { value: new THREE.Vector2(W.veil[0], W.veil[1]) }, uDepthFade: { value: W.depthFade },
     uSun: { value: new THREE.Vector3(0, 1, 0) }, uSky: { value: new THREE.Color('#bcd9e8') },
     uLampCol: { value: new THREE.Color(0, 0, 0) }, uLampPos: { value: new THREE.Vector3(0, 1, 0) },
   };
@@ -415,22 +458,23 @@ export function makeStream(shared) {
     return { mesh, list };
   };
   const flocks = [
-    flock('boulder', stoneGeometry(91, 0.2, 3), stoneMat(1), true),
-    flock('cobble', stoneGeometry(23, 0.17, 2), stoneMat(0.3), true),
-    flock('pebble', stoneGeometry(37, 0.15, 1), stoneMat(0.1), false),
+    flock('boulder', stoneGeometry(91, { detail: 3, cuts: 7, coarse: 0.22, fine: 0.08 }), stoneMat(1), true),
+    flock('cobble', stoneGeometry(23, { detail: 2, cuts: 5, coarse: 0.2, fine: 0.08 }), stoneMat(0.3), true),
+    flock('pebble', stoneGeometry(37, { detail: 1, cuts: 3, coarse: 0.16, fine: 0 }), stoneMat(0.1), false),
   ];
   const grass = new THREE.InstancedMesh(tuftGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0, side: THREE.DoubleSide }), tufts.length);
   grass.receiveShadow = true;
   group.add(grass);
 
   // wat bij de goot hoort en mee verandert: gladde, natte stenen zonder mos
-  const movers = new THREE.InstancedMesh(stoneGeometry(64, 0.15, 2), stoneMat(0), MOVERS);
+  const movers = new THREE.InstancedMesh(stoneGeometry(64, { detail: 3, cuts: 6, coarse: 0.1, fine: 0.05, flat: true }), stoneMat(0), MOVERS);
   movers.castShadow = movers.receiveShadow = true;
   movers.frustumCulled = false; // ze verplaatsen: de eerste omtrek klopt later niet meer
   const moverRng = rng(808);
   // per steen: twee toevalsgetallen voor zijn draaiing en zijn maat, en een kleur
   const quirks = Array.from({ length: MOVERS }, () => [moverRng(), moverRng(), moverRng()]);
-  for (let i = 0; i < MOVERS; i++) movers.setColorAt(i, tint.copy(palette[(quirks[i][2] * palette.length) | 0]).lerp(palette[1], 0.3));
+  // elke steen een andere tint: in een stapel liggen nooit twee dezelfde op elkaar
+  for (let i = 0; i < MOVERS; i++) movers.setColorAt(i, tint.copy(palette[(i * 5 + 2) % palette.length]).lerp(palette[(i * 7) % palette.length], 0.3 * quirks[i][2]));
   movers.setColorAt(BALLAST, tint.set('#85877f')); // de ballaststeen: een grijze platte kei
   group.add(movers);
 
@@ -442,6 +486,18 @@ export function makeStream(shared) {
     mesh.setMatrixAt(i, dummy.matrix);
   }
   const hide = (mesh, i) => putStone(mesh, i, 0, -50, 0, 0.0001, 0.0001, 0.0001, 0, 0, 0);
+  const seatEuler = new THREE.Euler(0, 0, 0, 'YXZ'), seatTurn = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0);
+  /**
+   * Legt een steen neer die tegen de goot aan ligt: precies in de stand van de goot (`pose`), en in dat vlak nog `turn`
+   * gedraaid. Zo blijft zijn platte kant overal even ver van de plaat, hoe de goot ook helt.
+   */
+  function putSeated(i, x, y, z, sx, sy, sz, pose, turn) {
+    dummy.position.set(x, y, z);
+    dummy.quaternion.setFromEuler(seatEuler.set(pose.pitch, pose.yaw, -pose.roll)).multiply(seatTurn.setFromAxisAngle(UP, turn));
+    dummy.scale.set(sx, sy, sz);
+    dummy.updateMatrix();
+    movers.setMatrixAt(i, dummy.matrix);
+  }
 
   function setSite(next) {
     site = next;
@@ -458,10 +514,11 @@ export function makeStream(shared) {
         const patch = vnoise(x * 2.3 + 11, 3.1, z * 2.3);
         let r = 1, g = 1, b = 1;
         if (above < 0) {
-          const shallow = Math.exp(above * 14), shade = 0.86 + 0.26 * patch;
-          r = lerp(0.9, 1.16, shallow) * shade; g = lerp(0.94, 1.1, shallow) * shade; b = lerp(0.92, 0.94, shallow) * shade;
+          // onder water: bijna de kleur van de bank, een fractie koeler; het water zelf doet de rest
+          const shallow = Math.exp(above * 14), shade = 0.92 + 0.2 * patch;
+          r = lerp(1.14, 1.26, shallow) * shade; g = lerp(1.1, 1.16, shallow) * shade; b = lerp(1.08, 1.04, shallow) * shade;
         } else if (x < 0) {
-          r = 1.3 + 0.2 * patch; g = 1.14 + 0.16 * patch; b = 1.08 + 0.14 * patch;
+          r = 1.2 + 0.18 * patch; g = 1.08 + 0.15 * patch; b = 0.98 + 0.12 * patch;
         } else {
           const green = smooth(above / 0.1 + (patch - 0.5) * 0.9), dark = smooth((above - 0.25) / 0.9);
           r = lerp(lerp(1.15, 0.42, green), 0.2, dark); g = lerp(lerp(1.1, 0.66, green), 0.34, dark); b = lerp(lerp(0.96, 0.3, green), 0.2, dark);
@@ -497,43 +554,43 @@ export function makeStream(shared) {
     grass.computeBoundingSphere();
   }
 
-  const spot = [0, 0, 0], heights = { up: 0, down: 0 };
-  const GAP = 0.004; // zoveel blijft de bovenste steen onder de bodemplaat: zijn bobbels steken er anders doorheen
+  const spot = [0, 0, 0], heights = { up: 0, down: 0 }, onBank = {};
+  const GAP = 0.003; // zoveel blijft de bovenste steen onder de bodemplaat: zijn bobbels steken er anders doorheen
 
-  /** Eén stapel: lagen van onder naar boven, elk twee stenen naast elkaar of één brede; de bovenste ligt tegen de goot. */
+  /**
+   * Legt een platte steen neer. (x, y, z) is het midden van zijn onderkant, `wide` en `deep` zijn zijn halve maten
+   * dwars en in de lengte, `thick` is zijn hele dikte.
+   */
+  function putSlab(i, x, y, z, wide, thick, deep, turn, tipX, tipZ) {
+    putStone(movers, i, x, y + thick / 2, z, wide, thick / (2 * SLAB), deep, turn, tipX, tipZ);
+  }
+
+  /**
+   * Eén stapel: platte stenen op elkaar, van onder naar boven steeds iets kleiner, elk een eindje verschoven en
+   * gedraaid. De bovenste ligt tegen de onderkant van de goot en neemt zijn stand aan: daar ligt hij op.
+   */
   function stack(first, pose, s, height) {
     boxPoint(pose, s, 0, 0, spot);
     const cx = spot[0], cz = spot[2], floor = bedLevel(site, cx, cz);
     const cos = Math.cos(pose.yaw), sin = Math.sin(pose.yaw);
-    let layers = 0, total = 0;
-    if (height > 0.012) do total += LAYERS[layers++]; while (layers < LAYERS.length && total * STRETCH < height);
-    const squeeze = layers ? height / total : 0;
+    const layers = height > 0.012 ? clamp(Math.round(height / SLAB_THICK), 1, STACK_MOST) : 0;
+    // onderin liggen de dikste: samen zijn ze precies zo hoog als de ruimte onder de goot
+    let weights = 0;
+    for (let layer = 0; layer < layers; layer++) weights += 1.25 - 0.5 * (layer / Math.max(1, layers - 1));
     let y = floor;
-    for (let layer = 0; layer < LAYERS.length; layer++) {
-      const a = first + layer * 2;
-      if (layer >= layers) { hide(movers, a); hide(movers, a + 1); continue; }
-      const thick = LAYERS[layer] * squeeze, top = layer === layers - 1;
-      const taper = 1 - 0.07 * layer; // naar boven toe worden de stenen kleiner
-      if (layer % 2 === 1 && !top) {
-        // één brede steen dwars onder de goot
-        const off = (quirks[a][0] - 0.5) * 0.04;
-        putStone(movers, a, cx + off * cos, y + thick * 0.5, cz - off * sin, 0.16 * taper, thick * 0.56, 0.095 * taper,
-          pose.yaw + (quirks[a][1] - 0.5) * 0.4, (quirks[a][0] - 0.5) * 0.12, (quirks[a][1] - 0.5) * 0.12);
-        hide(movers, a + 1);
+    for (let layer = 0; layer < STACK_MOST; layer++) {
+      const i = first + layer;
+      if (layer >= layers) { hide(movers, i); continue; }
+      const thick = (height * (1.25 - 0.5 * (layer / Math.max(1, layers - 1)))) / weights;
+      const shrink = 1 - 0.035 * layer;
+      const wide = (0.118 + 0.03 * quirks[i][0]) * shrink, deep = (0.08 + 0.022 * quirks[i][1]) * shrink;
+      const off = (quirks[i][1] - 0.5) * 0.05, along = (quirks[i][0] - 0.5) * 0.05;
+      const twist = (quirks[i][2] - 0.5) * 1.1, turn = pose.yaw + twist;
+      if (layer === layers - 1) {
+        boxPoint(pose, s + along * 0.4, off * 0.4, -BOX.floor - GAP - thick / 2, spot);
+        putSeated(i, spot[0], spot[1], spot[2], wide, thick / (2 * SLAB), deep, pose, twist);
       } else {
-        for (let k = 0; k < 2; k++) {
-          const i = a + k, side = k ? 1 : -1;
-          const off = side * (0.075 + 0.015 * quirks[i][0]) * taper, along = (quirks[i][1] - 0.5) * 0.05;
-          const wide = (0.08 + 0.018 * quirks[i][1]) * taper, long = (0.066 + 0.02 * quirks[i][0]) * taper, turn = pose.yaw + (quirks[i][0] - 0.5) * 0.9;
-          if (top) {
-            // de bovenste stenen liggen tegen de onderkant van de goot en nemen zijn stand aan: daar ligt hij op
-            boxPoint(pose, s + along, off, -BOX.floor - GAP - thick * 0.5, spot);
-            putStone(movers, i, spot[0], spot[1], spot[2], wide, thick * 0.5, long, turn, pose.pitch, -pose.roll);
-          } else {
-            putStone(movers, i, cx + off * cos + along * sin, y + thick * 0.5, cz - off * sin + along * cos, wide, thick * 0.56, long,
-              turn, (quirks[i][0] - 0.5) * 0.12, (quirks[i][1] - 0.5) * 0.12);
-          }
-        }
+        putSlab(i, cx + off * cos + along * sin, y, cz - off * sin + along * cos, wide, thick * 1.06, deep, turn, (quirks[i][0] - 0.5) * 0.07, (quirks[i][1] - 0.5) * 0.07);
       }
       y += thick;
     }
@@ -550,22 +607,21 @@ export function makeStream(shared) {
       const side = w ? 1 : -1, base = first + w * WING_STONES;
       // hoe hoog de dam moet zijn hangt af van de diepte ter plaatse; in diep water zijn het dus flinke keien
       const roughZ = iz - lerp(0.3, 0.12, divert);
-      const tall = lerp(0.07, Math.max(0.09, creekLevel(site, roughZ) - bedLevel(site, ix + side * 0.3, roughZ) + 0.035), divert);
-      const wide = Math.max(0.075, tall * 0.42);
+      const tall = lerp(0.065, Math.max(0.09, creekLevel(site, roughZ) - bedLevel(site, ix + side * 0.3, roughZ) + 0.035), divert);
+      const wide = Math.max(0.085, tall * 0.5);
       const x = ix + side * lerp(0.5, G.inletWidth / 2 + 0.02 + wide * 0.8, divert), z = iz - lerp(0.3, 0.03 + wide * 0.7, divert);
       const floor = bedLevel(site, x, z);
       const angle = side * lerp(0.2, 0.75, divert);
       const ax = Math.sin(angle), az = -Math.cos(angle); // de lengte van de dam: schuin stroomopwaarts naar buiten
       const turn = Math.PI / 2 - angle;
-      const lower = tall * 0.62;
+      const lower = tall * 0.6;
       for (let k = 0; k < 2; k++) {
         const i = base + k;
-        putStone(movers, i, x + ax * wide * 1.5 * k, floor + lower * 0.42, z + az * wide * 1.5 * k, wide * (1.05 + 0.2 * quirks[i][0]), lower * 0.6, wide * 0.8,
-          turn + (quirks[i][1] - 0.5) * 0.5, 0, 0);
+        putSlab(i, x + ax * wide * 1.5 * k, floor - lower * 0.08, z + az * wide * 1.5 * k, wide * (1 + 0.2 * quirks[i][0]), lower * 1.08, wide * 0.72,
+          turn + (quirks[i][1] - 0.5) * 0.6, (quirks[i][0] - 0.5) * 0.16, (quirks[i][1] - 0.5) * 0.16);
       }
       const i = base + 2;
-      putStone(movers, i, x + ax * wide * 0.7, floor + lower * 0.85 + (tall - lower) * 0.5, z + az * wide * 0.7, wide * 0.95, (tall - lower) * 0.62, wide * 0.72,
-        turn + (quirks[i][1] - 0.5) * 0.4, 0, 0);
+      putSlab(i, x + ax * wide * 0.7, floor + lower * 0.94, z + az * wide * 0.7, wide * 0.92, tall - lower * 0.94, wide * 0.64, turn + (quirks[i][1] - 0.5) * 0.5, 0.05, -0.04);
     }
   }
 
@@ -577,22 +633,28 @@ export function makeStream(shared) {
   function place(pose, shown) {
     supportHeights(shown, site, heights);
     stack(0, pose, V.supportsAt[0], heights.up);
-    stack(PER_STACK, pose, V.supportsAt[1], heights.down);
-    wings(2 * PER_STACK, pose, shown.divert);
+    stack(STACK_MOST, pose, V.supportsAt[1], heights.down);
+    wings(2 * STACK_MOST, pose, shown.divert);
 
-    // de ballaststeen: een platte kei op de rand aan de overkant, naast waar het grind erin valt
-    const at = BALLAST;
+    // De ballaststeen: een zware platte kei die in de lengte op de rand aan de overkant ligt, naast waar het grind
+    // erin valt. Hij ligt een paar millimeter over de omgerolde rand heen: zo zit hij erop en balanceert hij niet.
     const on = smooth(shown.ballast);
-    boxPoint(pose, V.ballastAt, halfWidthAt(V.ballastAt) + 0.01, G.wall + BOX.lip + 0.019, spot);
-    const rx = BALLAST_REST[0], rz = BALLAST_REST[1], ry = bedLevel(site, rx, rz) + 0.02;
-    putStone(movers, at, lerp(rx, spot[0], on), lerp(ry, spot[1], on) + Math.sin(Math.PI * on) * 0.09, lerp(rz, spot[2], on),
-      0.05, 0.02, 0.066, lerp(0.7, pose.yaw + 0.15, on), pose.pitch * on, lerp(0.1, -pose.roll, on));
+    const [wide, thick, deep] = BALLAST_SIZE;
+    boxPoint(pose, V.ballastAt, halfWidthAt(V.ballastAt) + BOX.sheet / 2 + 0.002, G.wall + BOX.lip - 0.004 + thick / 2, spot);
+    const rx = BALLAST_REST[0], rz = BALLAST_REST[1], ry = bedLevel(site, rx, rz) + thick / 2 - 0.006;
+    if (on === 1) putSeated(BALLAST, spot[0], spot[1], spot[2], wide, thick / (2 * SLAB), deep, pose, -FLARE_TURN);
+    else {
+      putStone(movers, BALLAST, lerp(rx, spot[0], on), lerp(ry, spot[1], on) + Math.sin(Math.PI * on) * 0.09, lerp(rz, spot[2], on),
+        wide, thick / (2 * SLAB), deep, lerp(0.7, pose.yaw - FLARE_TURN, on), pose.pitch * on, lerp(0.08, -pose.roll, on));
+    }
 
-    // twee platte stenen op de oever, waar de goot op komt te liggen
-    const high = V.bank.rest - BOX.floor;
+    // twee platte stenen op de oever, waar de goot op komt te liggen: half in het grind, en even schuin als de oever
+    bankPose(site, onBank);
+    const rest = (V.bank.rest - BOX.floor) * 1.3;
     for (let k = 0; k < 2; k++) {
-      const side = k ? 1 : -1, z = V.bank.z + side * BANK_STONES;
-      putStone(movers, at + 1 + k, V.bank.x, bedLevel(site, V.bank.x, z) + high * 0.42, z, 0.13, high * 0.6, 0.075, 0.3 * side, 0, 0);
+      const side = k ? 1 : -1;
+      boxPoint(onBank, L / 2 + side * BANK_STONES, side * 0.015, -BOX.floor - GAP - rest / 2, spot);
+      putSeated(BALLAST + 1 + k, spot[0], spot[1], spot[2], 0.15, rest / (2 * SLAB), 0.085, onBank, 0.35 * side);
     }
     movers.instanceMatrix.needsUpdate = true;
   }
