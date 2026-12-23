@@ -26,6 +26,7 @@ De nieuwe versie staat dan in `dist`. Spelers krijgen automatisch een melding "n
 - `sluice-session`: een ronde bij de goot van begin tot eind, ook als je tussendoor stopt en later verdergaat.
 - `sluice-report`: goed afstellen levert meer op dan slordig werken.
 - `sluice-store`: het concentraat en het zwarte zand in de rugzak: elke vondst telt één keer.
+- `sluice-handoff`: wat er van de goudpan naar je voorraad gaat, wat verloren is en wat er bij vertrek terug in de rugzak gaat.
 - `sluice-runner`: de goot loopt op elk toestel even snel.
 - `sluice-observe`: de meters en de aanwijzingen kloppen met wat er in de goot gebeurt.
 - `sluice-view2d`: de tekening van de goot verandert niets aan het spel, en het water loopt nooit bergop.

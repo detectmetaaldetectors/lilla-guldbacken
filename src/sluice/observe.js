@@ -13,8 +13,8 @@ const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.
 const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]; // bij 9 vakken het middelste
 const grainsOf = (grains) => BULK.reduce((sum, key) => sum + grains[key], 0);
 
-/** Deel van de emmer dat nog niet geschept is. */
-const bucketLeft = (batch) => (batch ? grainsOf(batch.bulk) / grainsOf(batch.full) : 0);
+/** Deel van de emmer dat nog niet gevoerd is: wat er nog in zit en wat er in de schep ligt. */
+const bucketLeft = ({ batch, scoop }) => (batch ? (grainsOf(batch.bulk) + (scoop ? grainsOf(scoop.bulk) : 0)) / grainsOf(batch.full) : 0);
 
 /** Zoveel korrels zijn onderweg naar de uitloop. Wat te zwaar is voor het water, blijft liggen en telt niet mee. */
 function moving(bed, field) {
@@ -48,7 +48,7 @@ export function observe(session, field) {
   return {
     flow: share((field?.Q ?? 0) / H.flowFull),
     load,
-    bucket: share(bucketLeft(session.batch)),
+    bucket: share(bucketLeft(session)),
     level: session.setup.roll,
     hint: hintFor(session, field, { load, outletBlock }),
   };

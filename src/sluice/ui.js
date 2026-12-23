@@ -62,12 +62,14 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
   let quietUntil = 0; // tot dit moment (ms, zoals event.timeStamp) doen ze nog niets
   let hint = null;
   let clock = 0, hintAt = -Infinity, sinceSave = 0, sinceMeters = 0;
+  let changed = false; // er is iets gebeurd dat nog niet is opgeslagen
   const loops = { starts: 0, stops: 0 };
 
   // ---- opdrachten ----
 
   function store() {
     sinceSave = 0;
+    changed = false;
     save();
   }
 
@@ -288,9 +290,15 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     if (session) {
       if (held) keepHolding(dt);
       if (repeating) keepRepeating(dt);
-      field = runner.advance(session, dt).field ?? field;
+      const { roll, yaw } = session.setup;
+      const { field: next, summary } = runner.advance(session, dt);
+      field = next ?? field;
+      changed ||= summary.moved || isPouring() || session.setup.roll !== roll || session.setup.yaw !== yaw;
       if (isPouring() && !session.scoop) nextScoop();
-      if (sinceSave >= SAVE_EVERY && held?.kind !== 'lift') store();
+      if (sinceSave >= SAVE_EVERY && held?.kind !== 'lift') {
+        if (changed) store();
+        else sinceSave = 0; // alleen water: daar valt niets aan te bewaren
+      }
     }
     if (sinceMeters >= METERS_EVERY) refresh();
   }
@@ -306,8 +314,9 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     }, dt);
   }
 
+  /** Laat de lus lopen. Geeft of hij net begonnen is; de knoppen zijn dan ook getekend. */
   function start() {
-    if (running) return;
+    if (running) return false;
     running = true;
     loops.starts++;
     if (sluice().session?.pour.rate > 0) pour(0); // opgeslagen terwijl er nog gegoten werd
@@ -324,6 +333,7 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     };
     raf = requestAnimationFrame(loop);
     if (!sluice().introSeen) showIntro(); // als laatste: een open venster zet de lus meteen weer stil
+    return true;
   }
 
   function stop() {

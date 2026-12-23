@@ -2,7 +2,7 @@ import '@fontsource/nunito/latin-700.css';
 import '@fontsource/nunito/latin-800.css';
 import './style.css';
 import { helpHtml, helpLabel } from './help.js';
-import { FINDS, FIND_ORDER, LOCATIONS, LOCATION_ORDER, PANS, PAN_ORDER, TOOLS, LIGHTS, LIGHT_ORDER, SUPPLIES, CHARGE_PANS, UV_DAY_COST, FURNITURE, MORNING_NOTE_COUNT, goldRate, priceOf, sluicePrice } from './data.js';
+import { FINDS, FIND_ORDER, LOCATIONS, LOCATION_ORDER, PANS, PAN_ORDER, TOOLS, LIGHTS, LIGHT_ORDER, SUPPLIES, CHARGE_PANS, UV_DAY_COST, FURNITURE, MORNING_NOTE_COUNT, goldRate, priceOf, sluicePrice, SLUICE_BOX } from './data.js';
 import { Pan } from './pan.js';
 import { rollQuality, qArr, valueOf, visit, LOPPIS_FINDS, STALL_SLOTS, MODES } from './loppis.js';
 import { PET_ITEMS, PET_SHOP, PETS, MYS_MAX, ensurePets, adopt, buy as buyPetItem, owns, petNow, giveSnack, nightly, mood, mysPoints, dogFindChance, rescueNugget } from './pets.js';
@@ -213,6 +213,8 @@ function advanceTime(dt) {
     toast(t('toast.late'));
   }
 }
+/** De kleur van het licht bij de beek verandert in stapjes van een kwartier. */
+const lightStep = () => Math.floor(state.t * 60);
 const pan = new Pan($('#pan'), {
   getOptions: () => {
     const loc = LOCATIONS[state.loc];
@@ -346,11 +348,19 @@ function panConcentrate(batchId) {
 
 const sluice = mountSluice({
   root: $('#sluice'), controls: $('#controls'), getState: () => state, save, toast, modal, t, useLamp,
-  advanceTime: (dt) => { advanceTime(dt); renderTop(); renderBeekScene(); },
+  advanceTime: (dt) => {
+    const before = lightStep();
+    advanceTime(dt);
+    renderTop();
+    if (lightStep() !== before) renderBeekScene(); // elke schep kost wat tijd, maar het schilderij hoeft niet elke keer opnieuw
+  },
   onLeave: () => { setTool('pan'); show('beek'); },
   onPan: panConcentrate,
 });
-/** Zet het gekozen gereedschap in beeld en laat alleen de lus daarvan lopen, en alleen als je bij de beek bent. */
+/**
+ * Zet het gekozen gereedschap in beeld en laat alleen de lus daarvan lopen, en alleen als je bij de beek bent.
+ * Geeft of de goot net begonnen is: dan staan zijn knoppen er al.
+ */
 function syncTool() {
   const useSluice = state.tool === 'sluice';
   const here = tab === 'beek' && !document.hidden;
@@ -358,7 +368,9 @@ function syncTool() {
   $('#sluice').hidden = !useSluice;
   if (here && !useSluice) pan.start(); else pan.stop();
   // achter het beginscherm en achter een open venster staat het water stil
-  if (here && useSluice && playing && $('#modal').hidden) sluice.start(); else sluice.stop();
+  if (here && useSluice && playing && $('#modal').hidden) return sluice.start();
+  sluice.stop();
+  return false;
 }
 
 function holdButton(b, prop) {
@@ -673,8 +685,8 @@ function show(name) {
     b.setAttribute('aria-current', b.dataset.tab === name ? 'page' : 'false');
   });
   for (const s of ['beek', 'dorp', 'stuga', 'rugzak']) $(`#s-${s}`).hidden = s !== name;
-  syncTool();
-  if (name === 'beek') { if (state.tool === 'pan') pan.resize(); renderControls(); }
+  const drawn = syncTool();
+  if (name === 'beek') { if (state.tool === 'pan') pan.resize(); if (!drawn) renderControls(); }
   if (name === 'dorp') renderDorp();
   if (name === 'stuga') renderStuga(); else stopPetRoom();
   if (name === 'rugzak') renderRugzak();
@@ -779,7 +791,7 @@ function djurBody() {
 
 function sluiceRow() {
   const price = sluicePrice();
-  return `<li class="row" id="sluice-row">${sluiceIcon()}<div class="grow"><b>${t('sluice.name')}</b>${svTag('vaskränna')}<small>${t('sluice.desc')}</small></div>${state.sluice.owned || state.sluice.newer ? `<span class="tag">${t(state.sluice.owned ? 'sluice.owned' : 'sluice.afterUpdate')}</span>`
+  return `<li class="row" id="sluice-row">${sluiceIcon()}<div class="grow"><b>${t('sluice.name')}</b>${svTag(SLUICE_BOX.sv)}<small>${t('sluice.desc')}</small></div>${state.sluice.owned || state.sluice.newer ? `<span class="tag">${t(state.sluice.owned ? 'sluice.owned' : 'sluice.afterUpdate')}</span>`
     : `<button class="btn small ${state.kr >= price ? 'primary' : ''}" data-buysluice ${state.kr < price ? 'disabled' : ''}>${kr(price)}</button>`}</li>`;
 }
 

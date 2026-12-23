@@ -267,6 +267,19 @@ test('de hoogtes van de middelste plek zijn te veel voor de ondiepe en te weinig
   }
 });
 
+test('de emmermeter telt ook wat nog in de schep zit', () => {
+  const s = startRound(GOOD, 1, 1);
+  const left = () => observe(s, null).bucket;
+  must(s, { type: 'scoop' });
+  assert.equal(left(), 1); // geschept is nog niet gevoerd
+  must(s, { type: 'pour', rate: 150 });
+  tick(s, 30);
+  const half = left();
+  assert.ok(half < 1 && half > 0.8, String(half));
+  while (canScoop(s) || s.scoop) feedFor(s, 150, 1);
+  assert.equal(left(), 0);
+});
+
 test('vier emmers achter elkaar zonder optillen: eerst de hoop, dan de aanwijzingen, en één concentraat', () => {
   for (const { loc, spot, name } of SPOTS) {
     const s = startRound({ ...GOOD, ...atSpot(loc, spot, spot.good) }, 1, BUCKET_PANS);

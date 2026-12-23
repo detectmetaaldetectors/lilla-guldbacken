@@ -76,9 +76,9 @@ const NL = {
       <h4>3 · Voeren</h4>
       <p>Vul de emmer, maak het grind nat en breek de klei: daar kan goud in vastzitten. Tik op <b>Beginnen met voeren</b>, houd <b>Materiaal toevoegen</b> ingedrukt en begin rustig. Te veel tegelijk stopt de goot vol.</p>
       <h4>4 · Uitspoelen</h4>
-      <p>Is de emmer leeg, laat het water dan nog even doorlopen. Zo spoelt het laatste lichte zand weg en houd je minder over om te wassen.</p>
+      <p>Is de emmer leeg, laat het water dan nog even doorlopen. Zo spoelt het laatste lichte zand weg en houd je minder over om te wassen. Je kunt ook eerst <b>Nog een emmer</b> voeren zonder de goot op te tillen. Na een paar emmers raakt hij vol en ligt er een hoop zand bij de uitloop: tik op <b>Uitloop vrijmaken</b> of ga opruimen.</p>
       <h4>5 · Opruimen</h4>
-      <p>Til de goot op en spoel elk onderdeel aan <b>beide kanten</b> uit in de emmer. Heb je het grind gezeefd, kijk dan ook de zeefbak na: tussen de stenen kan een klompje liggen. Wat overblijft heet <b>concentraat</b> en gaat in je rugzak. Tik daar op <b>In de goudpan</b> om het goud eruit te wassen.</p>
+      <p>Til de goot op en spoel elk onderdeel aan <b>beide kanten</b> uit in de emmer. Heb je het grind gezeefd, kijk dan ook de zeefbak na: tussen de stenen kan een klompje liggen. Wat overblijft heet <b>concentraat</b> en gaat in je rugzak. Tik daar op <b>In de goudpan</b> om het goud eruit te wassen. Ligt er dan iets in de zeef, tik het dan aan om het te bewaren.</p>
       <h4>Kijk naar het water</h4>
       <ul>
         <li><b>Goed</b>: het water loopt rustig over de hele breedte. Licht zand trekt mee naar de uitloop en het donkere zand blijft achter de ribbels liggen.</li>
@@ -206,9 +206,9 @@ const SV = {
       <h4>3 · Mata</h4>
       <p>Fyll hinken, blöt gruset och bryt leran: det kan sitta guld i den. Tryck på <b>Börja mata</b>, håll in <b>Häll i grus</b> och börja lugnt. För mycket på en gång täpper till rännan.</p>
       <h4>4 · Skölj</h4>
-      <p>När hinken är tom låter du vattnet rinna en stund till. Då spolas den sista lätta sanden bort och du får mindre kvar att vaska.</p>
+      <p>När hinken är tom låter du vattnet rinna en stund till. Då spolas den sista lätta sanden bort och du får mindre kvar att vaska. Du kan också mata <b>En hink till</b> utan att lyfta rännan. Efter några hinkar blir den full och det ligger en hög med sand vid utloppet: tryck på <b>Rensa utloppet</b> eller töm rännan.</p>
       <h4>5 · Töm</h4>
-      <p>Lyft upp rännan och skölj ur varje del på <b>båda sidorna</b> i hinken. Har du sållat gruset, kolla sållådan också: det kan ligga en klimp bland stenarna. Det som blir kvar heter <b>koncentrat</b> och hamnar i ryggsäcken. Tryck på <b>I vaskpannan</b> där för att vaska ut guldet.</p>
+      <p>Lyft upp rännan och skölj ur varje del på <b>båda sidorna</b> i hinken. Har du sållat gruset, kolla sållådan också: det kan ligga en klimp bland stenarna. Det som blir kvar heter <b>koncentrat</b> och hamnar i ryggsäcken. Tryck på <b>I vaskpannan</b> där för att vaska ut guldet. Ligger det något i sållet då, tryck på det för att behålla det.</p>
       <h4>Titta på vattnet</h4>
       <ul>
         <li><b>Bra</b>: vattnet rinner lugnt över hela bredden. Lätt sand följer med mot utloppet och den mörka sanden ligger kvar bakom räfflorna.</li>
@@ -336,9 +336,9 @@ const EN = {
       <h4>3 · Feed</h4>
       <p>Fill the bucket, wet the gravel and break the clay: there may be gold stuck in it. Tap <b>Start feeding</b>, hold <b>Add material</b> and start gently. Too much at once clogs the box.</p>
       <h4>4 · Rinse</h4>
-      <p>When the bucket is empty, let the water run a little longer. The last light sand washes away and you have less left to pan.</p>
+      <p>When the bucket is empty, let the water run a little longer. The last light sand washes away and you have less left to pan. You can also feed <b>Another bucket</b> without lifting the box. After a few buckets it fills up and a heap of sand lies at the outlet: tap <b>Clear the outlet</b> or clean up.</p>
       <h4>5 · Clean up</h4>
-      <p>Lift the box out and rinse every part on <b>both sides</b> into the bucket. If you sieved the gravel, check the sieve tray too: there may be a nugget among the stones. What is left is called <b>concentrate</b> and goes into your backpack. Tap <b>Into the pan</b> there to wash out the gold.</p>
+      <p>Lift the box out and rinse every part on <b>both sides</b> into the bucket. If you sieved the gravel, check the sieve tray too: there may be a nugget among the stones. What is left is called <b>concentrate</b> and goes into your backpack. Tap <b>Into the pan</b> there to wash out the gold. If something is lying in the sieve then, tap it to keep it.</p>
       <h4>Watch the water</h4>
       <ul>
         <li><b>Good</b>: the water runs calmly across the whole width. Light sand moves along to the outlet and the dark sand stays behind the riffles.</li>
