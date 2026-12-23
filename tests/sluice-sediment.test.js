@@ -6,7 +6,7 @@ import { SLUICE, BULK } from '../src/sluice/config.js';
 import { makeRng } from '../src/sluice/rng.js';
 import { assertConserved } from '../src/sluice/ledger.js';
 import { newFlowState, computeFlow } from '../src/sluice/flow.js';
-import { newBed, bedState, feed, stepSediment, clearOutlet } from '../src/sluice/sediment.js';
+import { newBed, bedState, feed, stepSediment, clearOutlet, laneFill } from '../src/sluice/sediment.js';
 import { createSession, apply, tick, serialize } from '../src/sluice/session.js';
 
 const DT = SLUICE.TICK;
@@ -424,4 +424,33 @@ test('behoud in een scheve goot: een hele emmer lang is alles terug te vinden', 
     if (setup === TILTED) assert.ok(inPockets.light > 200, `er pakt nauwelijks zand vast: ${inPockets.light}`);
   }
   assert.ok(checks > 100);
+});
+
+test('laneFill volgt de scheefstand', () => {
+  const { lanes: LANES } = SLUICE.geometry;
+  /** Een hele proefemmer door de goot; geeft de vulling van elk vak per baan en van het vak als geheel. */
+  const lanesAfter = (setup) => {
+    const box = makeBox(setup);
+    const { bulk, finds } = testBucket(1);
+    feed(box.bed, box.parcels, { ...bulk, finds });
+    for (let i = 0; i < 900; i++) box.step();
+    return { lanes: laneFill(box.bed, box.field), fill: bedState(box.bed).fill };
+  };
+
+  const level = lanesAfter(GOOD);
+  assert.equal(level.lanes.length, SLUICE.pockets.count);
+  assert.ok(level.fill.some((f) => f > 0), 'er bleef niets liggen');
+  level.lanes.forEach((lanes, k) => assert.deepEqual(lanes, Array(LANES).fill(level.fill[k])));
+
+  // een positieve roll legt de kant met positieve x laag: baan 0 is dan de hoge kant
+  const tilted = lanesAfter(TILTED);
+  const higher = tilted.lanes.filter((lanes) => lanes[0] > lanes[LANES - 1]).length;
+  assert.ok(higher > SLUICE.pockets.count / 2, `de hoge kant is maar in ${higher} vakken voller`);
+  tilted.lanes.forEach((lanes, k) => {
+    assert.ok(lanes.every((f) => f >= 0 && f <= 1), `vak ${k}: ${lanes}`);
+    assert.ok(Math.abs(mean(lanes) - tilted.fill[k]) < 1e-9, `vak ${k}: ${mean(lanes)} tegen ${tilted.fill[k]}`);
+  });
+  // de andere kant op ligt de andere baan hoog
+  const back = lanesAfter(TILTED_BACK);
+  assert.ok(back.lanes.filter((lanes) => lanes[LANES - 1] > lanes[0]).length > SLUICE.pockets.count / 2);
 });

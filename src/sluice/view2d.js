@@ -1,180 +1,324 @@
-// Een eenvoudige tekening van de goot van opzij: het water stroomt van links naar rechts. Kijkt alleen, verandert niets.
+// De tekening van de goudwasgoot: boven een doorsnede in de beek, eronder dezelfde goot van boven. Kijkt alleen,
+// verandert niets aan de sessie en gebruikt eigen toevalsgetallen. Dit bestand regelt de maat, het licht, het
+// aantal deeltjes en de volgorde van tekenen; wat er getekend wordt staat per onderwerp in de bestanden ernaast:
+//   view2d-sense.js   leest de sessie en het stromingsbeeld uit in vaste rijen
+//   view2d-bed.js     de beekbodem, de goot zelf en het zand dat ligt
+//   view2d-water.js   het water, de strepen en de wervelingen
+//   view2d-grains.js  de korrels die met het water meegaan
+//   view2d-tools.js   emmer, schep, ballast en stenen
+//   view2d-bank.js    de goot op de oever: tillen en opruimen
+//   view2d-paint.js   kleuren en tekenhulpjes
 import { SLUICE } from './config.js';
-import { bedState } from './sediment.js';
+import { makePalette, makeRandom, verticalFade, stamp, freeLayers } from './view2d-paint.js';
+import { makeSense, senseSlow, senseFrame, senseReset } from './view2d-sense.js';
+import { paintBackdrop, paintStreamBed, paintBoxSide, paintBoxTop, bedAt, drawPockets, drawSheet, drawPile, drawTopSand } from './view2d-bed.js';
+import { makeWater, stepWater, drawStream, drawTopStream, drawBoxWater, drawBoxSurface, drawStreaks, drawEddies, drawOutfall, drawTopWater, drawTopStreaks } from './view2d-water.js';
+import { makeGrains, resetGrains, stepGrains, drawGrainsSide, drawGrainsTop } from './view2d-grains.js';
+import { paintTools, drawSupports, drawDivert, drawDivertTop, drawBallast, drawBallastTop, drawFeeding, drawCloudTop } from './view2d-tools.js';
+import { makeBank, paintBank, paintParts, drawBank } from './view2d-bank.js';
 
 const G = SLUICE.geometry;
-const INSIDE = 2.2; // wat er in de goot zit is zoveel keer hoger getekend, anders is het niet te zien
-const SLIDE_FROM = 3; // vanaf zoveel graden schuift het zand al, nog voor er iets valt
-const COLOR = {
-  sky: '#2c5a49', stream: '#4a8b97', deep: '#2d6672', bed: '#5d4b39', box: '#c9c3b4', water: 'rgba(120, 205, 230, .6)',
-  riffle: '#6b6f70', sand: '#d8bd8a', scoop: '#8d9499', bucket: '#7a5a3a', stone: '#7f8583',
-};
+const RAD = Math.PI / 180;
+const IN_STREAM = ['adjusting', 'preparing', 'feeding', 'rinsing'];
+const DPR_MOST = 2; // scherper dan dit tekent de goot niet: het kost alleen maar rekentijd
+
+// Hooguit zoveel deeltjes per beeld. Elke korrel staat in beide aanzichten en de glinsteringen ook:
+// 2 × 150 + 48 + 24 + 2 × 8 + 12 = 400 op een sterk toestel, 2 × 52 + 20 + 8 + 2 × 5 + 8 = 150 op een zwak.
+const STRONG = { grains: 150, streaks: 48, topStreaks: 24, glints: 8, plume: 12 };
+const WEAK = { grains: 52, streaks: 20, topStreaks: 8, glints: 5, plume: 8 };
+const SLOW_DRAW = 6; // ms: duurt een kwart van de beelden langer, dan gaat het aantal deeltjes omlaag
+const FAST_DRAW = 1.5; // ms: blijven bijna alle beelden hieronder, dan kan een toestel dat zwak leek er meer aan
+const MEASURE = 120; // beelden per meting
+const WARM_UP = 10; // beelden na nieuwe vellen die niet meetellen
+
+const PITCH_GAIN = 1.25; // de helling is zoveel keer steiler getekend
+const PITCH_MOST = 15; // graden op het scherm
+const DEEP_FROM = 0.05; // m: tot hier is diepte op ware schaal, daaronder steeds verder in elkaar gedrukt
+const DEEP_ROOM = 0.035; // m: zoveel komt er voor heel diep water hooguit nog bij
+const FALL_ROOM = 0.03; // m: hoger dan dit boven het beekwater is de uitloop ook in elkaar gedrukt getekend
+const SENSE_EVERY = 0.18; // s tussen twee keer uitlezen van wat alleen het rekenmodel weet
+const STEP_MOST = 3; // s: langer dan dit telt één beeld niet
+const SUB_STEP = 1 / 30;
+const SMALLEST = 60; // punten: op een kleiner vlak (of een verborgen vlak) is er niets te tekenen
+const POSE_EASE = 9; // per seconde: zo snel schuift de goot naar een nieuwe stand
+
+const NO_HANDS = { pour: undefined, submerged: false, fetch: null }; // buiten het voeren is er geen schep te zien
+
+const clamp = (value, lo, hi) => Math.min(hi, Math.max(lo, value));
+const grainsOf = (grains) => grains.light + grains.heavy + grains.gravel + grains.clay;
+
+/** Is dit een toestel dat het volle aantal deeltjes aankan? Een eerste schatting; daarna telt de gemeten tijd. */
+function looksStrong() {
+  const cores = navigator.hardwareConcurrency || 4;
+  const dpr = window.devicePixelRatio || 1;
+  return cores >= 8 || (cores >= 6 && dpr >= 2);
+}
 
 export function createView2d(canvas) {
   const ctx = canvas.getContext('2d');
-  let w = 1, h = 1, time = 0;
+  const random = makeRandom(20261223);
+  const sense = makeSense();
+  const water = makeWater(STRONG.streaks, STRONG.topStreaks, random);
+  const grains = makeGrains(STRONG.grains);
+  const bank = makeBank();
+  const lay = { w: 1, h: 1 }; // de maten van dit beeld
+  let w = 1, h = 1, dpr = 1;
+  let time = 0, sinceSense = 0;
+  let pal = makePalette(0);
+  let built = null; // waarvoor de vaste vellen gemaakt zijn
+  let layers = null;
+  let posed = false; // de goot heeft al een stand: daarna schuift hij zacht
+  let budget = looksStrong() ? STRONG : WEAK;
+  let demoted = false;
+  let fresh = false; // in dit beeld zijn de vaste vellen opnieuw gemaakt
+  const cost = { sum: 0, frames: 0, mean: 0, last: 0, over: 0, above: 0, slow: 0, skip: 0 };
 
   function resize() {
     const r = canvas.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-    w = Math.max(1, r.width);
-    h = Math.max(1, r.height);
+    dpr = Math.min(window.devicePixelRatio || 1, DPR_MOST);
+    w = Math.max(1, Math.round(r.width));
+    h = Math.max(1, Math.round(r.height));
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    built = null;
   }
 
-  function shape(color, points) {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-    ctx.closePath();
-    ctx.fill();
+  // ---- de maat ----
+
+  /** Zoveel punten onder het wateroppervlak ligt iets dat `depth` meter diep ligt. */
+  const depthPx = (depth) => lay.K * (depth <= DEEP_FROM ? depth : DEEP_FROM + DEEP_ROOM * (1 - Math.exp(-(depth - DEEP_FROM) / DEEP_ROOM)));
+
+  /** De vaste maten in de beek: de doorsnede boven, het bovenaanzicht eronder. */
+  function layoutStream(site) {
+    lay.w = w;
+    lay.h = h;
+    lay.dpr = dpr;
+    lay.topH = Math.round(Math.min(0.4 * h, clamp(h * 0.31, 50, 150)));
+    lay.secH = h - lay.topH;
+    lay.px = clamp(lay.secH / 150, 0.75, 2.4);
+    lay.Lp = Math.min(0.66 * w, 1.9 * lay.secH);
+    lay.X = lay.Lp / G.length;
+    lay.K = clamp((0.28 * lay.secH) / G.wall, 1.3 * lay.X, 3.2 * lay.X);
+    lay.floor = Math.max(2.5, 3 * lay.px);
+    lay.x0 = Math.max(0.24 * w, (w - lay.Lp) / 2);
+    lay.waterUp = Math.round(lay.secH * 0.34);
+    lay.bucketX = Math.max(23 * lay.px, lay.x0 * 0.3); // de emmer staat op een kei aan de kant
+    lay.bankTop = lay.waterUp - 7 * lay.px;
+    lay.bedUp = lay.waterUp + depthPx(site.depth);
+    lay.dropPx = site.drop * PITCH_GAIN * lay.X;
+    lay.bedDown = Math.min(lay.bedUp + lay.dropPx, lay.secH - 5 * lay.px);
+    lay.streamSpeed = site.speed;
+    lay.topMid = lay.secH + lay.topH / 2;
+    lay.Y = Math.min(0.9 * lay.X, (0.5 * lay.topH) / G.width);
+    lay.yawMost = Math.atan2(lay.topH / 2 - (G.width / 2) * lay.Y - 3, lay.Lp / 2);
   }
 
-  const box = () => ({ x0: w * 0.12, length: w * 0.62 });
-  const perMeter = () => h * 1.3;
-  const surface = () => h * 0.42;
+  /** De maten op de oever: de goot en de emmer vullen het hele beeld. */
+  function layoutBank() {
+    lay.w = w;
+    lay.h = h;
+    lay.secH = h;
+    lay.topH = 0;
+    lay.px = clamp(Math.min(w / 360, h / 200), 0.75, 2.2);
+    lay.Lp = Math.min(0.6 * w, 1.6 * h);
+    lay.X = lay.Lp / G.length;
+    lay.K = clamp((0.15 * h) / G.wall, 1.2 * lay.X, 3 * lay.X);
+    lay.Y = 0.5 * lay.X;
+    lay.floor = Math.max(2.5, 3 * lay.px);
+    lay.ground = Math.round(h * 0.5);
+  }
 
-  function drawStream(site) {
-    const { x0, length } = box();
-    const drop = (site?.drop ?? 0.1) * perMeter();
-    const depth = (site?.depth ?? 0.18) * perMeter();
-    const level = (x) => surface() + drop * Math.min(1, Math.max(0, (x - x0) / length));
-    const xs = [0, x0, x0 + length, w];
-    shape(COLOR.stream, [...xs.map((x) => [x, level(x)]), [w, h], [0, h]]);
-    shape(COLOR.bed, [...xs.map((x) => [x, level(x) + depth]), [w, h], [0, h]]);
-    ctx.strokeStyle = 'rgba(255, 255, 255, .35)';
-    ctx.lineWidth = 2;
-    const run = (time * 60 * (site?.speed ?? 0.5)) % 60;
-    for (let x = run - 60; x < w; x += 60) {
-      ctx.beginPath();
-      ctx.moveTo(x, level(x) + 5);
-      ctx.lineTo(x + 18, level(x + 18) + 5);
-      ctx.stroke();
+  /** Maakt de vaste vellen opnieuw als de maat, de plek of het licht veranderd is. */
+  function build(mode, site) {
+    if (built && built.mode === mode && built.site === site && built.depth === site?.depth && built.drop === site?.drop && built.night === pal.night) return;
+    built = { mode, site, depth: site?.depth, drop: site?.drop, night: pal.night };
+    posed = false;
+    fresh = true;
+    freeLayers(layers);
+    if (mode === 'stream') {
+      layoutStream(site);
+      layers = {
+        backdrop: paintBackdrop(lay, pal, dpr),
+        bed: paintStreamBed(lay, pal, dpr),
+        boxSide: paintBoxSide(lay, pal, dpr),
+        boxTop: paintBoxTop(lay, pal, dpr),
+        tools: paintTools(lay, pal, dpr),
+      };
+      lay.streamFade = verticalFade(ctx, lay.waterUp - 4, lay.secH, [[0, pal.waterTop], [0.35, pal.waterMid], [1, pal.waterDeep]]);
+      lay.boxWaterFade = verticalFade(ctx, -G.wall * lay.K, 0, [[0, pal.boxWaterTop], [1, pal.boxWaterLow]]);
+    } else {
+      layoutBank();
+      layers = {
+        bank: paintBank(lay, pal, dpr),
+        boxSide: paintBoxSide(lay, pal, dpr),
+        boxBare: paintBoxSide(lay, pal, dpr, true),
+        parts: paintParts(lay, pal, dpr),
+        tools: paintTools(lay, pal, dpr),
+      };
     }
   }
 
-  /** De goot met de bodem langs de x-as, vanaf (0, 0). `slide` van -1 tot 1: zover ligt het zand naar één kant. */
-  function drawBox(session, field, length, slide) {
-    const unit = perMeter() * INSIDE * 0.45;
-    const at = (s) => (s / G.length) * length;
-    const wall = G.wall * unit;
-    shape(COLOR.box, [[0, -wall], [length, -wall], [length, 4], [0, 4]]);
-    shape('rgba(30, 45, 45, .55)', [[2, -wall + 3], [length - 2, -wall + 3], [length - 2, 0], [2, 0]]);
-    if (!session) return;
-    const { fill, load } = bedState(session.bed);
-    const lying = Object.values(session.parts).reduce((sum, { bulk }) => sum + bulk.light + bulk.heavy + bulk.gravel + bulk.clay, 0);
-    if (field && !field.dry) shape(COLOR.water, [[0, 0], ...field.cells.map((c) => [at(c.s), -c.h * unit]), [length, 0]]);
-    ctx.fillStyle = COLOR.sand;
-    load.forEach((grains, i) => {
-      const height = Math.min(wall * 0.7, grains * 0.12);
-      if (height > 0) ctx.fillRect(at(i * G.cellLength), -height, at(G.cellLength) + 0.5, height);
-    });
-    const [riffles] = G.zones.riffles;
-    fill.forEach((share, k) => {
-      const from = k === 0 ? 0 : riffles + (k - 1) * G.riffleSpacing;
-      const wide = k === 0 ? G.zones.mat[1] : G.riffleSpacing;
-      const height = share * G.riffleHeight * unit * 1.6;
-      ctx.fillRect(at(from) + 2, -height, at(wide) - 4, height);
-    });
-    if (lying > 0) { // opgetild: het zand ligt los en schuift naar de lage kant
-      const height = wall * Math.min(0.8, 0.15 + lying / 2500);
-      const middle = length / 2 + slide * length * 0.32;
-      shape(COLOR.sand, [[middle - length * 0.3, 0], [middle, -height], [middle + length * 0.3, 0]].map(([x, y]) => [Math.min(length, Math.max(0, x)), y]));
+  /** Waar de goot nu ligt: de inloop op zijn diepte onder het beekwater, de helling uit het stromingsbeeld. */
+  function pose(setup, field, dt) {
+    const y0 = lay.waterUp + (setup.zUp < 0 ? depthPx(-setup.zUp) : -setup.zUp * lay.K);
+    const theta = Math.min(PITCH_MOST, (field ? field.pitch : 0) * PITCH_GAIN) * RAD;
+    const yaw = setup.yaw === 0 ? 0 : Math.min(lay.yawMost, (2.5 + setup.yaw * 1.5) * RAD); // iets overdreven: een paar graden zie je anders niet
+    if (!posed) { lay.y0 = y0; lay.theta = theta; lay.yaw = yaw; }
+    posed = true;
+    const ease = 1 - Math.exp(-POSE_EASE * dt);
+    lay.y0 += (y0 - lay.y0) * ease;
+    lay.theta += (theta - lay.theta) * ease;
+    lay.yaw += (yaw - lay.yaw) * ease;
+    lay.cos = Math.cos(lay.theta);
+    lay.sin = Math.sin(lay.theta);
+    lay.x1 = lay.x0 + lay.Lp * lay.cos;
+    lay.y1 = lay.y0 + lay.Lp * lay.sin;
+    // het beekwater bij de uitloop volgt uit hoe hoog de uitloop erboven of eronder ligt
+    const level = setup.zDown < 0 ? lay.y1 - depthPx(-setup.zDown) : lay.y1 + lay.K * FALL_ROOM * (1 - Math.exp(-setup.zDown / FALL_ROOM));
+    lay.waterDown = clamp(level, lay.waterUp + 3 * lay.px, lay.bedDown - 10 * lay.px);
+    lay.heap = setup.divert * 0.3 * Math.max(0, -setup.zUp) * lay.K; // de omleidstenen stuwen het water op
+    lay.headIn = clamp((lay.y0 - lay.waterUp + lay.heap) / lay.K, 0, G.wall);
+  }
+
+  // ---- tekenen ----
+
+  function drawInStream(session, field, look, dt) {
+    const { setup, site } = session;
+    build('stream', site);
+    pose(setup, field, dt);
+    const { tools } = layers;
+
+    // uitlezen, en de deeltjes verder zetten in stappen die klein genoeg zijn
+    sinceSense += dt;
+    if (sense.known !== session) {
+      senseReset(sense, session, field);
+      senseFrame(sense, session, field, 0);
+      resetGrains(grains, sense, budget, random);
+      sinceSense = 0;
+    } else if (sinceSense >= SENSE_EVERY) {
+      senseSlow(sense, session, field);
+      sinceSense = 0;
     }
-    ctx.fillStyle = COLOR.riffle;
-    for (let k = 0; k <= G.riffleCount; k++) ctx.fillRect(at(riffles + k * G.riffleSpacing) - 1.5, -G.riffleHeight * unit * 1.8, 3, G.riffleHeight * unit * 1.8);
-  }
+    senseFrame(sense, session, field, dt);
+    const pouring = look.pour > 0;
+    for (let left = dt; left > 1e-6; left -= SUB_STEP) {
+      const step = Math.min(SUB_STEP, left);
+      stepWater(water, sense, budget, step, random);
+      stepGrains(grains, sense, budget, step, pouring, random);
+    }
 
-  function drawBucket(x, y, share, size = Math.min(w * 0.16, h * 0.28)) {
-    shape(COLOR.bucket, [[x - size / 2, y - size], [x + size / 2, y - size], [x + size * 0.38, y], [x - size * 0.38, y]]);
-    const top = size * 0.85 * Math.min(1, share);
-    if (top > 0) shape(COLOR.sand, [[x - size * 0.38 - top * 0.1, y - 3 - top], [x + size * 0.38 + top * 0.1, y - 3 - top], [x + size * 0.36, y - 3], [x - size * 0.36, y - 3]]);
-  }
-
-  function drawScoop({ pour, submerged }, x, y) {
-    const by = submerged ? y + 6 : y - 34;
+    // de doorsnede
+    const scale = layers.backdrop.canvas.width / lay.w;
+    ctx.drawImage(layers.backdrop.canvas, 0, 0, lay.w * scale, lay.secH * scale, 0, 0, lay.w, lay.secH);
+    drawStream(ctx, lay, pal, budget, time);
+    ctx.drawImage(layers.bed.canvas, 0, 0, lay.w, lay.secH);
+    drawPile(ctx, lay, pal, sense);
+    drawSupports(ctx, tools, lay);
+    drawDivert(ctx, tools, lay, setup.divert, time);
     ctx.save();
-    ctx.translate(x, by);
-    ctx.rotate(0.45);
-    shape(COLOR.scoop, [[-26, -10], [8, -10], [14, 4], [-26, 4]]);
+    ctx.translate(lay.x0, lay.y0);
+    ctx.rotate(lay.theta);
+    stamp(ctx, layers.boxSide, 0, 0);
+    drawBoxWater(ctx, lay, sense, time);
+    drawPockets(ctx, lay, pal, sense);
+    drawSheet(ctx, lay, pal, sense);
+    const gap = bedAt(lay, lay.x1 + 12 * lay.px) - lay.y1;
+    drawGrainsSide(ctx, lay, pal, grains, sense, budget, time, Math.max(3, gap * (1 - Math.sqrt(sense.blockShown))));
+    drawEddies(ctx, lay, pal, water, sense);
+    drawStreaks(ctx, lay, pal, water, sense, budget);
+    drawBoxSurface(ctx, lay, pal, sense, time);
+    if (setup.ballast) drawBallast(ctx, tools, lay);
     ctx.restore();
-    ctx.fillStyle = COLOR.sand;
-    for (let i = 0; i < pour * 7; i++) {
-      const fall = (time * 2 + i * 0.37) % 1;
-      ctx.fillRect(x + 12 + ((i * 5) % 11), by + 4 + fall * (submerged ? 10 : 34), 3, 3);
+    drawOutfall(ctx, lay, pal, sense, time);
+    if (session.batch) {
+      const share = grainsOf(session.batch.bulk) / grainsOf(session.batch.full);
+      const inScoop = session.scoop ? grainsOf(session.scoop.bulk) / grainsOf(session.scoop.full) : 0;
+      drawFeeding(ctx, tools, lay, pal, session.phase === 'feeding' ? look : NO_HANDS, share, inScoop, budget, time);
     }
+
+    // van boven
+    ctx.drawImage(layers.backdrop.canvas, 0, lay.secH * scale, lay.w * scale, lay.topH * scale, 0, lay.secH, lay.w, lay.topH);
+    drawTopStream(ctx, lay, pal, budget, time);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, lay.secH, lay.w, lay.topH);
+    ctx.clip();
+    drawDivertTop(ctx, tools, lay, setup.divert);
+    // de goot draait om zijn midden als de stroming hem verschoven heeft
+    ctx.translate(lay.x0 + (lay.Lp * lay.cos) / 2, lay.topMid);
+    ctx.rotate(lay.yaw);
+    ctx.scale(lay.cos, 1); // even lang als de schuine goot erboven, zodat de riffles onder elkaar staan
+    ctx.translate(-lay.Lp / 2, 0);
+    stamp(ctx, layers.boxTop, 0, 0);
+    drawTopWater(ctx, lay, pal, sense);
+    drawTopSand(ctx, lay, pal, sense);
+    if (session.phase === 'feeding') drawCloudTop(ctx, tools, lay, look);
+    drawGrainsTop(ctx, lay, pal, grains, budget);
+    drawTopStreaks(ctx, lay, pal, water, sense, budget);
+    if (setup.ballast) drawBallastTop(ctx, tools, lay);
+    ctx.restore();
   }
 
-  /** Van boven gezien hoe de goot tegen de stroom in gedraaid ligt. */
-  function drawTurned(yaw) {
-    ctx.save();
-    ctx.translate(w - 46, 34);
-    ctx.fillStyle = COLOR.stream;
-    ctx.fillRect(-36, -24, 72, 48);
-    ctx.strokeStyle = 'rgba(255, 255, 255, .6)';
-    ctx.beginPath();
-    for (const y of [-16, 0, 16]) { ctx.moveTo(-32, y); ctx.lineTo(32, y); }
-    ctx.stroke();
-    ctx.rotate(((yaw + 8) * Math.PI) / 180); // iets overdreven, anders zie je een paar graden niet
-    ctx.fillStyle = COLOR.box;
-    ctx.fillRect(-26, -7, 52, 14);
-    ctx.restore();
+  function drawOnBank(session, look, dt) {
+    build('bank', null);
+    sense.known = null; // terug in de beek begint het uitlezen opnieuw
+    drawBank(ctx, lay, pal, layers.bank, layers, layers.tools, bank, session, look, time, dt);
   }
 
   /**
-   * Tekent één beeld. `look` = { pour: 0..3, submerged, fetch, lift: { tilt, carry } | null }; `fetch` loopt van 0 naar 1
-   * terwijl de schep naar de emmer gaat en terug, en is anders null.
+   * Houdt bij hoe lang het tekenen duurt en past het aantal deeltjes daarop aan. Een enkele uitschieter (de browser
+   * ruimt op) zegt niets: het gaat erom of een flink deel van de beelden te lang duurt, twee metingen achter elkaar.
    */
-  function draw(session, field, look, dt) {
-    time += dt;
-    ctx.fillStyle = COLOR.sky;
-    ctx.fillRect(0, 0, w, h);
-    drawStream(session?.site);
-    const { x0, length } = box();
-    const inStream = ['adjusting', 'preparing', 'feeding', 'rinsing'].includes(session?.phase);
-    if (inStream) {
-      const { setup, site, bed } = session;
-      const y0 = surface() - setup.zUp * perMeter();
-      const y1 = surface() + (site.drop - setup.zDown) * perMeter();
-      const pile = Math.min(1, bedState(bed).outletBlock * 1.5) * h * 0.16;
-      const ground = surface() + site.depth * perMeter();
-      const lower = ground + site.drop * perMeter();
-      if (pile > 1) shape(COLOR.sand, [[x0 + length, lower], [x0 + length + 34, lower - pile], [x0 + length + 80, lower]]);
-      // de stenen onder de twee kanten
-      shape(COLOR.stone, [[x0 + 2, y0 + 4], [x0 + 30, y0 + 4], [x0 + 36, ground], [x0 - 4, ground]]);
-      shape(COLOR.stone, [[x0 + length - 30, y1 + 4], [x0 + length - 2, y1 + 4], [x0 + length + 4, lower], [x0 + length - 36, lower]]);
-      ctx.save();
-      ctx.translate(x0, y0);
-      ctx.rotate(Math.atan2(y1 - y0, length));
-      drawBox(session, field, Math.hypot(length, y1 - y0), 0);
-      ctx.restore();
-      if (session.phase === 'feeding') {
-        const size = w * 0.1;
-        const share = session.batch ? Object.values(session.batch.bulk).reduce((a, b) => a + b) / Object.values(session.batch.full).reduce((a, b) => a + b) : 0;
-        shape(COLOR.stone, [[2, surface() - 6], [size + 6, surface() - 6], [size + 12, ground], [0, ground]]);
-        drawBucket(size / 2 + 4, surface() - 6, share, size);
-        const away = look.fetch === null ? 0 : Math.sin(Math.PI * look.fetch); // 1 = bij de emmer
-        if (session.scoop) drawScoop(look, x0 + 8 - away * (x0 - size / 2), y0 - away * size * 0.6);
-      }
-      if (session.setup.yaw !== 0) drawTurned(session.setup.yaw);
-      return;
-    }
-    const done = session?.concentrate?.bulk ?? session?.catchBucket.bulk;
-    drawBucket(w * 0.84, h * 0.94, done ? (done.light + done.heavy + done.gravel) / 1500 : 0);
-    // op de kant, in de handen of boven de emmer
-    const carry = look.lift ? look.lift.carry : session?.phase === 'cleanup' ? 1 : 0;
-    const tilt = look.lift?.tilt ?? 0;
-    ctx.save();
-    ctx.translate(x0 + length / 2 + carry * w * 0.12, h * (look.lift || carry ? 0.46 : 0.3) - Math.sin(Math.PI * carry) * h * 0.08);
-    ctx.rotate((tilt * Math.PI) / 180);
-    ctx.translate(-length / 2, 0);
-    const over = Math.max(0, Math.abs(tilt) - SLIDE_FROM) / (SLUICE.tuning.cleanup.spill.channel.angle - SLIDE_FROM);
-    drawBox(session, null, length, Math.sign(tilt) * Math.min(1, over));
-    ctx.restore();
+  function measure(ms) {
+    cost.last = ms;
+    cost.sum += ms;
+    cost.frames++;
+    if (ms > SLOW_DRAW) cost.over++;
+    if (ms > FAST_DRAW) cost.above++;
+    if (cost.frames < MEASURE) return;
+    cost.mean = cost.sum / cost.frames;
+    cost.slow = cost.over > MEASURE / 4 ? cost.slow + 1 : 0;
+    const quick = cost.above < MEASURE / 10;
+    cost.sum = cost.frames = cost.over = cost.above = 0;
+    if (budget === STRONG && cost.slow >= 2) { budget = WEAK; demoted = true; sense.known = null; }
+    else if (budget === WEAK && !demoted && quick) { budget = STRONG; sense.known = null; }
   }
 
+  /**
+   * Tekent één beeld. `look` = { pour: 0..3, submerged, fetch, lift: { tilt, carry } | null, night: 0..1 }; `fetch`
+   * loopt van 0 naar 1 terwijl de schep naar de emmer gaat en terug, en is anders null.
+   */
+  function draw(session, field, look, dt) {
+    if (w < SMALLEST || h < SMALLEST) return;
+    const begun = performance.now();
+    const step = clamp(dt, 0, STEP_MOST);
+    time += step;
+    const night = Math.round(clamp(look.night ?? 0, 0, 1) * 20) / 20; // in stapjes: elk ander licht kost nieuwe vellen
+    if (night !== pal.night) pal = makePalette(night);
+    if (session && session.site && IN_STREAM.includes(session.phase)) drawInStream(session, field, look, step);
+    else drawOnBank(session, look, step);
+    // alleen gewone beelden zeggen iets over het toestel: niet die met nieuwe vellen (en de paar erna) of een sprong in de tijd
+    if (fresh) cost.skip = WARM_UP;
+    else if (cost.skip > 0) cost.skip--;
+    else if (step <= 2 * SUB_STEP) measure(performance.now() - begun);
+    fresh = false;
+  }
+
+  // raakt de browser het tekenvlak kwijt (te weinig geheugen), dan begint hij na het herstel met een leeg vlak
+  canvas.addEventListener('contextrestored', resize);
   resize();
-  return { draw, resize, dispose() { ctx.clearRect(0, 0, w, h); } };
+  return {
+    draw,
+    resize,
+    dispose() {
+      canvas.removeEventListener('contextrestored', resize);
+      freeLayers(layers);
+      layers = null;
+      built = null;
+      ctx.clearRect(0, 0, w, h);
+    },
+    /** Voor wie wil weten wat het tekenen kost: het gemiddelde van de laatste meting en het aantal deeltjes. */
+    stats: () => ({ meanMs: cost.mean, lastMs: cost.last, frames: cost.frames, strong: budget === STRONG, particles: budget, lost: ctx.isContextLost?.() ?? false }),
+  };
 }

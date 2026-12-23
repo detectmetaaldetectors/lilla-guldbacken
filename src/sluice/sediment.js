@@ -2,6 +2,7 @@
 // Korrels zijn altijd heel. Wat bij het rekenen overblijft gaat in een restteller mee naar de volgende stap,
 // zodat er nooit iets bijkomt of verdwijnt. Alleen vondsten gebruiken toeval: één trekking per vondst per stap.
 import { SLUICE, BULK } from './config.js';
+import { laneGrip } from './flow.js';
 
 const G = SLUICE.geometry;
 const S = SLUICE.tuning.sediment;
@@ -116,9 +117,9 @@ function releaseRate(kind, uStarPocket, exposure) {
 function tiltedLanes({ bands }) {
   // waterpas zijn de banen even diep als elkaar, maar bij water tot de rand door afronden niet altijd precies 1
   if (bands.every((b) => b.depthFactor === bands[0].depthFactor)) return null;
-  return bands.map(({ share, depthFactor }) => {
-    const grip = depthFactor > 0 ? (share * G.lanes) / depthFactor / depthFactor ** (1 / 6) : 0;
-    return { share, grip, starved: S.starvedMost * clamp((1 - grip * grip - S.starvedFrom) / (S.starvedFull - S.starvedFrom), 0, 1) };
+  return bands.map((band) => {
+    const grip = laneGrip(band).shear;
+    return { share: band.share, grip, starved: S.starvedMost * clamp((1 - grip * grip - S.starvedFrom) / (S.starvedFull - S.starvedFrom), 0, 1) };
   });
 }
 
@@ -126,7 +127,7 @@ function tiltedLanes({ bands }) {
  * Hoe een vak in een scheve goot over de banen gevuld is. Zand blijft eerst liggen waar te weinig water komt
  * (`packed`: hoe vol die stukken zijn); de rest ligt gelijk verdeeld over wat wel doorspoelt (`loose`).
  */
-function laneFill(lanes, fill) {
+function spread(lanes, fill) {
   const starved = lanes.reduce((sum, lane) => sum + lane.starved, 0) / G.lanes;
   const packed = starved > 0 ? Math.min(1, fill / starved) : 0;
   const loose = starved < 1 ? Math.max(0, fill - packed * starved) / (1 - starved) : 0;
@@ -135,15 +136,29 @@ function laneFill(lanes, fill) {
 
 /** Openheid van een cel in een scheve goot: elke baan telt mee voor het water dat erdoor gaat. */
 function tiltedOpenness(lanes, fill, load) {
-  const fills = laneFill(lanes, fill);
+  const fills = spread(lanes, fill);
   return lanes.reduce((sum, lane) => sum + lane.share * openness(Math.min(1, fills.of(lane)), load), 0);
+}
+
+/**
+ * Hoe vol elk vak per baan ligt (0 tot 1), voor wie van buiten kijkt: per vak één getal per baan, baan 0 aan de
+ * kant met negatieve x. Waterpas heeft elke baan de vulling van het vak; scheef ligt het zand aan de hoge kant.
+ */
+export function laneFill(bed, field) {
+  const lanes = tiltedLanes(field);
+  return bed.pockets.map((pocket) => {
+    const fill = inPocket(pocket) / CAPACITY;
+    if (!lanes) return Array(G.lanes).fill(fill);
+    const fills = spread(lanes, fill);
+    return lanes.map((lane) => Math.min(1, fills.of(lane)));
+  });
 }
 
 /** Deel van een soort dat in een stap uit een vak spoelt. Wat in de droge stukken vastgepakt ligt, blijft liggen. */
 function washedShare(lanes, fill, kind, uStarPocket, exposure, dt) {
   if (!lanes) return chance(releaseRate(kind, uStarPocket, exposure), dt);
   if (!(fill > 0)) return 0;
-  const { loose } = laneFill(lanes, fill);
+  const { loose } = spread(lanes, fill);
   return lanes.reduce((sum, lane) => {
     const lying = ((1 - lane.starved) * loose) / (G.lanes * fill);
     return sum + lying * chance(releaseRate(kind, uStarPocket * lane.grip, exposure), dt);
@@ -223,13 +238,12 @@ function makeDraw(value) {
 function moveFind(bed, parcel, field, lanes, lastCell, draw, dt, steps, events) {
   const kind = FINDS[parcel.type];
   // in een scheve goot is het water per baan anders van diepte en snelheid
-  const { share, depthFactor } = field.bands[parcel.band];
-  const speedFactor = depthFactor > 0 ? (share * G.lanes) / depthFactor : 0;
-  const uStarFactor = depthFactor > 0 ? speedFactor / depthFactor ** (1 / 6) : 0;
+  const { depthFactor } = field.bands[parcel.band];
+  const { speed: speedFactor, shear: uStarFactor } = laneGrip(field.bands[parcel.band]);
   /** Hoe vol het vak is waar deze vondst langs komt: in een scheve goot telt zijn eigen baan. */
   const fillOf = (pocket) => {
     const fill = inPocket(pocket) / CAPACITY;
-    return lanes ? Math.min(1, laneFill(lanes, fill).of(lanes[parcel.band])) : fill;
+    return lanes ? Math.min(1, spread(lanes, fill).of(lanes[parcel.band])) : fill;
   };
 
   if (parcel.where === 'pocket') {
@@ -283,7 +297,7 @@ export function stepSediment(bed, parcels, field, rng, dt) {
   const lastCell = [];
   field.cells.forEach(({ pocket }, i) => { if (pocket >= 0) lastCell[pocket] = i; });
   // hooguit één cel per deelstap, ook in de snelste baan
-  const fastestBand = Math.max(1, ...field.bands.map((b) => (b.depthFactor > 0 ? (b.share * G.lanes) / b.depthFactor : 0)));
+  const fastestBand = Math.max(1, ...field.bands.map((band) => laneGrip(band).speed));
   const fastest = Math.max(...field.cells.map((c) => c.u)) * fastestBand * FASTEST;
   const steps = Math.max(1, Math.ceil((fastest * dt) / G.cellLength));
 

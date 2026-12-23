@@ -890,7 +890,9 @@ body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none
 
 /* ---- goudwasgoot bij de beek ---- */
 .pan-wrap[hidden], .sluice-wrap[hidden] { display: none; }
-.sluice-wrap { flex: 1; min-height: 150px; position: relative; padding: 8px 10px 0; }
+.sluice-wrap { flex: 1; min-height: 180px; position: relative; padding: 8px 10px 0; }
+/* met de goot in beeld is het landschap een smalle strook: het water en het zand in de goot hebben de ruimte nodig */
+#s-beek:has(.sluice-wrap:not([hidden])) .scene { height: clamp(70px, 22vw, 120px); }
 /* de tekening telt niet mee voor de hoogte: anders duwt hij de knoppen weg als hij van maat verandert */
 .sluice-canvas { position: absolute; left: 10px; top: 8px; width: calc(100% - 20px); height: calc(100% - 8px); display: block; border-radius: 18px; }
 .btn.mini.touch { min-height: 44px; padding: 6px 16px; }

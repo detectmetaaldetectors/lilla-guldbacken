@@ -72,6 +72,16 @@ function computeBands(h, roll) {
 }
 
 /**
+ * Het water in één baan ten opzichte van waterpas: `speed` is de snelheid, `shear` de schuifsnelheid aan de bodem.
+ * Een baan zonder water geeft twee keer 0.
+ */
+export function laneGrip({ share, depthFactor }) {
+  if (!(depthFactor > 0)) return { speed: 0, shear: 0 };
+  const speed = (share * G.lanes) / depthFactor;
+  return { speed, shear: speed / depthFactor ** (1 / 6) };
+}
+
+/**
  * Eén tijdstap van de stroming. Werkt `state` bij en geeft het stromingsbeeld.
  * `site.drop` is het verval: zoveel lager ligt het beekwater bij de uitloop dan bij de inloop (m).
  * `pitch` is in graden, `Q` en `overflow` in m³/s. `u × h × w` van een cel is wat er binnen de wanden blijft.
@@ -144,7 +154,7 @@ export function sampleFlow(field, s, x, hRel) {
   const xIn = clamp(x, -width / 2, width / 2);
   const lane = clamp((xIn / width + 0.5) * G.lanes - 0.5, 0, G.lanes - 1);
   const k = Math.min(G.lanes - 2, Math.floor(lane));
-  const laneSpeed = (b) => (b.depthFactor > 0 ? (b.share * G.lanes) / b.depthFactor : 0);
+  const laneSpeed = (band) => laneGrip(band).speed;
   const depth = Math.min(G.wall, along('h') * lerp(bands[k].depthFactor, bands[k + 1].depthFactor, lane - k));
   if (!(depth > 0)) return still;
   if (field.dry) return { ...still, depth }; // stilstaand beekwater bij een verdronken uitloop

@@ -9,6 +9,7 @@ import { makeRunner } from './runner.js';
 import { observe } from './observe.js';
 import { nextId, storeConcentrate } from './store.js';
 import { createView2d } from './view2d.js';
+import { nightAmount } from '../scenes.js';
 
 const TIME = SLUICE.time;
 const FRAME_MAX = SLUICE.runner.maxCatchUp; // langer dan dit telt één beeld nooit
@@ -253,6 +254,7 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
       pour: isPouring() ? pace + 1 : 0, submerged: dip,
       fetch: fetching ? 1 - held.wait / SCOOP_TIME : null,
       lift: hanging ? { tilt: tiltNow(), carry: Math.min(1, (lift.count * LIFT.dt) / LIFT.carry) } : null,
+      night: nightAmount(getState().t),
     }, dt);
   }
 
@@ -517,6 +519,7 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
       get field() { return field; },
       get observed() { const { session } = sluice(); return session && observe(session, field); },
       get loops() { return { ...loops, running }; },
+      get drawing() { return view.stats(); },
       step(seconds) {
         if (!running) return; // staat de lus stil, dan staat de tijd ook hier stil
         for (let left = Math.round(seconds / SLUICE.TICK); left > 0; left--) update(SLUICE.TICK);
