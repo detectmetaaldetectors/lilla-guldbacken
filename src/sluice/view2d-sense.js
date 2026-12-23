@@ -27,6 +27,8 @@ const ROLL_FULL = 0.02; // m/s op en neer achter een riffle waarbij de werveling
 const BLOWN_FROM = 1; // beweeglijkheid van stof waarbij de werveling begint te scheuren
 const BLOWN_GONE = 1.9; // en waarbij hij weg is
 const SMALLEST_FLOW = 1e-9;
+const FLAT_FROM = Math.ceil(G.inletTaper / G.cellLength); // de eerste cel voorbij de inloop die toeloopt
+const POOL_FROM = 1.05; // staat het water bij de uitloop zoveel keer dieper dan ergens ervoor, dan is het een plas
 
 const clamp = (value, lo, hi) => Math.min(hi, Math.max(lo, value));
 
@@ -34,6 +36,7 @@ export function makeSense() {
   return {
     known: null, // de sessie waar de rijen bij horen
     flowing: false, // er stroomt water door de goot
+    pooled: false, // bij de uitloop staat een plas
     // per cel
     h: new Float32Array(CELLS), // diepte zoals het model hem geeft
     hShown: new Float32Array(CELLS), // dezelfde, met de reistijd van het water erin
@@ -155,8 +158,11 @@ function flowBack(sense, ago) {
   return a + (b - a) * (steps - whole);
 }
 
-/** Elk beeld: de korrels onderweg, het water per cel en wat er zacht naar zijn echte stand toe schuift. */
-export function senseFrame(sense, session, field, dt) {
+/**
+ * Elk beeld: de korrels onderweg, het water per cel en wat er zacht naar zijn echte stand toe schuift.
+ * `level` is hoeveel meter diepte er op het scherm per meter goot bij moet komen om het oppervlak waterpas te tekenen.
+ */
+export function senseFrame(sense, session, field, dt, level = 0) {
   const { cells } = session.bed;
   for (let i = 0; i < CELLS; i++) {
     const cell = cells[i];
@@ -189,6 +195,16 @@ export function senseFrame(sense, session, field, dt) {
     const then = flowBack(sense, ((i + 0.5) * G.cellLength) / pace);
     const ratio = flow > SMALLEST_FLOW ? clamp(then / flow, 0, 3) ** 0.6 : 1;
     sense.hShown[i] = Math.min(G.wall, sense.h[i] * ratio);
+  }
+  // Een plas (opgestuwd water, of beekwater in een verdronken uitloop) ligt in het echt waterpas. De hoogten in de
+  // goot zijn groter getekend dan de helling, dus met de diepte van het model zou hij op het scherm bergop lopen.
+  // Vanaf de uitloop terug staat het water daarom minstens zo hoog als waterpas met de cel erna.
+  let least = Infinity;
+  for (let i = FLAT_FROM; i < CELLS; i++) least = Math.min(least, sense.h[i]);
+  sense.pooled = sense.h[CELLS - 1] > POOL_FROM * least;
+  if (sense.pooled) {
+    const drop = G.cellLength * level;
+    for (let i = CELLS - 2; i >= 0; i--) sense.hShown[i] = Math.max(sense.hShown[i], sense.hShown[i + 1] - drop);
   }
 
   const ease = 1 - Math.exp(-EASE * dt);

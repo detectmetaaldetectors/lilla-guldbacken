@@ -22,7 +22,10 @@ const COLORS = {
   // water in de goot
   boxWaterTop: [140, 212, 214], boxWaterLow: [58, 150, 168],
   // zand, zwart zand, grind en klei
-  sand: [222, 198, 146], sandLight: [238, 220, 176], sandShade: [186, 158, 110], black: [46, 44, 50], blackLight: [84, 80, 88],
+  sand: [222, 198, 146], sandShade: [186, 158, 110],
+  // de korrels van licht zand die onderweg zijn: bleker en grijzer dan het zand dat ligt
+  grainPale: [214, 204, 180], grainMid: [200, 190, 166], grainDim: [184, 174, 152],
+  black: [46, 44, 50], blackLight: [84, 80, 88],
   gravel: [150, 140, 124], gravelDark: [104, 98, 90], clay: [154, 124, 104], clayDark: [112, 86, 70],
   // gereedschap
   zinc: [172, 182, 186], zincDark: [112, 124, 130], zincLight: [214, 222, 222],

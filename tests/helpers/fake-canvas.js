@@ -2,11 +2,19 @@
 // Roep installFakeDom() aan vóór het laden: const { Pan } = await import('../src/pan.js').
 import * as nodeModule from 'node:module';
 
-/** Een 2D-context die elke opdracht aanneemt en niets tekent. */
+/**
+ * Een 2D-context die elke opdracht aanneemt en niets tekent. Eén ding weigert hij: een eigenschap op `undefined`
+ * zetten. Een echt tekenvlak slikt dat zonder iets te zeggen, en dan is er een kleur die niet bestaat.
+ */
 function fakeContext() {
   const gradient = { addColorStop() {} };
   return new Proxy({}, {
     get: (own, key) => own[key] ?? (() => gradient),
+    set(own, key, value) {
+      if (value === undefined) throw new Error(`ctx.${String(key)} krijgt een waarde die niet bestaat`);
+      own[key] = value;
+      return true;
+    },
   });
 }
 
@@ -20,8 +28,15 @@ export function fakeCanvas() {
     getContext: () => ctx,
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 600 }),
     addEventListener: (type, listener) => { (listeners[type] ??= []).push(listener); },
+    removeEventListener: (type, listener) => { listeners[type] = (listeners[type] ?? []).filter((known) => known !== listener); },
+    listenerCount: () => Object.values(listeners).reduce((sum, list) => sum + list.length, 0),
     fire: (type, x, y) => (listeners[type] ?? []).forEach((listener) => listener({ pointerId: 1, clientX: x, clientY: y })),
   };
+}
+
+/** De goottekening maakt losse tekenvellen aan met document.createElement: hier krijgt hij nepvlakken. */
+export function installFakeDocument() {
+  globalThis.document = { createElement: () => fakeCanvas() };
 }
 
 /** src/art.js gebruikt import.meta.glob, en dat bestaat alleen in Vite: hier zijn er geen plaatjes. */

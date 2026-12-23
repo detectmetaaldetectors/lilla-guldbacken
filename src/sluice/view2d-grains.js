@@ -205,9 +205,10 @@ function sizeOf(grains, n) {
 }
 
 const VARIANTS = 3;
-// per soort drie korrels: [maat in punten, kleur, kleur van de rand]
+// per soort drie korrels: [maat in punten, kleur, kleur van de rand]. Licht zand is bleek en vlak, zonder rand of
+// glans: in de goot mag niets op goud lijken.
 const LOOKS = [
-  [[2.7, 'sand', 'sandShade'], [3.2, 'sandLight', 'sandShade'], [2.3, 'sandShade', 'sandShade']],
+  [[2.2, 'grainPale', null], [2.6, 'grainMid', null], [1.9, 'grainDim', null]],
   [[2.1, 'black', 'blackLight'], [2.5, 'blackLight', 'black'], [1.8, 'black', 'black']],
   [[4.6, 'gravel'], [5.6, 'stoneB'], [4, 'gravelDark']],
   [[4.8, 'clay'], [5.6, 'clayDark'], [4.2, 'clay']],
@@ -215,7 +216,7 @@ const LOOKS = [
 
 /**
  * De korrels als kleine plaatjes, één keer getekend en allemaal op hetzelfde vel, zodat het plakken van honderden
- * korrels één plaatje blijft gebruiken. Zand is een zacht rond stipje, zwart zand een kleiner donker stipje, grind en
+ * korrels één plaatje blijft gebruiken. Zand is een bleek rond stipje, zwart zand een kleiner donker stipje, grind en
  * klei zijn grotere, onregelmatige steentjes. Geeft per soort drie uitsnedes voor `stampCentered`.
  */
 export function paintGrains(lay, pal, dpr) {
@@ -226,7 +227,12 @@ export function paintGrains(lay, pal, dpr) {
   return LOOKS.map((looks, kind) => looks.map(([points, color, edge], variant) => {
     const size = points * lay.px;
     const x = (variant + 0.5) * cell, y = (kind + 0.5) * cell;
-    if (edge) {
+    if (edge === null) {
+      ctx.fillStyle = pal[color];
+      ctx.beginPath();
+      ctx.arc(x, y, size * 0.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (edge) {
       ctx.globalAlpha = 0.38; // een wazige rand om de kern
       ctx.fillStyle = pal[edge];
       ctx.beginPath();

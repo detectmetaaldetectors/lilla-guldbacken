@@ -30,6 +30,7 @@ const SLOW_DRAW = 6; // ms: duurt een kwart van de beelden langer, dan gaat het 
 const FAST_DRAW = 1.5; // ms: blijven bijna alle beelden hieronder, dan kan een toestel dat zwak leek er meer aan
 const MEASURE = 120; // beelden per meting
 const WARM_UP = 10; // beelden na nieuwe vellen die niet meetellen
+const JUMP = 0.2; // s: een beeld dat langer op zich liet wachten is een sprong in de tijd en geen traag toestel
 
 const PITCH_GAIN = 1.25; // de helling is hooguit zoveel keer steiler getekend; op een breed, laag vlak op ware grootte
 const BOX_SHARE = 0.66; // deel van de breedte dat de goot beslaat
@@ -206,17 +207,18 @@ export function createView2d(canvas) {
     const { tools } = layers;
 
     // uitlezen, en de deeltjes verder zetten in stappen die klein genoeg zijn
+    const level = (Math.tan(lay.theta) * lay.X) / lay.K; // zoveel diepte per meter goot is op het scherm waterpas
     sinceSense += dt;
     if (sense.known !== session) {
       senseReset(sense, session, field);
-      senseFrame(sense, session, field, 0);
+      senseFrame(sense, session, field, 0, level);
       resetGrains(grains, sense, budget, random);
       sinceSense = 0;
     } else if (sinceSense >= SENSE_EVERY) {
       senseSlow(sense, session, field);
       sinceSense = 0;
     }
-    senseFrame(sense, session, field, dt);
+    senseFrame(sense, session, field, dt, level);
     const pouring = look.pour > 0;
     for (let left = dt; left > 1e-6; left -= SUB_STEP) {
       const step = Math.min(SUB_STEP, left);
@@ -288,6 +290,18 @@ export function createView2d(canvas) {
     drawBank(ctx, lay, pal, layers.bank, layers, layers.tools, bank, session, look, time, dt);
   }
 
+  /** Hoeveel punten een wateroppervlak met deze diepten op het scherm stroomafwaarts omhoog loopt; 0 = nergens bergop. */
+  function climbOf(depths) {
+    let lowest = -Infinity, climb = 0; // op het scherm is lager een grotere y
+    for (let i = 0; i < depths.length; i++) {
+      if (depths[i] < 0.0006) continue;
+      const y = (i + 0.5) * G.cellLength * lay.X * lay.sin - depths[i] * lay.K * lay.cos;
+      climb = Math.max(climb, lowest - y);
+      lowest = Math.max(lowest, y);
+    }
+    return climb;
+  }
+
   /**
    * Houdt bij hoe lang het tekenen duurt en past het aantal deeltjes daarop aan. Een enkele uitschieter (de browser
    * ruimt op) zegt niets: het gaat erom of een flink deel van de beelden te lang duurt, twee metingen achter elkaar.
@@ -320,10 +334,11 @@ export function createView2d(canvas) {
     if (night !== pal.night) pal = makePalette(night);
     if (session && session.site && IN_STREAM.includes(session.phase)) drawInStream(session, field, look, step);
     else drawOnBank(session, look, step);
-    // alleen gewone beelden zeggen iets over het toestel: niet die met nieuwe vellen (en de paar erna) of een sprong in de tijd
+    // alleen gewone beelden zeggen iets over het toestel: niet die met nieuwe vellen (en de paar erna) of een sprong in
+    // de tijd. Een traag toestel haalt maar een paar beelden per seconde: die tellen juist wel mee.
     if (fresh) cost.skip = WARM_UP;
     else if (cost.skip > 0) cost.skip--;
-    else if (step <= 2 * SUB_STEP) measure(performance.now() - begun);
+    else if (dt <= JUMP) measure(performance.now() - begun);
     fresh = false;
   }
 
@@ -340,7 +355,11 @@ export function createView2d(canvas) {
       built = null;
       ctx.clearRect(0, 0, w, h);
     },
-    /** Voor wie wil weten wat het tekenen kost: het gemiddelde van de laatste meting en het aantal deeltjes. */
-    stats: () => ({ meanMs: cost.mean, lastMs: cost.last, frames: cost.frames, strong: budget === STRONG, particles: budget, lost: ctx.isContextLost?.() ?? false, grains: grainCounts(grains, budget) }),
+    /** Voor wie de tekening wil nakijken: wat het tekenen kost, het aantal deeltjes en hoe het water erbij ligt. */
+    stats: () => ({
+      meanMs: cost.mean, lastMs: cost.last, frames: cost.frames, strong: budget === STRONG, particles: budget,
+      lost: ctx.isContextLost?.() ?? false, grains: grainCounts(grains, budget),
+      water: { pooled: sense.pooled, climb: climbOf(sense.hShown), climbOfModel: climbOf(sense.h) },
+    }),
   };
 }
