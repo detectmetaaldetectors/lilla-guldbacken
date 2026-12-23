@@ -104,9 +104,18 @@ export const SLUICE = {
     // opruimen
     cleanup: {
       dustInMesh: 0.3, // deel van het gevangen stof dat in het gaas zit; de rest zit in de mat
-      spillAngle: 8, // tot en met deze hoek (graden) morst er niets bij het tillen
-      spillRange: 30, // zoveel graden daarboven morst bijna alles in één seconde
+      // morsen bij het tillen: tot en met `angle` graden niets, `range` graden daarboven bijna alles in één seconde
+      spill: {
+        channel: { angle: 8, range: 30 }, // los zand
+        riffles: { angle: 12, range: 40 }, // wat achter de riffles vastligt
+      },
       spillMost: 0.999, // deel dat er per seconde hooguit af valt
+      // wat het lichtst is of het losst ligt, valt er het eerst af
+      grainOrder: ['light', 'clay', 'gravel', 'heavy'],
+      findOrder: [
+        'dust', 'flake', 'grain', 'picker',
+        'bead', 'quartz', 'amethyst', 'garnet', 'copper', 'fossil', 'magnetite', 'coin', 'meteorite', 'nugget',
+      ],
     },
   },
 };

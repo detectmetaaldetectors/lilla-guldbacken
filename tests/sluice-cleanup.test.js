@@ -7,7 +7,8 @@ import {
   PHASES, createSession, apply, tick, serialize, restore, placesOf, inputOf,
 } from '../src/sluice/session.js';
 import { bedState } from '../src/sluice/sediment.js';
-import { COMPONENTS, liftStep, takePortion } from '../src/sluice/cleanup.js';
+import { COMPONENTS, newCleanup, liftStep, takePortion } from '../src/sluice/cleanup.js';
+import { siteFor, Z_DOWN } from '../tools/sluice-report.mjs';
 
 const LOC = Object.keys(LOCATIONS)[0];
 const SITE = { depth: 0.2, speed: 0.8, drop: 0.05 };
@@ -145,7 +146,7 @@ test('scheef tillen naast de emmer is een geboekt verlies dat in het concentraat
   const tilted = { type: 'lift', tilt: -20, roll: 3, overBucket: false, dt: 1 };
   const held = { ...s.parts.riffles.bulk };
   must(s, tilted);
-  assert.equal(held.heavy - s.parts.riffles.bulk.heavy, Math.floor(held.heavy * 0.4)); // (20 - 8) / 30
+  assert.equal(held.heavy - s.parts.riffles.bulk.heavy, Math.floor(held.heavy * 0.2)); // (20 - 12) / 40
   play(s, tilted, tilted);
   assert.deepEqual([s.parts.mesh, s.parts.mat], mats);
   const sloppy = finish(s);
@@ -171,10 +172,11 @@ test('scheef tillen boven de emmer kost niets', () => {
 test('ook in heel kleine stapjes morst er wat, in hele korrels', () => {
   const s = lifted();
   const grains = partsBulk(s);
+  const channel = sum(s.parts.channel.bulk);
   for (let i = 0; i < 120; i++) must(s, { type: 'lift', tilt: 14, roll: 0, overBucket: false, dt: 1 / 60 });
-  const gone = sum(s.spilled.bulk);
-  assert.ok(Math.abs(gone / grains - (1 - 0.8 ** 2)) < 0.02, `${gone} van ${grains}`);
-  assert.equal(partsBulk(s) + gone, grains);
+  const gone = channel - sum(s.parts.channel.bulk);
+  assert.ok(Math.abs(gone / channel - (1 - 0.8 ** 2)) < 0.02, `${gone} van ${channel}`);
+  assert.equal(partsBulk(s) + sum(s.spilled.bulk), grains);
   assert.ok(BULK.every((key) => Number.isInteger(s.spilled.bulk[key])));
 });
 
@@ -196,6 +198,110 @@ test('hoeveel er morst hangt niet af van de grootte van de stapjes', () => {
       }
     }
   }
+});
+
+/** Deel van de korrels op een onderdeel dat bij het tillen naast de emmer viel. */
+function spiltShare(component, tilt, seconds) {
+  const s = lifted();
+  const held = sum(s.parts[component].bulk);
+  liftStep(s, { tilt, roll: 0, overBucket: false, dt: seconds });
+  return (held - sum(s.parts[component].bulk)) / held;
+}
+
+test('schever of langer kost meer, en los zand in de goot valt eerder dan wat achter de riffles zit', () => {
+  for (const component of ['channel', 'riffles']) {
+    const byTilt = [8, 14, 18, 25, 35].map((tilt) => spiltShare(component, tilt, 2));
+    const byTime = [0.5, 1, 2, 4].map((seconds) => spiltShare(component, 18, seconds));
+    for (const shares of [byTilt, byTime]) shares.slice(1).forEach((share, i) => assert.ok(share > shares[i], `${component}: ${shares}`));
+  }
+  for (const tilt of [10, 12, 15, 20, 25, 30]) {
+    const [channel, riffles] = [spiltShare('channel', tilt, 2), spiltShare('riffles', tilt, 2)];
+    assert.ok(channel > 1.25 * riffles, `${tilt} graden: ${channel} en ${riffles}`);
+  }
+  assert.ok(spiltShare('channel', 12, 3) > 0.2);
+  assert.equal(spiltShare('riffles', 12, 3), 0);
+});
+
+test('het lichtste valt het eerst: zwart zand na licht zand, en een goudklomp als allerlaatste', () => {
+  const types = Object.keys(SLUICE.finds);
+  assert.deepEqual([...SLUICE.tuning.cleanup.findOrder].sort(), [...types].sort());
+  assert.deepEqual([...SLUICE.tuning.cleanup.grainOrder].sort(), [...BULK].sort());
+  for (const component of ['channel', 'riffles']) {
+    const s = newCleanup();
+    // van elke soort twee; de zwaarste hebben de laagste nummers
+    const finds = [...types, ...types].map((type) => ({ type, count: 1 })).sort((a, b) => (b.type === 'nugget') - (a.type === 'nugget'));
+    finds.forEach((find, i) => { find.id = i + 1; });
+    s.parts[component] = { bulk: { light: 60, heavy: 40, gravel: 10, clay: 5 }, finds };
+    const gone = [];
+    let last = s.parts[component];
+    for (let i = 0; i < 4000 && last.finds.length > 0; i++) {
+      last = structuredClone(last);
+      liftStep(s, { tilt: 20, roll: 0, overBucket: i % 2 === 0, dt: 1 / 60 }); // hooguit één vondst per stap
+      const now = s.parts[component];
+      if (now.bulk.heavy < 40) assert.equal(now.bulk.light, 0);
+      const left = new Set(ids(now.finds));
+      gone.push(...last.finds.filter((f) => !left.has(f.id)));
+      assert.deepEqual(ids(now.finds), [...left].sort((a, b) => a - b)); // wat blijft ligt nog op nummer
+      last = now;
+    }
+    const SMALL = ['dust', 'flake', 'grain', 'picker'];
+    const rank = ({ type }) => (SMALL.includes(type) ? SMALL.indexOf(type) : SMALL.length); // daarna alles van 6 mm of groter
+    // vlak voor het einde blijft het laatste stuk lang hangen; wat er dan nog ligt is een goudklomp
+    assert.ok(gone.length >= finds.length - 1, `${component}: ${gone.length} van ${finds.length}`);
+    assert.deepEqual(gone.map(rank), [...gone.map(rank)].sort((a, b) => a - b));
+    assert.ok([...gone, ...last.finds].slice(-2).every((f) => f.type === 'nugget'));
+    for (const type of types) {
+      const same = ids(gone.filter((f) => f.type === type));
+      assert.deepEqual(same, [...same].sort((a, b) => a - b), type);
+    }
+  }
+});
+
+test('even te scheef tillen kost weinig grof goud, lang en ver te scheef veel', (t) => {
+  // hele rondes zoals "goed afgesteld" in het rapport, tot vlak voor het tillen
+  const site = siteFor({ pitch: 5, zUp: -0.03 });
+  const rounds = Array.from({ length: 20 }, (_, i) => {
+    const s = createSession({ id: 'tillen', loc: 'adelfors', seed: i + 1, site });
+    play(s, { type: 'place', site }, { type: 'setHeights', zUp: -0.03, zDown: Z_DOWN }, { type: 'setBallast', on: true }, { type: 'confirmSetup' });
+    play(s, { type: 'collect', pans: 6 }, { type: 'wet', amount: 1 }, { type: 'breakClay' }, { type: 'breakClay' }, { type: 'breakClay' });
+    play(s, { type: 'classify', sieve: 'sieve' }, { type: 'startFeeding' });
+    while (sum(s.batch.bulk) > 0) {
+      play(s, { type: 'scoop' }, { type: 'pour', rate: 60 });
+      while (s.scoop) tick(s);
+    }
+    must(s, { type: 'stopFeeding' });
+    tick(s, 900);
+    return serialize(s);
+  });
+  const coarse = (finds) => pieces(finds.filter((f) => ['grain', 'flake', 'picker', 'nugget'].includes(f.type)));
+  /** Percentage van het grove goud uit de emmer dat in 3 s naast de opvangemmer valt, gemiddeld. */
+  const lost = (tilt) => {
+    const shares = rounds.map((saved) => {
+      const s = lifted(restore(saved));
+      const held = coarse([...s.parts.channel.finds, ...s.parts.riffles.finds]);
+      for (let i = 0; i < 3; i++) must(s, { type: 'lift', tilt, roll: 0, overBucket: false, dt: 1 });
+      const fell = coarse(placesOf(s).spilled);
+      assert.ok(fell <= held);
+      return (100 * fell) / coarse(inputOf(s));
+    });
+    return shares.reduce((a, b) => a + b, 0) / shares.length;
+  };
+  // bij de afstelling ligt elke waarde minstens 4 punten binnen deze grenzen, ook bij twee andere reeksen van 20 zaden
+  for (const [tilt, lo, hi] of [[8, 0, 0], [10, 0, 8], [12, 0, 15], [15, 10, 30], [20, 30, 55], [25, 50, 80]]) {
+    const share = lost(tilt);
+    t.diagnostic(`${tilt} graden: ${share.toFixed(1)}% grof goud weg`);
+    assert.ok(share >= lo && share <= hi, `${tilt} graden: ${share.toFixed(1)}%, niet tussen ${lo} en ${hi}`);
+  }
+});
+
+test('morsen naast en boven de emmer door elkaar: elke korrel en vondst is terug te vinden', () => {
+  const s = lifted();
+  const grains = partsBulk(s);
+  for (let i = 0; i < 40; i++) {
+    must(s, { type: 'lift', tilt: 9 + i, roll: -i, overBucket: i % 3 === 0, dt: 0.1 });
+    assert.equal(partsBulk(s) + sum(s.spilled.bulk) + sum(s.catchBucket.bulk), grains);
+  }
+  assert.ok(s.spilled.parcels > 0 && s.catchBucket.finds.length > 0);
 });
 
 test('elke kant geeft zijn helft één keer af', () => {

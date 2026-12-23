@@ -7,9 +7,10 @@ import { newBed } from './sediment.js';
 
 export const COMPONENTS = ['channel', 'riffles', 'mesh', 'mat'];
 export const SIDES = ['top', 'bottom'];
-export const SPILLING = ['channel', 'riffles']; // het gaas en de mat houden alles vast tot ze gespoeld worden
 
 const RULES = SLUICE.tuning.cleanup;
+export const SPILLING = Object.keys(RULES.spill); // het gaas en de mat houden alles vast tot ze gespoeld worden
+
 const { capacity: CAPACITY } = SLUICE.pockets;
 
 const perKey = (keys, make) => Object.fromEntries(keys.map((key) => [key, make()]));
@@ -65,31 +66,44 @@ export function startLift(session) {
 }
 
 /**
- * Hoeveel hele stuks er van `count` afvallen. De restteller is wat er eigenlijk al af was: dat telt bij wat er nog
- * ligt niet mee, zodat veel kleine stappen hetzelfde geven als één grote.
+ * Laat een deel (`share`) van alle stuks samen vallen, in de volgorde van `keys`: pas als van de eerste soort niets
+ * meer over is, komt de volgende. `counts` is hoeveel er ligt; geeft hoeveel hele stuks er per soort afvallen.
+ * De restteller is wat er eigenlijk al af was: dat telt bij wat er nog ligt niet mee, zodat veel kleine stappen
+ * hetzelfde geven als één grote.
  */
-function fallOff(rest, key, count, share) {
-  const total = rest[key] + Math.max(0, count - rest[key]) * share;
-  const n = Math.min(count, Math.floor(total));
-  rest[key] = n === count ? 0 : total - n;
-  return n;
+function fallOff(rest, keys, counts, share) {
+  const lying = (key) => Math.max(0, counts[key] - rest[key]);
+  let falling = share * keys.reduce((sum, key) => sum + lying(key), 0);
+  return Object.fromEntries(keys.map((key) => {
+    const part = Math.min(falling, lying(key));
+    falling -= part;
+    const total = rest[key] + part;
+    const n = part === lying(key) ? counts[key] : Math.floor(total);
+    rest[key] = n === counts[key] ? 0 : total - n;
+    return [key, n];
+  }));
 }
 
-/** `dt` seconden tillen. Te scheef gehouden morsen de goot en de riffles: in de emmer, of ernaast. */
+const byWeight = (a, b) => RULES.findOrder.indexOf(a.type) - RULES.findOrder.indexOf(b.type) || byId(a, b);
+
+/**
+ * `dt` seconden tillen. Te scheef gehouden morst de goot: in de emmer, of ernaast. Het losse zand gaat het eerst, wat
+ * achter de riffles ligt pas als het schever staat. Per onderdeel valt het lichtste het eerst.
+ */
 export function liftStep(session, { tilt, roll, overBucket, dt }) {
-  const angle = Math.max(Math.abs(tilt), Math.abs(roll));
-  if (angle <= RULES.spillAngle) return;
-  const perSecond = Math.min(RULES.spillMost, (angle - RULES.spillAngle) / RULES.spillRange);
-  const share = 1 - (1 - perSecond) ** dt;
+  const tipped = Math.max(Math.abs(tilt), Math.abs(roll));
   for (const component of SPILLING) {
+    const { angle, range } = RULES.spill[component];
+    if (tipped <= angle) continue;
+    const perSecond = Math.min(RULES.spillMost, (tipped - angle) / range);
+    const share = 1 - (1 - perSecond) ** dt;
     const part = session.parts[component];
     const rest = session.spillRest[component];
-    const bulk = noBulk();
-    for (const key of BULK) {
-      bulk[key] = fallOff(rest, key, part.bulk[key], share);
-      part.bulk[key] -= bulk[key];
-    }
-    const finds = part.finds.splice(0, fallOff(rest, 'finds', part.finds.length, share));
+    const bulk = fallOff(rest, RULES.grainOrder, part.bulk, share);
+    for (const key of BULK) part.bulk[key] -= bulk[key];
+    const { finds: count } = fallOff(rest, ['finds'], { finds: part.finds.length }, share);
+    const finds = [...part.finds].sort(byWeight).slice(0, count);
+    part.finds = part.finds.filter((find) => !finds.includes(find));
     if (overBucket) {
       put(session.catchBucket, bulk, finds);
     } else {
