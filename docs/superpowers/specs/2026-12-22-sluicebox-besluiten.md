@@ -32,3 +32,10 @@ Hoort bij `2026-12-22-sluicebox-specificatie.md` (het document van de gebruiker,
 - **Reizen.** Ligt er nog goud of ander materiaal in de goot, dan vraagt het spel of je eerst wilt opruimen. Een lege goot gaat ongemerkt mee. Concentraat in de rugzak reist mee.
 - **Geen hoekgetal in beeld.** De speler ziet twee meters zonder cijfers (waterstroom en belading), een waterpas en een hint die beschrijft wat er te zien is. Cijfers staan alleen in het hulpscherm voor ontwikkelaars.
 - **Eén pan-inhoud** is de eenheid voor ruw grind; een emmer is 6 pan-inhouden. Geen panbonus, geen noodkorrel, geen lamp- of hondbonus bij het vullen van de emmer.
+
+## Keuzes van Claude voor de 3D-fase (23-12-2026)
+
+- **Eén 3D-beeld tegelijk.** De pan en de goot delen nooit tegelijk een 3D-beeld; wie wisselt, krijgt het andere. Dat spaart een telefoon.
+- **2D blijft compleet.** Het 2D-beeld van de goot blijft bestaan als terugval: zonder 3D op het toestel, na een storing in het beeld, of als de speler 3D uitzet.
+- **Slepen én knoppen.** In het 3D-beeld kun je de uiteinden van de goot, de omleidingssteen en de schep met je vinger bedienen. De knoppen blijven en kunnen alles ook.
+- **Derde versie heet "goot".** Online komt de versie met goot op `/goot/`, naast `/3d/` en `/2d/`, met een eigen spelstand. Dat wordt voorbereid en pas online gezet na akkoord van de gebruiker.
