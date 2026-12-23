@@ -4,7 +4,7 @@ import { SLUICE } from './config.js';
 import { makeRandom, hash, makeLayer, makeSprite, stamp, stampCentered, verticalFade, blobPath, paintStone } from './view2d-paint.js';
 import { drawPockets } from './view2d-bed.js';
 import { drawBucket } from './view2d-tools.js';
-import { POCKETS, LIGHT, HEAVY, GRAVEL } from './view2d-sense.js';
+import { POCKETS, LIGHT, HEAVY, GRAVEL } from './sense.js';
 
 const G = SLUICE.geometry;
 const SPILL = SLUICE.tuning.cleanup.spill;
@@ -36,7 +36,7 @@ export function makeBank() {
     seen: new Uint8Array(STACK.length), // per onderdeel welke kanten al gespoeld waren
     splash: new Float32Array(STACK.length), // seconden die het spoelen nog te zien is
     splashSide: new Uint8Array(STACK.length),
-    // dezelfde rijen als view2d-sense.js, voor het zand dat achter de riffles ligt
+    // dezelfde rijen als sense.js, voor het zand dat achter de riffles ligt
     pockets: { fillShown: new Float32Array(POCKETS), heavy: new Float32Array(POCKETS), gravel: new Float32Array(POCKETS) },
   };
 }

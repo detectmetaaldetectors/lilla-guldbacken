@@ -3,7 +3,7 @@
 // De vaste delen worden één keer op een los vel getekend; wat hier per beeld loopt maakt niets nieuws aan.
 import { SLUICE } from './config.js';
 import { makeRandom, hash, makeLayer, makeSprite, stampCentered, verticalFade, blobPath, paintStone } from './view2d-paint.js';
-import { CELLS, POCKETS, LANES, KINDS, LIGHT, HEAVY, GRAVEL, CLAY } from './view2d-sense.js';
+import { CELLS, POCKETS, LANES, KINDS, LIGHT, HEAVY, GRAVEL, CLAY } from './sense.js';
 
 const G = SLUICE.geometry;
 const MAT_END = G.zones.mat[1];

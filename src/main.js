@@ -16,7 +16,6 @@ import * as audio from './audio.js';
 import { readSave, writeSave, keepCopy } from './savegame.js';
 import { freshSluice, saveForm, returnPanLoad, dropBatch, discardSession } from './sluice/store.js';
 import { collectFromPan, losePanFind, losePanDust, endPan, beginConcentratePan, leaving } from './sluice/handoff.js';
-import { mountSluice } from './sluice/ui.js';
 import { BULK, PAN_UNITS } from './sluice/config.js';
 import { t, LANGS, getLang, setLang, locale, onLangChange, applyDocument, hasSavedLang } from './i18n.js';
 
@@ -346,17 +345,38 @@ function panConcentrate(batchId) {
   save();
 }
 
-const sluice = mountSluice({
-  root: $('#sluice'), controls: $('#controls'), getState: () => state, save, toast, modal, t, useLamp,
-  advanceTime: (dt) => {
-    const before = lightStep();
-    advanceTime(dt);
-    renderTop();
-    if (lightStep() !== before) renderBeekScene(); // elke schep kost wat tijd, maar het schilderij hoeft niet elke keer opnieuw
-  },
-  onLeave: () => { setTool('pan'); show('beek'); },
-  onPan: panConcentrate,
-});
+// Het scherm van de goot wordt pas geladen als hij van jou is: wie hem niet heeft, haalt er niets voor op.
+let sluice = null;
+let sluiceLoading = false;
+function loadSluice() {
+  if (sluice || sluiceLoading || !state.sluice.owned) return;
+  sluiceLoading = true;
+  // met de goudpan in de hand verandert er niets: anders laat hij een knop los die je net vasthoudt
+  const showTool = (instead) => {
+    if (state.tool !== 'sluice') return;
+    if (instead) setTool(instead);
+    if (!syncTool()) renderControls();
+  };
+  import('./sluice/ui.js').then(({ mountSluice }) => {
+    sluice = mountSluice({
+      root: $('#sluice'), controls: $('#controls'), getState: () => state, save, toast, modal, t, useLamp,
+      advanceTime: (dt) => {
+        const before = lightStep();
+        advanceTime(dt);
+        renderTop();
+        if (lightStep() !== before) renderBeekScene(); // elke schep kost wat tijd, maar het schilderij hoeft niet elke keer opnieuw
+      },
+      onLeave: () => { setTool('pan'); show('beek'); },
+      onPan: panConcentrate,
+    });
+    sluiceLoading = false;
+    showTool();
+  }).catch((err) => {
+    sluiceLoading = false; // de volgende keer dat de goot nodig is, mag het nog eens
+    console.warn('Goudwasgoot niet beschikbaar:', err);
+    showTool('pan'); // de goot blijft liggen zoals hij ligt
+  });
+}
 /**
  * Zet het gekozen gereedschap in beeld en laat alleen de lus daarvan lopen, en alleen als je bij de beek bent.
  * Geeft of de goot net begonnen is: dan staan zijn knoppen er al.
@@ -367,6 +387,8 @@ function syncTool() {
   $('.pan-wrap').hidden = useSluice;
   $('#sluice').hidden = !useSluice;
   if (here && !useSluice) pan.start(); else pan.stop();
+  if (useSluice) loadSluice(); // is hij er al, dan doet dit niets
+  if (!sluice) return false;
   // achter het beginscherm en achter een open venster staat het water stil
   if (here && useSluice && playing && $('#modal').hidden) return sluice.start();
   sluice.stop();
@@ -390,7 +412,11 @@ function stepIndex(st) {
 }
 
 function renderControls() {
-  if (state.tool === 'sluice') { sluice.render(); return; }
+  if (state.tool === 'sluice') {
+    if (sluice) sluice.render();
+    else $('#controls').innerHTML = ''; // wordt nog geladen
+    return;
+  }
   const c = $('#controls');
   const st = pan.phase;
   pan.holdShake = pan.holdTilt = pan.holdSieve = pan.holdKnead = false;
@@ -837,6 +863,7 @@ $('#s-dorp').addEventListener('click', (e) => {
   } else if ('buysluice' in d) {
     if (!state.sluice.owned && !state.sluice.newer && pay(sluicePrice())) {
       state.sluice.owned = true;
+      loadSluice();
       toast(t('toast.boughtTool', { name: t('sluice.name') }));
       audio.chime();
     }
@@ -1382,12 +1409,13 @@ renderBeekScene();
 renderControls();
 renderTitle();
 syncTool();
+loadSluice();
 apply3d();
-if (import.meta.env.DEV) window.__game = { pan, sluice: sluice.debug, get state() { return state; }, show, spawn: sceneLifeSpawn, cover: sceneLifeCover, setTime(v) { state.t = v; renderBeekScene(); } };
+if (import.meta.env.DEV) window.__game = { pan, get sluice() { return sluice?.debug; }, get state() { return state; }, show, spawn: sceneLifeSpawn, cover: sceneLifeCover, setTime(v) { state.t = v; renderBeekScene(); } };
 
 document.addEventListener('visibilitychange', () => {
   syncTool();
   if (document.hidden) save();
 });
-window.addEventListener('pagehide', () => { sluice.stop(); save(); });
+window.addEventListener('pagehide', () => { sluice?.stop(); save(); });
 window.addEventListener('pageshow', (e) => { if (e.persisted) syncTool(); }); // terug uit het geheugen van de browser

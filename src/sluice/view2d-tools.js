@@ -3,7 +3,7 @@
 // geplakt en een paar vormen getekend.
 import { SLUICE } from './config.js';
 import { makeRandom, hash, makeSprite, stamp, stampCentered, verticalFade, paintStone } from './view2d-paint.js';
-import { LIGHT, HEAVY, GRAVEL } from './view2d-sense.js';
+import { LIGHT, HEAVY, GRAVEL } from './sense.js';
 import { bedAt } from './view2d-bed.js';
 import { streamLevel } from './view2d-water.js';
 

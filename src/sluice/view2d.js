@@ -1,7 +1,7 @@
 // De tekening van de goudwasgoot: boven een doorsnede in de beek, eronder dezelfde goot van boven. Kijkt alleen,
 // verandert niets aan de sessie en gebruikt eigen toevalsgetallen. Dit bestand regelt de maat, het licht, het
 // aantal deeltjes en de volgorde van tekenen; wat er getekend wordt staat per onderwerp in de bestanden ernaast:
-//   view2d-sense.js   leest de sessie en het stromingsbeeld uit in vaste rijen
+//   sense.js          leest de sessie en het stromingsbeeld uit in vaste rijen
 //   view2d-bed.js     de beekbodem, de goot zelf en het zand dat ligt
 //   view2d-water.js   het water, de strepen en de wervelingen
 //   view2d-grains.js  de korrels die met het water meegaan
@@ -10,7 +10,7 @@
 //   view2d-paint.js   kleuren en tekenhulpjes
 import { SLUICE } from './config.js';
 import { makePalette, makeRandom, verticalFade, stamp, freeLayers } from './view2d-paint.js';
-import { makeSense, senseSlow, senseFrame, senseReset } from './view2d-sense.js';
+import { makeSense, senseSlow, senseFrame, senseReset } from './sense.js';
 import { paintBackdrop, paintStreamBed, paintBoxSide, paintBoxTop, bedAt, drawPockets, drawSheet, drawPile, drawTopSand } from './view2d-bed.js';
 import { makeWater, stepWater, drawStream, drawTopStream, drawBoxWater, drawBoxSurface, drawStreaks, drawEddies, drawOutfall, drawTopWater, drawTopStreaks } from './view2d-water.js';
 import { makeGrains, resetGrains, stepGrains, grainCounts, paintGrains, drawGrainsSide, drawGrainsTop } from './view2d-grains.js';

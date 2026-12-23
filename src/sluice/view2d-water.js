@@ -1,10 +1,10 @@
 // Het water in de goottekening: de beek, het water in de goot met zijn oppervlak, de strepen die met de stroming
 // meegaan, de wervelingen achter de riffles, de waterval bij de uitloop en het water van boven gezien.
-// Alles hier leest de rijen van view2d-sense.js; per beeld wordt er niets nieuws aangemaakt.
+// Alles hier leest de rijen van sense.js; per beeld wordt er niets nieuws aangemaakt.
 import { SLUICE } from './config.js';
 import { hash } from './view2d-paint.js';
 import { pocketFrom, widthAt, snapTop } from './view2d-bed.js';
-import { CELLS, POCKETS, LANES, COLS, ROWS, ROW_AT, TOP_COLS } from './view2d-sense.js';
+import { CELLS, POCKETS, LANES, COLS, ROWS, ROW_AT, TOP_COLS } from './sense.js';
 
 const G = SLUICE.geometry;
 const [RIFFLES_FROM, RIFFLES_TO] = G.zones.riffles;

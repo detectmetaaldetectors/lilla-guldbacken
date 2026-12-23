@@ -6,7 +6,7 @@
 import { SLUICE, BULK } from './config.js';
 import { makeRandom, makeLayer, paintStone, stampCentered } from './view2d-paint.js';
 import { floorAt, widthAt } from './view2d-bed.js';
-import { CELLS, KINDS, LANES, LIGHT, HEAVY, GRAVEL } from './view2d-sense.js';
+import { CELLS, KINDS, LANES, LIGHT, HEAVY, GRAVEL } from './sense.js';
 
 const G = SLUICE.geometry;
 const CARRY = BULK.map((key) => SLUICE.tuning.sediment.carry[key]); // deel van de watersnelheid, zoals in het rekenmodel
