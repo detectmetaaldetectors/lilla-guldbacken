@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { installFakeDom, installFakeDocument, fakeCanvas } from './helpers/fake-canvas.js';
-import { makeLoader } from '../src/sluice/loader.js';
+import { makeLoader, toolToShow, sluiceWants3d } from '../src/sluice/loader.js';
 
 installFakeDom();
 installFakeDocument();
@@ -376,5 +376,93 @@ test('kan de 3D-tekening niet geladen worden, dan blijft het 2D, één melding, 
   host.swap();
   await settle();
   assert.equal(host.kind(), '3d');
+  host.dispose();
+});
+
+// ---- welk gereedschap er in beeld staat, en voor wie het 3D-tekenen is ----
+
+test('de goot komt pas in beeld als zijn scherm er is, en niet midden in een pan die al bezig is', () => {
+  // de goudpan gekozen: altijd de goudpan
+  assert.deepEqual(toolToShow({ chosen: 'pan', ready: true, standIn: true, panBusy: false }), { tool: 'pan', standIn: false });
+  // de goot gekozen, zijn scherm is er nog niet: de goudpan valt in
+  const waiting = toolToShow({ chosen: 'sluice', ready: false, standIn: false, panBusy: false });
+  assert.deepEqual(waiting, { tool: 'pan', standIn: true });
+  // het scherm komt binnen terwijl er met die goudpan gewassen wordt: de pan blijft, hoe vaak er ook opnieuw gekeken wordt
+  let now = toolToShow({ chosen: 'sluice', ready: true, standIn: waiting.standIn, panBusy: true });
+  assert.deepEqual(now, { tool: 'pan', standIn: true });
+  now = toolToShow({ chosen: 'sluice', ready: true, standIn: now.standIn, panBusy: true });
+  assert.deepEqual(now, { tool: 'pan', standIn: true });
+  // de pan is leeg: nu komt de goot
+  now = toolToShow({ chosen: 'sluice', ready: true, standIn: now.standIn, panBusy: false });
+  assert.deepEqual(now, { tool: 'sluice', standIn: false });
+  // het scherm komt binnen en de pan is leeg: meteen de goot
+  assert.deepEqual(toolToShow({ chosen: 'sluice', ready: true, standIn: true, panBusy: false }), { tool: 'sluice', standIn: false });
+  // wie zelf de goot kiest terwijl zijn scherm er al is, krijgt hem ook met een volle pan: die wacht dan
+  assert.deepEqual(toolToShow({ chosen: 'sluice', ready: true, standIn: false, panBusy: true }), { tool: 'sluice', standIn: false });
+  // en staat de goot er eenmaal, dan blijft hij staan
+  assert.deepEqual(toolToShow({ chosen: 'sluice', ready: true, standIn: false, panBusy: false }), { tool: 'sluice', standIn: false });
+});
+
+test('pakt de speler de goudpan terwijl de 3D-tekening van de goot nog onderweg is, dan houdt de pan het tekenen in 3D', async () => {
+  assert.equal(sluiceWants3d({ tool: 'sluice', view3d: true }), true);
+  assert.equal(sluiceWants3d({ tool: 'sluice' }), true, 'zonder keuze staat 3D aan');
+  assert.equal(sluiceWants3d({ tool: 'sluice', view3d: false }), false);
+  assert.equal(sluiceWants3d({ tool: 'pan', view3d: true }), false, 'met de goudpan in de hand is het 3D-tekenen niet voor de goot');
+
+  const state = { tool: 'sluice', view3d: true };
+  const wait = deferred();
+  const three = fakeThree();
+  const reasons = [];
+  const root = fakeRoot();
+  const host = makeHost({ root, wantsThree: () => sluiceWants3d(state), onFallback: (reason) => reasons.push(reason), load3d: () => wait.promise });
+  host.swap(); // de goot komt in beeld en haalt zijn 3D-tekening op
+  // voor die er is: "Goudpan pakken". De pan gaat in 3D tekenen
+  state.tool = 'pan';
+  let panGone = 0;
+  const stopPan = claimContext('pan', () => { panGone++; });
+  wait.resolve(three);
+  await settle();
+  assert.equal(host.kind(), '2d');
+  assert.equal(three.views.length, 0, 'de goot heeft toch een 3D-tekening gemaakt');
+  assert.equal(contextOwner(), 'pan');
+  assert.equal(panGone, 0, 'de goudpan is zijn 3D-tekening kwijt');
+  assert.equal(root.made, 1);
+  // terug naar de goot: nu wel
+  state.tool = 'sluice';
+  host.swap();
+  await settle();
+  assert.equal(host.kind(), '3d');
+  assert.equal(panGone, 1);
+  host.dispose();
+  stopPan();
+  assert.deepEqual(reasons, []);
+
+  // lukt het ophalen niet terwijl de goudpan al in beeld staat, dan hoort de speler daar niets over
+  const failing = deferred();
+  const away = { tool: 'sluice', view3d: true };
+  const quiet = makeHost({ root: fakeRoot(), wantsThree: () => sluiceWants3d(away), onFallback: (reason) => reasons.push(reason), load3d: () => failing.promise });
+  quiet.swap();
+  away.tool = 'pan';
+  failing.reject(new Error('geen verbinding'));
+  await settle();
+  assert.deepEqual(reasons, []);
+  quiet.dispose();
+});
+
+test('3D uit en meteen weer aan terwijl de tekening nog onderweg is: hij komt er toch', async () => {
+  const wait = deferred();
+  const three = fakeThree();
+  let wants = true, calls = 0;
+  const host = makeHost({ root: fakeRoot(), wantsThree: () => wants, onFallback() {}, load3d: () => { calls++; return wait.promise; } });
+  host.swap();
+  wants = false;
+  host.swap(); // uit: wie wachtte, wacht niet meer
+  wants = true;
+  host.swap(); // en weer aan, voor het antwoord er is
+  wait.resolve(three);
+  await settle();
+  assert.equal(host.kind(), '3d');
+  assert.equal(three.views.length, 1);
+  assert.equal(calls, 1, 'er is twee keer opgehaald');
   host.dispose();
 });

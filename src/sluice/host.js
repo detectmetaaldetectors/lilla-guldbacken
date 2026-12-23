@@ -9,7 +9,7 @@ const loadView3d = () => Promise.all([import('../three-kit.js'), import('./view3
 
 /**
  * Zet een tekenvlak in `root` met meteen de 2D-tekening erop; `swap()` kiest daarna welke tekening er hoort te staan.
- *   wantsThree()        wil de speler 3D?
+ *   wantsThree()        is het tekenen in 3D nu voor de goot? (de speler wil 3D, en de goot is zijn gereedschap)
  *   onFallback(reden)   de 3D-tekening lukt niet en de goot staat (weer) in 2D: 'load' (niet op te halen), 'create'
  *                       (niet te maken), 'lost' (de browser is hem kwijt) of 'draw' (een beeld mislukte)
  *   onMount(vlak, soort) er staat een nieuw tekenvlak: een vlak dat 2D heeft gehad kan geen 3D meer krijgen, en omgekeerd
@@ -25,6 +25,7 @@ export function makeHost({ root, wantsThree = () => false, onFallback = () => {}
   let giveBack = null; // geeft het recht om in 3D te tekenen terug (claimContext in three-kit.js)
   let broken = false; // 3D is hier misgegaan
   let told = false; // dat laden niet lukte, is al gemeld
+  let asked = false; // er is om de 3D-tekening gevraagd en er wordt nog op het antwoord gewacht
   let disposed = false;
 
   /** Een vers tekenvlak op de plek van het oude. */
@@ -89,18 +90,25 @@ export function makeHost({ root, wantsThree = () => false, onFallback = () => {}
     if (disposed) return;
     if (!wantsThree()) {
       broken = told = false; // uit en weer aan: dan mag het opnieuw
-      loader.drop();
+      loader.drop(); // wie nog op de 3D-tekening wachtte, krijgt geen antwoord meer
+      asked = false;
       giveBack?.();
       return;
     }
-    if (kind === '3d' || broken || loader.loading()) return;
+    if (kind === '3d' || broken || asked) return;
+    asked = true;
     loader.load().then((three) => {
-      // intussen opgeruimd, of de speler wil het niet meer
-      if (three && !disposed && kind === '2d' && !broken && wantsThree()) show3d(three);
+      if (three === null) return; // dit antwoord was voor een eerdere vraag: de nieuwe loopt nog
+      asked = false;
+      // intussen opgeruimd, of het tekenen in 3D is niet meer voor de goot (de speler pakte de goudpan, of zette 3D uit)
+      if (!disposed && kind === '2d' && !broken && wantsThree()) show3d(three);
     }, (err) => {
+      asked = false;
       console.warn('De 3D-tekening van de goot is niet op te halen:', err);
-      if (!told) onFallback('load');
+      // staat intussen de goudpan in beeld, dan zegt een melding over de goot de speler niets
+      if (told || !wantsThree()) return;
       told = true;
+      onFallback('load');
     });
   }
 

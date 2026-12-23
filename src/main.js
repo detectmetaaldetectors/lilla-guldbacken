@@ -17,7 +17,7 @@ import { readSave, writeSave, keepCopy } from './savegame.js';
 import { freshSluice, saveForm, returnPanLoad, dropBatch, discardSession } from './sluice/store.js';
 import { collectFromPan, losePanFind, losePanDust, endPan, beginConcentratePan, leaving } from './sluice/handoff.js';
 import { BULK, PAN_UNITS } from './sluice/config.js';
-import { makeLoader } from './sluice/loader.js';
+import { makeLoader, toolToShow } from './sluice/loader.js';
 import { t, LANGS, getLang, setLang, locale, onLangChange, applyDocument, hasSavedLang } from './i18n.js';
 
 const SAVE_KEY = 'lilla-guldbacken-v1';
@@ -338,6 +338,7 @@ function doScoop() {
 function setTool(tool) {
   state.tool = tool === 'sluice' && state.sluice.owned ? 'sluice' : 'pan';
   sluiceFailed = false; // opnieuw gekozen: dan mag het laden nog eens
+  panStandsIn = false; // en wie zelf kiest, krijgt wat hij kiest, ook met een volle pan
   save();
 }
 function panConcentrate(batchId) {
@@ -359,6 +360,7 @@ const sluiceLoader = makeLoader(() => import('./sluice/ui.js'));
 let sluice = null;
 let sluiceFailed = false; // zijn scherm was niet op te halen: tot je de goot opnieuw kiest, blijft de goudpan staan
 let shownTool = 'pan'; // wat er bij de beek in beeld staat: de goot pas als zijn scherm er is (syncTool)
+let panStandsIn = false; // de goudpan staat er in plaats van een gekozen goot waarvan het scherm er nog niet was
 /** De goot is gekozen en zijn scherm is er of komt eraan: dan is het tekenen in 3D voor hem. */
 const sluiceComing = () => state.tool === 'sluice' && state.sluice.owned && !sluiceFailed;
 function loadSluice() {
@@ -376,8 +378,11 @@ function loadSluice() {
       onLeave: () => { setTool('pan'); show('beek'); },
       onPan: panConcentrate,
     });
-    // met de goudpan in de hand verandert er nu niets: anders laat hij een knop los die je net vasthoudt
-    if (state.tool === 'sluice' && pan.phase === 'empty' && !syncTool()) renderControls();
+    // Wie intussen met de goudpan aan het wassen is, houdt die: syncTool laat de goot pas zien als de pan leeg is.
+    // Blijft de pan staan, dan blijven ook zijn knoppen staan: anders laat hij een knop los die je net vasthoudt.
+    if (state.tool !== 'sluice') return;
+    const drawn = syncTool();
+    if (shownTool === 'sluice' && !drawn) renderControls();
   }).catch((err) => {
     console.warn('Goudwasgoot niet beschikbaar:', err);
     if (state.tool !== 'sluice') return; // alleen vast klaargezet: bij het kiezen probeert hij het opnieuw
@@ -393,9 +398,10 @@ function loadSluice() {
  * Geeft of de goot net begonnen is: dan staan zijn knoppen er al.
  */
 function syncTool() {
-  // de goot staat pas in beeld als zijn scherm er is: tot dan blijft de goudpan staan, en te gebruiken
-  const useSluice = state.tool === 'sluice' && sluice !== null;
-  shownTool = useSluice ? 'sluice' : 'pan';
+  // De goot staat pas in beeld als zijn scherm er is: tot dan blijft de goudpan staan, en te gebruiken. En wie met
+  // die pan aan het wassen is als het scherm binnenkomt, maakt dat eerst af (toolToShow in sluice/loader.js).
+  ({ tool: shownTool, standIn: panStandsIn } = toolToShow({ chosen: state.tool, ready: sluice !== null, standIn: panStandsIn, panBusy: pan.phase !== 'empty' }));
+  const useSluice = shownTool === 'sluice';
   const here = tab === 'beek' && !document.hidden;
   $('.pan-wrap').hidden = useSluice;
   $('#sluice').hidden = !useSluice;
@@ -1254,7 +1260,7 @@ function renderRugzak() {
     state.view3d = state.view3d === false;
     save();
     view3dFailed = false; // uit en weer aan: dan mag het opnieuw, voor de pan en voor de goot
-    sluice?.retry3d();
+    sluice?.toggled3d();
     apply3d();
     renderRugzak();
   };

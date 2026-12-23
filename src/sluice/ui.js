@@ -4,6 +4,7 @@ import { SLUICE } from './config.js';
 import { observe } from './observe.js';
 import { makeController } from './controller.js';
 import { makeHost } from './host.js';
+import { sluiceWants3d } from './loader.js';
 import { renderPages } from './pages.js';
 import { nightAmount } from '../scenes.js';
 
@@ -15,7 +16,7 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
   const label = () => host.canvas().setAttribute('aria-label', t(host.kind() === '3d' ? 'sluice.aria3d' : 'sluice.aria'));
   host = makeHost({
     root,
-    wantsThree: () => getState().view3d !== false,
+    wantsThree: () => sluiceWants3d(getState()),
     // de ronde gaat gewoon verder in de 2D-tekening; de speler hoort één keer waarom het er anders uitziet
     onFallback: () => toast(t('toast.sluice3dOff')),
     onMount() {
@@ -92,7 +93,13 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     host.dispose();
   }
 
-  const mounted = { start, stop, render: pages.render, dispose, retry3d: host.retry };
+  /** De speler heeft 3D aan of uit gezet. Aan: wat er eerder misging telt niet meer. Uit: de 3D-tekening gaat meteen weg. */
+  function toggled3d() {
+    host.retry();
+    if (getState().view3d === false) host.swap();
+  }
+
+  const mounted = { start, stop, render: pages.render, dispose, toggled3d };
   if (import.meta.env.DEV) {
     // alleen bij het ontwikkelen: kijken wat er gebeurt en de tijd met de hand laten lopen
     mounted.debug = {
