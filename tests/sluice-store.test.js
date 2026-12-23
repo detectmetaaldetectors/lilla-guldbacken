@@ -101,7 +101,8 @@ test('elke andere fout in een partij laat die partij ook wegvallen', () => {
     batch('p', { bulk: null }), batch('p', { bulk: {} }), batch('p', { bulk: { ...bulk, heavy: -1 } }), batch('p', { bulk: { ...bulk, light: 1.5 } }),
     batch('p', { finds: null }), batch('p', { finds: [null] }), batch('p', { finds: [{ ...find, id: '1' }] }),
     batch('p', { blacksand: -1 }), batch('p', { blacksand: 1.5 }), batch('p', { blacksand: null }), batch('p', { washed: 'ja' }), batch('p', { washed: null }),
-    batch('p', { finds: [{ ...find, count: 0 }] }), batch('p', { finds: [{ ...find, type: 'toString' }] }),
+    batch('p', { finds: [{ ...find, count: 0 }] }), batch('p', { finds: [{ ...find, count: 2 }] }), // alleen stof komt met meer tegelijk
+    batch('p', { finds: [{ ...find, type: 'toString' }] }),
   ];
   for (const one of wrong) {
     const { sluice, problems } = normalizeSluice({ ...freshSluice(), batches: [one] });
@@ -130,13 +131,44 @@ test('een kapotte halve pan valt weg met een melding', () => {
 
 test('een verkeerde versie of vorm geeft een lege goot, maar je houdt hem', () => {
   const broken = [
-    { version: 9 }, { batches: 'nee' }, { ledger: null }, { stats: { rounds: 'veel' } }, { ledger: { taken: { diamant: 1 }, claimed: {}, lost: {} } },
+    { version: 0 }, { version: 1.5 }, { version: '2' }, { version: undefined }, { batches: 'nee' }, { batches: undefined }, { ledger: null }, { ledger: undefined },
+    { stats: { rounds: 'veel' } }, { ledger: { taken: { diamant: 1 }, claimed: {}, lost: {} } },
   ];
   for (const change of broken) {
     const { sluice, problems } = normalizeSluice({ ...freshSluice(), owned: true, ...change });
     assert.deepEqual([sluice, problems], [{ ...freshSluice(), owned: true }, ['shape']], JSON.stringify(change));
   }
   assert.equal(normalizeSluice({ ...freshSluice(), owned: 'ja' }).sluice.owned, false);
+});
+
+test('een stand van een latere bouw met dezelfde versie komt heel terug', () => {
+  const sluice = {
+    ...freshSluice(), owned: true, introSeen: true, seq: 9, session: feedingSession(), batches: [batch('partij-2'), blackSand('partij-3', { blacksand: 70 })],
+    ledger: { taken: { grain: 1, dust: 24 }, claimed: {}, lost: {} }, stats: { rounds: 2, rawPans: 12, concentratePans: 1 },
+  };
+  const saved = viaJson(saveForm(sluice));
+  delete saved.stats.rawPans; // deze teller bestond toen nog niet
+  delete saved.introSeen;
+  saved.stats.emmers = 4; // en deze kennen wij nog niet
+  saved.kleur = 'groen';
+  const { sluice: back, problems } = normalizeSluice(saved);
+  assert.deepEqual(problems, []);
+  assert.deepEqual(saveForm(back), saveForm({ ...sluice, introSeen: false, stats: { ...sluice.stats, rawPans: 0 } }));
+  const { stats, ...without } = saved;
+  assert.deepEqual(normalizeSluice(without).sluice.stats, freshSluice().stats);
+});
+
+test('een stand uit een nieuwer spel blijft zoals hij is, en de goot is er dan even niet', () => {
+  const saved = { version: 2, owned: true, partijen: [{ nummer: 1, goud: [3, 4] }], batches: 'anders', seq: 88 };
+  const text = JSON.stringify(saved);
+  const { sluice, problems } = normalizeSluice(JSON.parse(text));
+  assert.deepEqual(problems, ['newer']);
+  assert.deepEqual([sluice.owned, sluice.session, sluice.batches], [false, null, []]);
+  nextId(sluice, 'tx'); // spelen met de lege goot raakt hem niet aan
+  assert.equal(JSON.stringify(saveForm(sluice)), text);
+  const again = normalizeSluice(JSON.parse(JSON.stringify(saveForm(sluice))));
+  assert.deepEqual(again.problems, ['newer']);
+  assert.equal(JSON.stringify(saveForm(again.sluice)), text);
 });
 
 test('normalizeSluice gooit nooit', () => {
@@ -219,7 +251,7 @@ test('na een reparatie klopt de boekhouding weer', () => {
   assert.deepEqual(first.sluice.ledger, { taken: { grain: 3, dust: 12 }, claimed: {}, lost: { grain: 2 } });
   assertSluiceConserved(first.sluice);
 
-  const five = batch('partij-1', { finds: [{ id: 1, type: 'grain', count: 5 }] });
+  const five = batch('partij-1', { finds: [1, 2, 3, 4, 5].map((id) => ({ id, type: 'grain', count: 1 })) });
   const second = normalizeSluice({ ...freshSluice(), batches: [five] });
   assert.deepEqual([second.sluice.ledger.taken, second.sluice.batches, second.problems], [{ grain: 5 }, [five], []]);
   assertSluiceConserved(second.sluice);

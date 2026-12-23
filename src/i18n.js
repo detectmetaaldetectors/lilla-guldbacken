@@ -66,6 +66,7 @@ const S = {
     'toast.allDone': '🎉 Alle meubels staan in je stuga. Wat een thuis!',
     'toast.saveUnreadable': '⚠️ Je spelstand was niet te lezen, dus je begint een nieuw spel.',
     'toast.sluiceRepaired': '🔧 Er klopte iets niet aan je goudwasgoot. Wat kapot was is weggehaald, de rest van je spel is er nog.',
+    'toast.sluiceNewer': '🔧 Je goudwasgoot is van een nieuwere versie van het spel. Hij blijft bewaard, en na een update kun je hem weer gebruiken.',
     'toast.saveFailed': '⚠️ Opslaan lukt niet. Je kunt doorspelen, maar je voortgang wordt niet bewaard.',
 
     'cat.1': 'Mjau! 🐾', 'cat.2': 'Kanelbulle spint tevreden.', 'cat.3': 'Kanelbulle kijkt naar een vlinder.', 'cat.4': 'Kanelbulle wil een stukje vis.', 'cat.5': 'Kanelbulle geeft kopjes.',
@@ -239,7 +240,7 @@ const S = {
     'note.8': 'Je hebt goed geslapen. De beek ruist al buiten.',
     'note.9': 'Er ligt een briefje van de goudsmid: "Kom gerust langs, ik heb koffie."',
 
-    'sluice.name': 'Goudwasgoot', 'sluice.owned': 'In je bezit', 'sluice.pan': 'Goudpan',
+    'sluice.name': 'Goudwasgoot', 'sluice.owned': 'In je bezit', 'sluice.afterUpdate': 'Na een update', 'sluice.pan': 'Goudpan',
     'sluice.desc': 'Wast een hele emmer grind in stromend water. De schep en de vangemmer zitten erbij.',
     'sluice.tools': 'Gereedschap bij de beek', 'sluice.concentrate': 'Concentraat', 'sluice.blacksand': 'Zwart zand',
     'sluice.none': 'Nog geen concentraat. Dat haal je uit de goudwasgoot.',
@@ -353,6 +354,7 @@ const S = {
     'toast.allDone': '🎉 Alla möbler står i din stuga. Vilket hem!',
     'toast.saveUnreadable': '⚠️ Ditt sparade spel gick inte att läsa, så du börjar ett nytt spel.',
     'toast.sluiceRepaired': '🔧 Något var fel med din vaskränna. Det trasiga är borttaget, men resten av ditt spel finns kvar.',
+    'toast.sluiceNewer': '🔧 Din vaskränna kommer från en nyare version av spelet. Den finns kvar, och efter en uppdatering kan du använda den igen.',
     'toast.saveFailed': '⚠️ Det går inte att spara. Du kan spela vidare, men dina framsteg sparas inte.',
 
     'cat.1': 'Mjau! 🐾', 'cat.2': 'Kanelbulle spinner nöjt.', 'cat.3': 'Kanelbulle tittar på en fjäril.', 'cat.4': 'Kanelbulle vill ha en bit fisk.', 'cat.5': 'Kanelbulle stångar dig kärleksfullt.',
@@ -526,7 +528,7 @@ const S = {
     'note.8': 'Du har sovit gott. Bäcken porlar redan utanför.',
     'note.9': 'Det ligger en lapp från guldsmeden: "Titta gärna in, jag har kaffe."',
 
-    'sluice.name': 'Vaskränna', 'sluice.owned': 'I din ägo', 'sluice.pan': 'Vaskpanna',
+    'sluice.name': 'Vaskränna', 'sluice.owned': 'I din ägo', 'sluice.afterUpdate': 'Efter en uppdatering', 'sluice.pan': 'Vaskpanna',
     'sluice.desc': 'Vaskar en hel hink grus i rinnande vatten. Skopan och uppsamlingshinken ingår.',
     'sluice.tools': 'Verktyg vid bäcken', 'sluice.concentrate': 'Koncentrat', 'sluice.blacksand': 'Svart sand',
     'sluice.none': 'Inget koncentrat än. Det får du från vaskrännan.',
@@ -640,6 +642,7 @@ const S = {
     'toast.allDone': '🎉 All the furniture is in your cabin. What a home!',
     'toast.saveUnreadable': '⚠️ Your saved game couldn’t be read, so you’re starting a new one.',
     'toast.sluiceRepaired': '🔧 Something was wrong with your sluice box. The broken part was removed, but the rest of your game is still here.',
+    'toast.sluiceNewer': '🔧 Your sluice box comes from a newer version of the game. It is kept safe, and after an update you can use it again.',
     'toast.saveFailed': '⚠️ Saving isn’t working. You can keep playing, but your progress won’t be saved.',
 
     'cat.1': 'Meow! 🐾', 'cat.2': 'Kanelbulle purrs happily.', 'cat.3': 'Kanelbulle watches a butterfly.', 'cat.4': 'Kanelbulle wants a piece of fish.', 'cat.5': 'Kanelbulle gives you a head bump.',
@@ -813,7 +816,7 @@ const S = {
     'note.8': 'You slept well. The stream is already babbling outside.',
     'note.9': 'There’s a note from the goldsmith: "Drop by any time, I have coffee."',
 
-    'sluice.name': 'Sluice box', 'sluice.owned': 'Owned', 'sluice.pan': 'Gold pan',
+    'sluice.name': 'Sluice box', 'sluice.owned': 'Owned', 'sluice.afterUpdate': 'After an update', 'sluice.pan': 'Gold pan',
     'sluice.desc': 'Washes a whole bucket of gravel in running water. The scoop and the catch bucket are included.',
     'sluice.tools': 'Tools at the stream', 'sluice.concentrate': 'Concentrate', 'sluice.blacksand': 'Black sand',
     'sluice.none': 'No concentrate yet. You get it from the sluice box.',

@@ -58,7 +58,8 @@ function load() {
   try { raw = storage.getItem(SAVE_KEY); } catch { /* geen opslag beschikbaar */ }
   const { state: loaded, problems } = readSave(raw, fresh);
   if (raw && problems.includes('unreadable')) notify('toast.saveUnreadable');
-  if (problems.some((p) => p !== 'unreadable')) notify('toast.sluiceRepaired');
+  if (problems.includes('newer')) notify('toast.sluiceNewer');
+  if (problems.some((p) => p !== 'unreadable' && p !== 'newer')) notify('toast.sluiceRepaired');
   keepOld = !keepCopy(storage, BROKEN_KEY, raw, problems);
   if (keepOld) saveFailed();
   return loaded;
@@ -781,7 +782,7 @@ function djurBody() {
 
 function sluiceRow() {
   const price = sluicePrice();
-  return `<li class="row" id="sluice-row">${sluiceIcon()}<div class="grow"><b>${t('sluice.name')}</b>${svTag('vaskränna')}<small>${t('sluice.desc')}</small></div>${state.sluice.owned ? `<span class="tag">${t('sluice.owned')}</span>`
+  return `<li class="row" id="sluice-row">${sluiceIcon()}<div class="grow"><b>${t('sluice.name')}</b>${svTag('vaskränna')}<small>${t('sluice.desc')}</small></div>${state.sluice.owned || state.sluice.newer ? `<span class="tag">${t(state.sluice.owned ? 'sluice.owned' : 'sluice.afterUpdate')}</span>`
     : `<button class="btn small ${state.kr >= price ? 'primary' : ''}" data-buysluice ${state.kr < price ? 'disabled' : ''}>${kr(price)}</button>`}</li>`;
 }
 
@@ -825,7 +826,7 @@ $('#s-dorp').addEventListener('click', (e) => {
       if (d.buypan === 'xp' && !state.tools.includes('xpsieve')) { state.tools.push('xpsieve'); setTimeout(() => toast(t('toast.xpSieve')), 900); }
     }
   } else if ('buysluice' in d) {
-    if (!state.sluice.owned && pay(sluicePrice())) {
+    if (!state.sluice.owned && !state.sluice.newer && pay(sluicePrice())) {
       state.sluice.owned = true;
       toast(t('toast.boughtTool', { name: t('sluice.name') }));
       audio.chime();

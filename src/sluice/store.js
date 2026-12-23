@@ -32,6 +32,7 @@ export function nextId(sluice, prefix) {
 
 /** Een kopie die geschikt is voor JSON en los staat van de goot zelf. */
 export function saveForm(sluice) {
+  if (sluice.newer) return JSON.parse(JSON.stringify(sluice.newer)); // uit een nieuwer spel: blijf eraf
   return JSON.parse(JSON.stringify({ ...sluice, session: sluice.session && serialize(sluice.session) }));
 }
 
@@ -269,17 +270,37 @@ const isKeyOf = (table, value) => typeof value === 'string' && Object.hasOwn(tab
 const isTally = (value) => value === undefined || (isObject(value) && Object.keys(value).every((type) => isKeyOf(FINDS, type)));
 const hasAll = (value, model, check) => isObject(value) && Object.keys(model).every((key) => check(value[key]));
 
-/** `seq` en de aantallen in de boekhouding horen hier niet bij: die worden hersteld. */
+// Verandert de vorm van de opgeslagen goot zo dat aanvullen niet genoeg is, verhoog dan SLUICE_VERSION en zet hier per
+// oude versie een functie bij die er de nieuwe vorm van maakt, bijvoorbeeld `1: (raw) => ({ ...raw, version: 2, ... })`.
+const MIGRATIONS = {
+  1: (raw) => raw,
+};
+const migrate = (raw) => (Object.hasOwn(MIGRATIONS, raw.version) ? MIGRATIONS[raw.version](raw) : raw);
+
+/**
+ * Een teller die er in deze stand nog niet was begint op nul, en wat dit spel niet kent valt weg. Van het bezit, de
+ * partijen en de boekhouding is er geen beginwaarde: ontbreken die, dan klopt de vorm niet.
+ */
+function withDefaults(raw) {
+  const { stats } = freshSluice();
+  if (raw.stats === undefined) return { ...raw, stats };
+  if (!isObject(raw.stats)) return raw;
+  return { ...raw, stats: Object.fromEntries(Object.keys(stats).map((key) => [key, raw.stats[key] ?? stats[key]])) };
+}
+
+/** `seq`, de vlaggen en de aantallen in de boekhouding horen hier niet bij: die worden hersteld. */
 function hasShape(raw) {
   const model = freshSluice();
   return raw.version === SLUICE_VERSION
-    && typeof raw.owned === 'boolean' && typeof raw.introSeen === 'boolean'
+    && typeof raw.owned === 'boolean'
     && Array.isArray(raw.batches)
     && hasAll(raw.ledger, model.ledger, isTally)
     && hasAll(raw.stats, model.stats, isCount);
 }
 
-const isFind = (find) => isObject(find) && Number.isInteger(find.id) && isKeyOf(FINDS, find.type) && Number.isInteger(find.count) && find.count >= 1;
+/** Alleen stof zit met meer tegelijk in een pakketje: iets anders neemt de goudpan niet aan. */
+const isFind = (find) => isObject(find) && Number.isInteger(find.id) && isKeyOf(FINDS, find.type)
+  && Number.isInteger(find.count) && find.count >= 1 && (find.count === 1 || isDust(find));
 
 const allDifferent = (values) => new Set(values).size === values.length;
 
@@ -328,17 +349,22 @@ function highestNumber({ session, batches, panLoad }) {
 /**
  * Maakt een bruikbare goot van opgeslagen gegevens: { sluice, problems }. Gooit nooit. Wat niet klopt valt weg en
  * staat in `problems`: 'session', 'batch', 'panLoad', of 'shape' als alleen het bezit van de goot te redden was.
+ * 'newer' is een stand uit een nieuwer spel dan dit: daar is niets aan hersteld. Hij blijft in `sluice.newer` staan,
+ * gaat zo weer mee bij het opslaan, en tot die tijd is er geen goot.
  */
-export function normalizeSluice(raw) {
+export function normalizeSluice(saved) {
   const sluice = freshSluice();
-  if (!isObject(raw)) return { sluice, problems: [] }; // een spelstand van voor de goot
+  if (!isObject(saved)) return { sluice, problems: [] }; // een spelstand van voor de goot
+  if (Number.isInteger(saved.version) && saved.version > SLUICE_VERSION) return { sluice: { ...sluice, newer: saved }, problems: ['newer'] };
+  const raw = withDefaults(migrate(saved));
   if (!hasShape(raw)) {
     if (typeof raw.owned === 'boolean') sluice.owned = raw.owned;
     return { sluice, problems: ['shape'] };
   }
   const problems = [];
-  const { owned, introSeen, ledger, stats } = raw;
-  Object.assign(sluice, { owned, introSeen, stats, hintsOff: raw.hintsOff === true, trayChecked: raw.trayChecked === true });
+  const { owned, ledger, stats } = raw;
+  Object.assign(sluice, { owned, stats });
+  for (const flag of ['introSeen', 'hintsOff', 'trayChecked']) sluice[flag] = raw[flag] === true;
   for (const key of Object.keys(sluice.ledger)) sluice.ledger[key] = cleanTally(ledger[key]);
   sluice.session = raw.session ? restore(raw.session) : null;
   if (raw.session && !sluice.session) problems.push('session');

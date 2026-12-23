@@ -43,15 +43,16 @@ export function readSave(text, fresh) {
 
 /**
  * Bewaart de oude tekst onder `key` als er bij het lezen iets hersteld is. Geeft of de spelstand daarna
- * overschreven mag worden: niet als er een kopie nodig was en die niet lukte.
+ * overschreven mag worden: niet als hij onleesbaar was en de kopie niet lukte. Na een kleinere reparatie wel, anders
+ * gaat door een volle opslag alles verloren wat je daarna nog doet.
  */
 export function keepCopy(storage, key, text, problems) {
-  if (!text || problems.length === 0) return true;
+  if (!text || problems.every((problem) => problem === 'newer')) return true; // aan een nieuwere goot is niets hersteld
   try {
     storage.setItem(key, text);
     return true;
   } catch {
-    return false;
+    return !problems.includes('unreadable');
   }
 }
 

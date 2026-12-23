@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ensurePets } from '../src/pets.js';
 import { LIGHTS } from '../src/data.js';
-import { freshSluice } from '../src/sluice/store.js';
+import { freshSluice, saveForm } from '../src/sluice/store.js';
 import { readSave, writeSave, keepCopy } from '../src/savegame.js';
 
 const fresh = () => ensurePets({
@@ -93,7 +93,24 @@ test('zonder problemen of zonder tekst is er niets te bewaren', () => {
   }
 });
 
-test('lukt de kopie niet, dan mag de spelstand niet overschreven worden', () => {
-  assert.equal(keepCopy(memory('kapot'), 'kapot', '{oud', ['unreadable']), false);
-  assert.equal(keepCopy(null, 'kapot', '{oud', ['shape']), false); // geblokkeerde opslag
+test('lukt de kopie niet, dan mag alleen een onleesbare spelstand niet overschreven worden', () => {
+  for (const storage of [memory('kapot'), null]) { // vol, of geblokkeerd
+    assert.equal(keepCopy(storage, 'kapot', '{oud', ['unreadable']), false);
+    for (const problem of ['shape', 'session', 'batch', 'panLoad']) assert.equal(keepCopy(storage, 'kapot', '{oud', [problem]), true, problem);
+  }
+});
+
+test('een goot uit een nieuwer spel gaat ongewijzigd mee, en de rest van het spel werkt', () => {
+  const sluice = { version: 2, owned: true, nieuw: { b: [1, 2], a: null } };
+  const { state, problems } = read({ kr: 4321, tool: 'sluice', sluice });
+  assert.deepEqual(problems, ['newer']);
+  assert.deepEqual([state.kr, state.tool, state.sluice.owned], [4321, 'pan', false]);
+  state.kr = 5;
+  const storage = memory();
+  writeSave(storage, 'sleutel', { ...state, sluice: saveForm(state.sluice) });
+  const stored = JSON.parse(storage.stored.sleutel);
+  assert.deepEqual([stored.kr, JSON.stringify(stored.sluice)], [5, JSON.stringify(sluice)]);
+  // er is niets hersteld: dan is er ook geen kopie nodig
+  assert.equal(keepCopy(storage, 'kapot', '{oud', problems), true);
+  assert.equal(storage.stored.kapot, undefined);
 });
