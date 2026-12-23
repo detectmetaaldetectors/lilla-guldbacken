@@ -359,7 +359,7 @@ export function createView2d(canvas) {
     stats: () => ({
       meanMs: cost.mean, lastMs: cost.last, frames: cost.frames, strong: budget === STRONG, particles: budget,
       lost: ctx.isContextLost?.() ?? false, grains: grainCounts(grains, budget),
-      water: { pooled: sense.pooled, climb: climbOf(sense.hShown), climbOfModel: climbOf(sense.h) },
+      water: { depths: Array.from(sense.hShown), climb: climbOf(sense.hShown), climbOfModel: climbOf(sense.h) },
     }),
   };
 }

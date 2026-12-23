@@ -18,15 +18,15 @@ function fakeContext() {
   });
 }
 
-/** Een canvas van 400 x 600 punten. `fire(type, x, y)` doet een vinger of muis na. */
-export function fakeCanvas() {
+/** Een canvas van 400 x 600 punten, of de maat die je opgeeft. `fire(type, x, y)` doet een vinger of muis na. */
+export function fakeCanvas(width = 400, height = 600) {
   const listeners = {};
   const ctx = fakeContext();
   return {
     width: 0,
     height: 0,
     getContext: () => ctx,
-    getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 600 }),
+    getBoundingClientRect: () => ({ left: 0, top: 0, width, height }),
     addEventListener: (type, listener) => { (listeners[type] ??= []).push(listener); },
     removeEventListener: (type, listener) => { listeners[type] = (listeners[type] ?? []).filter((known) => known !== listener); },
     listenerCount: () => Object.values(listeners).reduce((sum, list) => sum + list.length, 0),
