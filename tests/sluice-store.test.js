@@ -554,6 +554,61 @@ test('na het teruggeven is aan de partij niet te zien of er stof in zit', () => 
   }
 });
 
+test('een partij met alleen stof staat eerst gewoon als concentraat in de rugzak', () => {
+  const sluice = freshSluice();
+  playRound(sluice, 1);
+  const { concentrate, parts } = sluice.session;
+  // alsof alleen de mat gespoeld is: de rest ligt nog op een onderdeel
+  parts.channel.finds = concentrate.finds.filter((find) => !isDust(find));
+  concentrate.finds = concentrate.finds.filter(isDust);
+  concentrate.bulk = { ...noSand };
+  const stored = storeConcentrate(sluice);
+  const dust = viaJson(stored.finds);
+  assert.ok(dust.length > 0);
+  assert.equal(stored.status, 'ready');
+  assert.equal(reload(sluice).sluice.batches[0].status, 'ready');
+  const { ok, load } = startPanLoad(sluice, stored.id, PAN);
+  assert.deepEqual([ok, load.bulk, load.finds], [true, noSand, []]);
+  assert.deepEqual(finishPanLoad(sluice), { lost: {} });
+  assert.deepEqual([stored.status, stored.washed, stored.finds], ['blacksand', true, dust]);
+  assert.deepEqual(sluice.batches, [stored]);
+  assertSluiceConserved(sluice);
+});
+
+test('een status die niet bij de partij past wordt hersteld', () => {
+  const repairs = [
+    [blackSand('partij-1', { washed: false }), 'ready'],
+    [blackSand('partij-1', { status: 'ready' }), 'blacksand'],
+  ];
+  for (const [stored, status] of repairs) {
+    const { sluice, problems } = normalizeSluice({ ...freshSluice(), batches: [stored] });
+    assert.deepEqual([sluice.batches, problems], [[{ ...stored, status }], []]);
+  }
+});
+
+test('een partij die in de pan zit kan niet worden weggegooid', () => {
+  const big = { bulk: { ...noSand, light: 1500 }, finds: mixedFinds(10) };
+  const cases = [
+    [batch('partij-1', big), PAN, true],
+    [batch('partij-1', big), XP_PAN, true],
+    [batch('partij-1'), XP_PAN, false], // de hele partij ligt in de pan
+  ];
+  for (const [before, pan, stays] of cases) {
+    const sluice = sluiceWith(before, batch('partij-2'));
+    startPanLoad(sluice, 'partij-1', pan);
+    const during = viaJson(sluice);
+    assert.equal(dropBatch(sluice, 'partij-1'), null);
+    assert.deepEqual(viaJson(sluice), during);
+    assertSluiceConserved(sluice);
+    assert.deepEqual(dropBatch(sluice, 'partij-2'), { grain: 1, dust: 12 }); // een andere partij mag wel weg
+    finishPanLoad(sluice);
+    const dropped = dropBatch(sluice, 'partij-1');
+    assert.equal(Object.keys(dropped).length > 0, stays);
+    assert.deepEqual(sluice.batches, []);
+    assertSluiceConserved(sluice);
+  }
+});
+
 test('weggooien wordt geboekt', () => {
   const sluice = sluiceWith(batch('partij-1'), batch('partij-2'));
   assert.deepEqual(dropBatch(sluice, 'partij-1'), { grain: 1, dust: 12 });

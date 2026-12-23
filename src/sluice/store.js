@@ -43,9 +43,12 @@ const byId = (a, b) => a.id - b.id;
 const noBulk = () => Object.fromEntries(BULK.map((key) => [key, 0]));
 const hasNoBulk = (bulk) => BULK.every((key) => bulk[key] === 0);
 
-/** Is al het zand gewassen, dan is de partij zwart zand. Hoeveel het is en of er stof in zit, telt niet mee. */
+/**
+ * Heeft een gewone pan al het zand gewassen, dan is de partij zwart zand. Hoeveel het is en of er stof in zit, telt
+ * niet mee. Zonder gewone pan blijft het concentraat, ook als er alleen stof in zit: anders verraadt de naam dat.
+ */
 function updateStatus(batch) {
-  batch.status = hasNoBulk(batch.bulk) && batch.finds.every(isDust) ? 'blacksand' : 'ready';
+  batch.status = batch.washed && hasNoBulk(batch.bulk) && batch.finds.every(isDust) ? 'blacksand' : 'ready';
 }
 
 const batchOf = (sluice, id) => sluice.batches.find((batch) => batch.id === id);
@@ -93,15 +96,15 @@ export function storeConcentrate(sluice) {
   if (hasNoBulk(bulk) && finds.length === 0) return { empty: true };
   const used = batchOf(sluice, id) || sluice.panLoad?.batchId === id;
   const batch = { id: used ? nextId(sluice, 'partij') : id, loc, sessionId, bulk, finds, status: 'ready', blacksand: 0, washed: false };
-  updateStatus(batch);
   sluice.batches.push(batch);
   addCounts(sluice.ledger.taken, finds);
   sluice.stats.rounds++;
   return batch;
 }
 
-/** Gooit een partij uit de rugzak weg. Geeft wat er verloren ging, per soort. */
+/** Gooit een partij uit de rugzak weg. Geeft wat er verloren ging, per soort, of null als hij nog in de pan zit. */
 export function dropBatch(sluice, batchId) {
+  if (sluice.panLoad?.batchId === batchId) return null;
   const finds = batchOf(sluice, batchId)?.finds ?? [];
   removeBatch(sluice, batchId);
   return bookLost(sluice, finds);
