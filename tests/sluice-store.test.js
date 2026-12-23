@@ -6,7 +6,7 @@ import { COMPONENTS, SIDES } from '../src/sluice/cleanup.js';
 import { addCounts, countByType } from '../src/sluice/ledger.js';
 import {
   SLUICE_VERSION, freshSluice, normalizeSluice, saveForm, nextId, storeConcentrate, startPanLoad, claimFind, claimDust,
-  finishPanLoad, returnPanLoad, dropBatch, holdsFinds, discardSession, assertSluiceConserved,
+  finishPanLoad, returnPanLoad, dropBatch, holdsFinds, holdsMaterial, discardSession, assertSluiceConserved,
 } from '../src/sluice/store.js';
 import { siteFor, Z_DOWN } from '../tools/sluice-report.mjs';
 
@@ -51,7 +51,7 @@ const blackSand = (id, change = {}) => batch(id, {
 test('een lege goot heeft de afgesproken vorm', () => {
   assert.equal(SLUICE_VERSION, 1);
   assert.deepEqual(freshSluice(), {
-    version: 1, owned: false, session: null, batches: [], panLoad: null, seq: 0, introSeen: false,
+    version: 1, owned: false, session: null, batches: [], panLoad: null, seq: 0, introSeen: false, hintsOff: false,
     ledger: { taken: {}, claimed: {}, lost: {} }, stats: { rounds: 0, rawPans: 0, concentratePans: 0 },
   });
 });
@@ -227,6 +227,15 @@ test('na een reparatie klopt de boekhouding weer', () => {
   const third = normalizeSluice({ ...freshSluice(), ledger: { taken: { grain: -3, dust: 'x' } } });
   assert.deepEqual([third.sluice.ledger, third.problems], [freshSluice().ledger, []]);
   assertSluiceConserved(third.sluice);
+});
+
+test('de keuze voor de aanwijzingen blijft bewaard, en ontbreekt zonder bezwaar in een oudere stand', () => {
+  assert.equal(reload({ ...freshSluice(), hintsOff: true }).sluice.hintsOff, true);
+  const { hintsOff, ...older } = freshSluice();
+  assert.equal(hintsOff, false);
+  const { sluice, problems } = normalizeSluice({ ...older, owned: true });
+  assert.deepEqual([sluice.hintsOff, sluice.owned, problems], [false, true, []]);
+  assert.equal(normalizeSluice({ ...freshSluice(), hintsOff: 'ja' }).sluice.hintsOff, false);
 });
 
 test('dubbele nummers en een onbekende status vallen weg', () => {
@@ -690,6 +699,49 @@ test('drie rondes met van alles door elkaar blijven kloppen', () => {
   check();
   assert.equal(sluice.stats.rounds, 3);
   assert.ok(Object.keys(sluice.ledger.claimed).length > 0);
+});
+
+test('een goot waar nog zand in ligt is niet leeg', () => {
+  const sluice = freshSluice();
+  assert.equal(holdsMaterial(sluice), false);
+  sluice.session = feedingSession();
+  assert.equal(holdsMaterial(sluice), true);
+
+  const done = freshSluice();
+  playRound(done, 1);
+  assert.equal(holdsMaterial(done), true); // het concentraat staat nog klaar
+  storeConcentrate(done);
+  assert.ok(done.session.bed.tailings.light > 0 && done.session.rejects.gravel > 0);
+  assert.equal(holdsMaterial(done), false); // de hoop bij de uitloop en de uitgezeefde stenen tellen niet mee
+});
+
+test('elke plek waar zand kan liggen telt mee, ook zonder vondsten', () => {
+  const places = {
+    emmer: (s) => { s.batch = { bulk: { light: 0, heavy: 0, gravel: 1, clay: 0 }, finds: [] }; },
+    schep: (s) => { s.scoop = { bulk: { light: 1, heavy: 0, gravel: 0, clay: 0 }, finds: [] }; },
+    goot: (s) => { s.bed.cells[3].clay = 1; },
+    vak: (s) => { s.bed.pockets[2].heavy = 1; },
+    opvangemmer: (s) => { s.catchBucket.bulk.light = 1; },
+    onderdeel: (s) => { s.parts.mat.bulk.heavy = 1; },
+    concentraat: (s) => { s.concentrate = { bulk: { light: 1, heavy: 0, gravel: 0, clay: 0 }, finds: [] }; },
+    zeefbak: (s) => { s.rejects.finds.push({ id: 1, type: 'nugget', count: 1 }); },
+  };
+  for (const [name, put] of Object.entries(places)) {
+    const session = createSession({ id: 'sessie-1', loc: 'adelfors', seed: 7 });
+    const sluice = { ...freshSluice(), session };
+    assert.equal(holdsMaterial(sluice), false, name);
+    put(session);
+    assert.equal(holdsMaterial(sluice), true, name);
+    assert.equal(holdsFinds(sluice), name === 'zeefbak', name);
+  }
+});
+
+test('een goot met alleen zand leegkiepen boekt niets', () => {
+  const sluice = { ...freshSluice(), session: createSession({ id: 'sessie-1', loc: 'adelfors', seed: 7 }) };
+  sluice.session.bed.pockets[2].heavy = 5;
+  assert.deepEqual(discardSession(sluice), {});
+  assert.deepEqual([sluice.session, sluice.ledger], [null, freshSluice().ledger]);
+  assertSluiceConserved(sluice);
 });
 
 test('de controle ziet een vondst die kwijt of dubbel is', () => {

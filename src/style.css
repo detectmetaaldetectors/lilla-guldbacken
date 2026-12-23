@@ -887,3 +887,35 @@ body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none
 .batch-btns { display: grid; gap: 6px; flex-shrink: 0; }
 .batch-btns .btn, #sluice-row .btn { min-height: 44px; }
 .not-saved { margin: 0; padding: 10px 12px; border-radius: var(--radius); background: #f1d4cf; color: #8a1f17; font-size: 14px; font-weight: 800; }
+
+/* ---- goudwasgoot bij de beek ---- */
+.pan-wrap[hidden], .sluice-wrap[hidden] { display: none; }
+.sluice-wrap { flex: 1; min-height: 150px; position: relative; padding: 8px 10px 0; }
+/* de tekening telt niet mee voor de hoogte: anders duwt hij de knoppen weg als hij van maat verandert */
+.sluice-canvas { position: absolute; left: 10px; top: 8px; width: calc(100% - 20px); height: calc(100% - 8px); display: block; border-radius: 18px; }
+.btn.mini.touch { min-height: 44px; padding: 6px 16px; }
+.meters.three { grid-template-columns: 1fr 1fr 1fr; }
+.sluice-hint { margin: 0 0 8px; min-height: 2.6em; font-size: 13px; font-weight: 700; line-height: 1.3; color: var(--cream); }
+.sluice-ui { display: grid; gap: 8px; }
+.sluice-ui .btn { min-height: 46px; padding: 8px 10px; font-size: 15px; line-height: 1.15; }
+.sluice-ui .btn.wide, .sluice-ui .btn.gap { margin-top: 0; }
+.sluice-ui .btn.big { font-size: 17px; }
+.sluice-ui .btn small { display: block; font-size: 12px; font-weight: 700; opacity: .8; }
+.sluice-ui .btn.toggle.on { background: var(--gold); color: #3a2a08; }
+.sluice-ui .btn.waiting { visibility: hidden; }
+.sluice-ui .btn.hold { touch-action: none; }
+.sluice-list { display: grid; gap: 8px; }
+.sluice-list .btn { text-align: left; padding: 10px 14px; }
+.sluice-row { display: grid; grid-template-columns: 74px 1fr 1fr; align-items: center; gap: 8px; }
+.sluice-row > span { font-size: 14px; font-weight: 800; color: var(--cream); }
+.sluice-row.level-row { grid-template-columns: 1fr 1.2fr 1fr; }
+.level { position: relative; height: 26px; border-radius: 999px; background: #c9d66b; box-shadow: inset 0 0 0 3px #6b5a2c; overflow: hidden; }
+.level::before { content: ""; position: absolute; inset: 0 calc(50% - 15px); border: solid #4b5320; border-width: 0 2px; }
+.level i { position: absolute; left: var(--bubble, 50%); top: 5px; width: 22px; height: 16px; margin-left: -11px; border-radius: 50%; background: rgba(255, 255, 255, .85); transition: left .25s; }
+.pour-steps { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; list-style: none; margin: 0; padding: 0; }
+.pour-steps li { text-align: center; font-size: 11px; font-weight: 800; padding: 3px; border-radius: 8px; background: rgba(0, 0, 0, .18); color: rgba(246, 239, 226, .7); }
+.pour-steps li.on { background: var(--gold); color: #3a2a08; }
+.tilt-row { display: grid; grid-template-columns: 56px 1fr 56px; align-items: center; gap: 8px; }
+.tilt-row input { width: 100%; height: 44px; margin: 0; accent-color: var(--gold); touch-action: none; }
+.sluice-intro { margin: 0; padding-left: 22px; font-size: 15px; line-height: 1.45; }
+.sluice-intro li { margin: 6px 0; }

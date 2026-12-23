@@ -5,6 +5,8 @@ import { bedState, mobility } from './sediment.js';
 
 const H = SLUICE.hints;
 
+const HINTING = ['adjusting', 'preparing', 'feeding', 'rinsing', 'lifting']; // hier valt er nog iets bij te sturen
+
 const share = (value) => Math.min(1, Math.max(0, value));
 const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
 const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]; // bij 9 vakken het middelste
@@ -22,6 +24,7 @@ function moving(bed, field) {
 
 /** De belangrijkste aanwijzing van dit moment, of null. */
 function hintFor(session, field, { load, outletBlock }) {
+  if (!HINTING.includes(session.phase)) return null;
   if (session.phase === 'lifting') return 'lift';
   if (field?.dry) return 'dry';
   if (outletBlock > H.outlet) return 'outlet';

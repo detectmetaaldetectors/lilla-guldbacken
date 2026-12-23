@@ -3,7 +3,7 @@ import '@fontsource/nunito/latin-800.css';
 import './style.css';
 import { helpHtml, helpLabel } from './help.js';
 import { FINDS, FIND_ORDER, LOCATIONS, LOCATION_ORDER, PANS, PAN_ORDER, TOOLS, LIGHTS, LIGHT_ORDER, SUPPLIES, CHARGE_PANS, UV_DAY_COST, FURNITURE, MORNING_NOTE_COUNT, goldRate, priceOf, sluicePrice } from './data.js';
-import { Pan } from './pan.js';
+import { Pan, LARGE } from './pan.js';
 import { rollQuality, qArr, valueOf, visit, LOPPIS_FINDS, STALL_SLOTS, MODES } from './loppis.js';
 import { PET_ITEMS, PET_SHOP, PETS, MYS_MAX, ensurePets, adopt, buy as buyPetItem, owns, petNow, giveSnack, nightly, mood, mysPoints, dogFindChance, rescueNugget } from './pets.js';
 import { locationScene, villageScene, roomScene, findIcon, sluiceIcon, nightAmount } from './scenes.js';
@@ -14,7 +14,8 @@ import { titleScene, preloadTitleScene, syncTitleFrame } from './titlescene.js';
 import { startTitleFx } from './titlefx.js';
 import * as audio from './audio.js';
 import { readSave, writeSave, keepCopy } from './savegame.js';
-import { freshSluice, saveForm, startPanLoad, claimFind, claimDust, finishPanLoad, returnPanLoad, dropBatch, holdsFinds, discardSession } from './sluice/store.js';
+import { freshSluice, saveForm, startPanLoad, claimFind, claimDust, finishPanLoad, returnPanLoad, dropBatch, holdsMaterial, discardSession } from './sluice/store.js';
+import { mountSluice } from './sluice/ui.js';
 import { BULK, PAN_UNITS } from './sluice/config.js';
 import { t, LANGS, getLang, setLang, locale, onLangChange, applyDocument, hasSavedLang } from './i18n.js';
 
@@ -65,6 +66,7 @@ function load() {
 function save() {
   if (resetting || keepOld) return;
   if (!writeSave(getStorage(), SAVE_KEY, { ...state, sluice: saveForm(state.sluice) }).ok) saveFailed();
+  else storageBroken = false; // er is weer plek: de volgende keer dat het misgaat, hoor je het opnieuw
 }
 /** De opslag van de browser, of null als die geblokkeerd is. */
 function getStorage() {
@@ -120,6 +122,7 @@ app.innerHTML = `
     <section class="screen" id="s-beek">
       <div class="scene" id="beek-scene"></div>
       <div class="pan-wrap"><canvas id="pan-gl" aria-hidden="true" hidden></canvas><canvas id="pan"></canvas><button class="water-btn" id="b-water" hidden><span aria-hidden="true">💧</span></button></div>
+      <div class="sluice-wrap" id="sluice" hidden></div>
       <div class="controls" id="controls"></div>
     </section>
     <section class="screen" id="s-dorp" hidden></section>
@@ -325,17 +328,32 @@ function setTool(tool) {
 }
 function panConcentrate(batchId) {
   if (pan.phase !== 'empty') { toast(t('toast.panBusy')); return; }
-  const capacity = Math.round(PAN_UNITS * (state.large.includes(state.pan) ? 1.5 : 1));
+  const capacity = Math.round(PAN_UNITS * (state.large.includes(state.pan) ? LARGE.volume : 1));
   const { ok, load, reason } = startPanLoad(state.sluice, batchId, { capacity, zones: !!PANS[state.pan].zones });
   if (!ok) {
-    if (reason === 'blacksand') toast(t('sluice.xpOnly'));
+    toast(t({ blacksand: 'sluice.xpOnly', busy: 'toast.panBusy' }[reason] ?? 'toast.batchGone'));
     return;
   }
   if (state.motion) enableMotion(true);
   state.tool = 'pan';
   show('beek'); // eerst in beeld: de pan heeft zijn maat nodig om gevuld te worden
-  if (!pan.loadConcentrate(load)) returnPanLoad(state.sluice);
+  if (!pan.loadConcentrate(load)) { returnPanLoad(state.sluice); toast(t('toast.panLoadFailed')); }
   save();
+}
+
+const sluice = mountSluice({
+  root: $('#sluice'), controls: $('#controls'), getState: () => state, save, toast, modal, t, useLamp,
+  advanceTime: (dt) => { advanceTime(dt); renderTop(); renderBeekScene(); },
+  onLeave: () => { setTool('pan'); show('beek'); },
+});
+/** Zet het gekozen gereedschap in beeld en laat alleen de lus daarvan lopen, en alleen als je bij de beek bent. */
+function syncTool() {
+  const useSluice = state.tool === 'sluice';
+  const here = tab === 'beek' && !document.hidden;
+  $('.pan-wrap').hidden = useSluice;
+  $('#sluice').hidden = !useSluice;
+  if (here && !useSluice) pan.start(); else pan.stop();
+  if (here && useSluice && playing) sluice.start(); else sluice.stop(); // achter het beginscherm staat het water stil
 }
 
 function holdButton(b, prop) {
@@ -355,6 +373,7 @@ function stepIndex(st) {
 }
 
 function renderControls() {
+  if (state.tool === 'sluice') { sluice.render(); return; }
   const c = $('#controls');
   const st = pan.phase;
   pan.holdShake = pan.holdTilt = pan.holdSieve = pan.holdKnead = false;
@@ -366,7 +385,9 @@ function renderControls() {
     const late = state.t >= 0.9;
     c.innerHTML = `<button class="btn ${late ? '' : 'primary'} big" id="b-scoop">${t('ctl.scoop')}</button>
       ${late ? `<button class="btn primary big gap" id="b-home">${t('ctl.sleepNow')}</button>` : ''}
-      <div class="sub-row">${motion}${lampButton()}</div>`;
+      <div class="sub-row">${motion}${lampButton()}</div>
+      ${state.sluice.owned ? `<div class="sub-row"><button class="btn mini touch" id="b-usesluice">${t('sluice.use')}</button></div>` : ''}`;
+    const us = $('#b-usesluice'); if (us) us.onclick = () => { setTool('sluice'); show('beek'); };
     $('#b-scoop').onclick = doScoop;
     const lb = $('#b-lamp'); if (lb) lb.onclick = cycleLamp;
     if (late) $('#b-home').onclick = () => show('stuga');
@@ -465,6 +486,7 @@ let shakeAvg = 0;
 // Tik-gevoeligheid: hoe hard een schokje moet zijn om als tik te tellen (m/s²). Instelbaar in de rugzak.
 const TAP_LEVEL = { low: 9, mid: 6, high: 4 };
 function onMotion(e) {
+  if (state.tool !== 'pan') return;
   const a = e.acceleration;
   let x; let y; let z;
   if (a && a.x != null) { x = a.x; y = a.y; z = a.z; } else {
@@ -489,7 +511,7 @@ function onMotion(e) {
   if (mag > 3) pan.sensorShake = (pan.sensorShake || 0) + Math.min(0.5, (mag - 3) * 0.04);
 }
 function onOrient(e) {
-  if (e.beta == null) return;
+  if (e.beta == null || state.tool !== 'pan') return;
   // links/rechts kantelen (rond de lange as van de telefoon) voor de laatste stap
   if (e.gamma != null) { const g = Math.abs(e.gamma) < 5 ? 0 : e.gamma; pan.sensorSide = Math.max(-1, Math.min(1, g / 30)); }
   if (baseBeta === null) baseBeta = e.beta;
@@ -559,10 +581,15 @@ function buyTicket(k) {
 function packUp(go) {
   // pas als de reis echt doorgaat, gaat het concentraat uit de pan terug in de rugzak
   const leave = () => {
-    if (returnPanLoad(state.sluice)) { pan.abandon(); renderControls(); toast(t('toast.panReturned')); }
+    const batchId = state.sluice.panLoad?.batchId;
+    if (returnPanLoad(state.sluice)) {
+      pan.abandon();
+      renderControls();
+      if (state.sluice.batches.some((batch) => batch.id === batchId)) toast(t('toast.panReturned')); // was alles al opgeraapt, dan is hij op
+    }
     go();
   };
-  if (!holdsFinds(state.sluice)) { state.sluice.session = null; leave(); return; }
+  if (!holdsMaterial(state.sluice)) { state.sluice.session = null; leave(); return; }
   modal(`<h2>${t('pack.title')}</h2><p>${t('pack.text')}</p>
     <button class="btn primary wide" id="b-tosluice" data-close>${t('pack.toSluice')}</button>
     <button class="btn wide" data-close>${t('pack.back')}</button>
@@ -638,7 +665,8 @@ function show(name) {
     b.setAttribute('aria-current', b.dataset.tab === name ? 'page' : 'false');
   });
   for (const s of ['beek', 'dorp', 'stuga', 'rugzak']) $(`#s-${s}`).hidden = s !== name;
-  if (name === 'beek') { pan.resize(); pan.start(); renderControls(); } else pan.stop();
+  syncTool();
+  if (name === 'beek') { if (state.tool === 'pan') pan.resize(); renderControls(); }
   if (name === 'dorp') renderDorp();
   if (name === 'stuga') renderStuga(); else stopPetRoom();
   if (name === 'rugzak') renderRugzak();
@@ -1096,7 +1124,8 @@ function sluiceBag() {
   const listed = gone ? [...batches, { id: panLoad.batchId, loc: panLoad.loc, status: panLoad.from === 'blacksand' ? 'blacksand' : 'ready' }] : batches;
   return `<h3>${t('sluice.tools')}</h3><div class="two">${tools}</div>
     <h3>${t('sluice.concentrate')}</h3>
-    ${listed.length ? `<ul class="list">${listed.map((b) => batchRow(b, b.id === panLoad?.batchId)).join('')}</ul>` : `<p class="muted">${t('sluice.none')}</p>`}`;
+    ${listed.length ? `<ul class="list">${listed.map((b) => batchRow(b, b.id === panLoad?.batchId)).join('')}</ul>` : `<p class="muted">${t('sluice.none')}</p>`}
+    <button class="btn wide" data-hints aria-pressed="${!state.sluice.hintsOff}">${t(state.sluice.hintsOff ? 'sluice.hintsOff' : 'sluice.hintsOn')}</button>`;
 }
 function batchRow(batch, inPan) {
   const black = batch.status === 'blacksand';
@@ -1111,6 +1140,7 @@ function bagClick(e) {
   const d = e.target.closest('button')?.dataset;
   if (!d) return;
   if (d.tool) { audio.unlock(); setTool(d.tool); renderRugzak(); }
+  else if ('hints' in d) { state.sluice.hintsOff = !state.sluice.hintsOff; save(); renderRugzak(); }
   else if (d.topan) { audio.unlock(); panConcentrate(d.topan); }
   else if (d.drop) askDrop(d.drop);
 }
@@ -1276,6 +1306,7 @@ function renderTitle() {
         <p class="sign">${t('letter.sign')}</p></div>
         <button class="btn primary wide" data-close>${t('letter.go')}</button>`);
     }
+    syncTool();
   };
 }
 
@@ -1329,11 +1360,13 @@ renderTop();
 renderBeekScene();
 renderControls();
 renderTitle();
-pan.start();
+syncTool();
 apply3d();
-if (import.meta.env.DEV) window.__game = { pan, get state() { return state; }, show, spawn: sceneLifeSpawn, cover: sceneLifeCover, setTime(v) { state.t = v; renderBeekScene(); } };
+if (import.meta.env.DEV) window.__game = { pan, sluice: sluice.debug, get state() { return state; }, show, spawn: sceneLifeSpawn, cover: sceneLifeCover, setTime(v) { state.t = v; renderBeekScene(); } };
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { pan.stop(); save(); } else if (tab === 'beek') pan.start();
+  syncTool();
+  if (document.hidden) save();
 });
-window.addEventListener('pagehide', save);
+window.addEventListener('pagehide', () => { sluice.stop(); save(); });
+window.addEventListener('pageshow', (e) => { if (e.persisted) syncTool(); }); // terug uit het geheugen van de browser

@@ -692,6 +692,8 @@ export function restore(data) {
 
 /** Zou `apply` deze opdracht nu aannemen? Probeert het op een kopie, dus de sessie zelf verandert nooit. */
 export function canApply(session, command) {
-  const { ok, reason } = apply(restore(serialize(session)), command);
+  const trial = restore(serialize(session));
+  if (!trial) return { ok: false, reason: 'De goot is niet te kopiëren.' };
+  const { ok, reason } = apply(trial, command);
   return { ok, reason };
 }

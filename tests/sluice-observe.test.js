@@ -81,6 +81,19 @@ test('bij het tillen gaat de aanwijzing over het tillen', () => {
   assert.equal(observe(s, peekFlow(s)).hint, 'lift');
 });
 
+test('alleen bij stromend water en bij het tillen is er een aanwijzing', () => {
+  const { s: played60, field } = after60({ roll: 5 });
+  const s = restore(serialize(played60));
+  for (const pocket of s.bed.pockets) pocket.light = SLUICE.pockets.capacity; // dichtgepakt en scheef
+  for (const phase of ['adjusting', 'preparing', 'feeding', 'rinsing', 'lifting']) {
+    assert.ok(observe({ ...s, phase }, field).hint, phase);
+  }
+  for (const phase of ['placing', 'cleanup', 'concentrateReady', 'idle']) {
+    assert.equal(observe({ ...s, phase }, field).hint, null, phase);
+    assert.equal(observe({ ...s, phase }, null).hint, null, phase);
+  }
+});
+
 // ---- meters ----
 
 test('alle meters blijven tussen 0 en 1', () => {
@@ -179,6 +192,15 @@ test('canApply verandert niets en zegt hetzelfde als apply', () => {
     }
   }
   assert.ok(accepted.size >= 12, [...accepted].join(', '));
+});
+
+test('canApply weigert netjes als er geen kopie te maken is', () => {
+  const s = createSession({ id: 'a', loc: 'adelfors', seed: 1 });
+  s.lastFindId = 5; // vijf vondsten die nergens zijn
+  assert.equal(restore(serialize(s)), null);
+  const { ok, reason } = canApply(s, { type: 'place', site: siteOf('adelfors', 'midden') });
+  assert.equal(ok, false);
+  assert.equal(typeof reason, 'string');
 });
 
 // ---- werkplekken ----

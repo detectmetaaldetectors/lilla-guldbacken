@@ -18,7 +18,7 @@ const ARMS = {
 };
 const SMALL_RATIO = 170 / 278; // kleine pan t.o.v. de grote
 // Grote pan: meer grind per pan, dus meer van alles; zeven en wassen duren wat langer.
-const LARGE = { volume: 1.5, sieveSpeed: 0.75, washSpeed: 0.85, shakeSpeed: 0.8 };
+export const LARGE = { volume: 1.5, sieveSpeed: 0.75, washSpeed: 0.85, shakeSpeed: 0.8 };
 const RAW_SAND = 330; // korrels licht zand in een gewone schep
 const RAW_DUST = 30; // stof in een gewone schep, ongeveer
 // Concentraat uit de goot: zoveel zie je in de pan per korrel uit de goot. Een gewone pan toont 330 korrels licht

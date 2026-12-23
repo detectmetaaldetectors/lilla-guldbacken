@@ -3,7 +3,7 @@
 import { FINDS, LOCATIONS } from '../data.js';
 import { BULK } from './config.js';
 import { apply, placesOf, serialize, restore } from './session.js';
-import { takePortion } from './cleanup.js';
+import { COMPONENTS, takePortion } from './cleanup.js';
 import { countByType, addCounts } from './ledger.js';
 
 export const SLUICE_VERSION = 1;
@@ -18,6 +18,7 @@ export function freshSluice() {
     panLoad: null, // de portie die nu in de goudpan ligt
     seq: 0, // laatst uitgedeelde nummer
     introSeen: false,
+    hintsOff: false, // de speler wil geen aanwijzingen bij de goot
     ledger: { taken: {}, claimed: {}, lost: {} }, // aantallen per soort: uit de goot, opgeraapt, verloren
     stats: { rounds: 0, rawPans: 0, concentratePans: 0 },
   };
@@ -228,6 +229,19 @@ export function holdsFinds(sluice) {
   return findsAtBox(sluice.session).length > 0;
 }
 
+/**
+ * Ligt er nog een vondst of een korrel zand bij de goot? De hoop bij de uitloop telt niet mee, en de uitgezeefde
+ * stenen in de zeefbak ook niet: die zijn nagekeken en gaan nooit meer mee.
+ */
+export function holdsMaterial(sluice) {
+  if (holdsFinds(sluice)) return true;
+  const { session } = sluice;
+  if (!session) return false;
+  const { batch, scoop, bed, catchBucket, concentrate, parts } = session;
+  const stores = [batch, scoop, catchBucket, concentrate, ...COMPONENTS.map((component) => parts[component])];
+  return [...bed.cells, ...bed.pockets, ...stores.map((store) => store?.bulk)].some((grains) => BULK.some((key) => grains?.[key] > 0));
+}
+
 /** Kiept de goot leeg en pakt hem in. Geeft wat er verloren ging, per soort. */
 export function discardSession(sluice) {
   const finds = findsAtBox(sluice.session);
@@ -314,7 +328,7 @@ export function normalizeSluice(raw) {
   }
   const problems = [];
   const { owned, introSeen, ledger, stats } = raw;
-  Object.assign(sluice, { owned, introSeen, stats });
+  Object.assign(sluice, { owned, introSeen, stats, hintsOff: raw.hintsOff === true });
   for (const key of Object.keys(sluice.ledger)) sluice.ledger[key] = cleanTally(ledger[key]);
   sluice.session = raw.session ? restore(raw.session) : null;
   if (raw.session && !sluice.session) problems.push('session');
