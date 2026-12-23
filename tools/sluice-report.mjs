@@ -16,7 +16,7 @@ const COARSE_GOLD = ['grain', 'flake', 'picker', 'nugget'];
 const DUST = ['dust'];
 
 // zo hoort het; elk scenario verandert er één ding aan
-const GOOD = {
+export const GOOD = {
   pitch: 5, // helling in graden
   zUp: -0.03, roll: 0, divert: 0,
   prepare: true, // nat maken en de klei breken
@@ -26,7 +26,7 @@ const GOOD = {
   lift: { tilt: 0, overBucket: true, seconds: 2 },
 };
 
-const SCENARIOS = {
+export const SCENARIOS = {
   'goed afgesteld': {},
   'te vlak': { pitch: 2 },
   'te steil': { pitch: 10 },
@@ -65,12 +65,18 @@ export function siteFor({ pitch, zUp }) {
   return { depth: 0.12, speed: 0.6, drop };
 }
 
-/** Speelt één hele ronde en geeft de kolommen van het rapport. */
-function playRound(way, seed, pans) {
-  const site = siteFor(way);
-  const s = createSession({ id: 'rapport', loc: LOC, seed, site });
+/** Zoveel korrels liggen er aan het begin al bij de uitloop. */
+const pileOf = (way) => Math.round(way.pile * SLUICE.tuning.sediment.tailingsFull);
+
+/**
+ * Een ronde tot en met het begin van het voeren. `way` mag ook een eigen `loc`, `site` en `zDown` hebben;
+ * zonder eigen werkplek past het verval bij de helling.
+ */
+export function startRound(way, seed, pans) {
+  const { loc = LOC, site = siteFor(way), zDown = Z_DOWN } = way;
+  const s = createSession({ id: 'rapport', loc, seed, site });
   must(s, { type: 'place', site });
-  must(s, { type: 'setHeights', zUp: way.zUp, zDown: Z_DOWN });
+  must(s, { type: 'setHeights', zUp: way.zUp, zDown });
   must(s, { type: 'setRoll', roll: way.roll });
   must(s, { type: 'setDivert', divert: way.divert });
   must(s, { type: 'setBallast', on: true });
@@ -82,25 +88,30 @@ function playRound(way, seed, pans) {
     for (let i = 0; i < SLUICE.batch.breakTimes; i++) must(s, { type: 'breakClay' });
   }
   must(s, { type: 'classify', sieve: way.sieve });
-  const sandFed = s.batch.bulk.light;
 
   // De enige ingreep buiten de opdrachten om: een hoop zand die er van eerder werk al lag.
-  const pile = Math.round(way.pile * SLUICE.tuning.sediment.tailingsFull);
-  s.bed.tailings.light += pile;
+  s.bed.tailings.light += pileOf(way);
+  must(s, { type: 'startFeeding' });
+  return s;
+}
+
+/** Speelt één hele ronde en geeft de kolommen van het rapport. */
+export function playRound(way, seed, pans) {
+  const s = startRound(way, seed, pans);
+  const sandFed = s.batch.bulk.light;
 
   let peakFill = 0;
   const step = () => {
     tick(s);
     peakFill = Math.max(peakFill, mean(bedState(s.bed).fill));
   };
-  must(s, { type: 'startFeeding' });
   while (apply(s, { type: 'scoop' }).ok) { // tot de emmer leeg is
     must(s, { type: 'pour', rate: way.rate });
     while (s.scoop) step();
   }
   must(s, { type: 'stopFeeding' });
   for (let i = 0; i < Math.round(RINSE_SECONDS / SLUICE.TICK); i++) step();
-  const sandOut = s.bed.tailings.light + s.bed.tailingsCleared.light - pile;
+  const sandOut = s.bed.tailings.light + s.bed.tailingsCleared.light - pileOf(way);
 
   must(s, { type: 'beginLift' });
   const { tilt, overBucket, seconds } = way.lift;

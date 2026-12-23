@@ -589,12 +589,14 @@ test('verloren vondsten opgeteld bewaren verandert niets aan wat er nog in de go
 
 test('de tijd vertelt wat er gebeurde: gevangen, losgeraakt, verloren en of er iets bewoog', () => {
   const nothing = { captured: 0, released: 0, lost: 0, moved: false };
+  /** De tellingen, zonder het stromingsbeeld. */
+  const counts = ({ field, ...summary }) => summary;
   const s = fresh();
-  assert.deepEqual(tick(s, 50), nothing);
+  assert.deepEqual(tick(s, 50), { ...nothing, field: null });
   play(s, TO_PREPARING.slice(0, 3));
-  assert.deepEqual(tick(s, 50), nothing); // wel water, nog geen grind
+  assert.deepEqual(counts(tick(s, 50)), nothing); // wel water, nog geen grind
   play(s, [{ type: 'confirmSetup' }, { type: 'collect', pans: 1 }, { type: 'startFeeding' }]);
-  assert.deepEqual(tick(s, 0), nothing);
+  assert.deepEqual(tick(s, 0), { ...nothing, field: null });
 
   const steep = fresh();
   const seen = { captured: 0, released: 0, lost: 0 };
@@ -610,7 +612,7 @@ test('de tijd vertelt wat er gebeurde: gevangen, losgeraakt, verloren en of er i
   assert.equal(seen.lost, steep.lost.parcels);
   assert.equal(seen.captured - seen.released, steep.parcels.filter((p) => p.where === 'pocket').length);
   must(steep, { type: 'beginLift' });
-  assert.deepEqual(tick(steep, 50), nothing);
+  assert.deepEqual(tick(steep, 50), { ...nothing, field: null });
 
   // in één keer of stap voor stap telt hetzelfde op
   const [once, apart] = [play(fresh(), STEEP), play(fresh(), STEEP)];
@@ -620,7 +622,7 @@ test('de tijd vertelt wat er gebeurde: gevangen, losgeraakt, verloren en of er i
     for (const key of ['captured', 'released', 'lost']) total[key] += now[key];
     total.moved ||= now.moved;
   }
-  assert.deepEqual(tick(once, 200), total);
+  assert.deepEqual(counts(tick(once, 200)), total);
 });
 
 test('er beweegt alleen iets als er echt iets van zijn plaats komt', () => {

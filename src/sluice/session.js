@@ -404,29 +404,42 @@ function tallyLost(session) {
   session.parcels = session.parcels.filter((p) => p.where !== 'tailings');
 }
 
+/** Wat de stroming van de goot moet weten: het bed, en of er een schep in de weg zit. */
+function obstacles({ bed, pour }) {
+  return { ...bedState(bed), scoopBlock: pour.rate > 0 && pour.submerged ? 1 : 0 };
+}
+
 /**
  * Laat de tijd `steps` vaste stappen lopen. Doet niets in een fase zonder stromend water.
  * Geeft hoeveel pakketjes er gevangen, losgeraakt en verloren zijn, en of er een korrel of vondst van zijn
- * plaats kwam. Wat onderweg stil bleef liggen telt daarvoor niet mee.
+ * plaats kwam. Wat onderweg stil bleef liggen telt daarvoor niet mee. `field` is het stromingsbeeld van de laatste
+ * stap, of null als er geen stap was; het hoort niet bij de sessie en wordt niet opgeslagen.
  */
 export function tick(session, steps = 1) {
-  const summary = { captured: 0, released: 0, lost: 0, moved: false };
+  const summary = { captured: 0, released: 0, lost: 0, moved: false, field: null };
   if (!FLOWING.includes(session.phase)) return summary;
   const rng = makeRng(session.rng);
   for (let i = 0; i < steps; i++) {
-    const { bed, pour } = session;
-    const scoopBlock = pour.rate > 0 && pour.submerged ? 1 : 0;
-    const field = computeFlow(session.flow, session.setup, session.site, { ...bedState(bed), scoopBlock }, SLUICE.TICK);
+    const field = computeFlow(session.flow, session.setup, session.site, obstacles(session), SLUICE.TICK);
     drift(session, field, rng);
     pourStep(session);
-    const events = stepSediment(bed, session.parcels, field, rng, SLUICE.TICK);
+    const events = stepSediment(session.bed, session.parcels, field, rng, SLUICE.TICK);
     for (const key of ['captured', 'released', 'lost']) summary[key] += events[key].length;
     summary.moved ||= events.moved;
     if (events.lost.length > 0) tallyLost(session);
     session.ticks++;
+    summary.field = field;
   }
   session.rng = rng.state;
   return summary;
+}
+
+/**
+ * Het stromingsbeeld bij de opstelling van nu, zonder dat er tijd loopt: het debiet blijft wat het was.
+ * Geeft null zolang de goot nog nergens staat.
+ */
+export function peekFlow(session) {
+  return session.site && computeFlow(session.flow, session.setup, session.site, obstacles(session), 0);
 }
 
 // ---- opslaan en herstellen ----
@@ -675,4 +688,10 @@ export function restore(data) {
   } catch {
     return null;
   }
+}
+
+/** Zou `apply` deze opdracht nu aannemen? Probeert het op een kopie, dus de sessie zelf verandert nooit. */
+export function canApply(session, command) {
+  const { ok, reason } = apply(restore(serialize(session)), command);
+  return { ok, reason };
 }

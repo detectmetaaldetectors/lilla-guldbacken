@@ -29,6 +29,19 @@ export const SLUICE = {
   // hoeveel van de dag elke stap kost; een ronde van zes pannen kost samen 0,16
   time: { setup: 0.03, bucket: 0.03, feedPerPan: 0.01, cleanup: 0.04 },
 
+  // de tijd op het scherm: hooguit zoveel stappen per beeld, en langer wegblijven (s) wordt niet ingehaald
+  runner: { maxSteps: 8, maxCatchUp: 0.25 },
+
+  // wanneer de goot een aanwijzing geeft
+  hints: {
+    flowFull: 0.014, // debiet (m³/s) waarbij de watermeter vol staat
+    outlet: 0.5, // zo dicht zit de uitloop
+    roll: 2.5, // graden scheef
+    packing: 0.45, // gemiddelde vulling van de vakken
+    blowing: 1.05, // beweeglijkheid van stof in het middelste vak; boven 1 raakt het los
+    clearing: 5, // zoveel korrels nog onderweg bij het naspoelen
+  },
+
   // grenzen van de opstelling; hoeken in graden
   setup: { rollMax: 6, yawMax: 60, pitchMin: 0, pitchMax: 12 },
 

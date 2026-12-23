@@ -96,10 +96,17 @@ function travel(kind, open, u, h, uStar, dt) {
   };
 }
 
+/** Schuifkracht ten opzichte van wat nodig is om iets te laten bewegen: boven 1 komt het los. */
+const mobilityOf = (kind, uStar) => (uStar * uStar) / kind.weight / kind.thetaC;
+
+/** Dezelfde verhouding voor een soort korrel of vondst, voor wie van buiten kijkt. */
+export function mobility(type, uStarPocket) {
+  return mobilityOf(GRAINS[type] ?? FINDS[type], uStarPocket);
+}
+
 /** Tempo per seconde waarmee iets uit een vak losraakt. */
 function releaseRate(kind, uStarPocket, exposure) {
-  const theta = (uStarPocket * uStarPocket) / kind.weight;
-  return S.release * Math.max(0, theta / kind.thetaC - 1) * exposure;
+  return S.release * Math.max(0, mobilityOf(kind, uStarPocket) - 1) * exposure;
 }
 
 /**
