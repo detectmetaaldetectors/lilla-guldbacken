@@ -9,7 +9,7 @@ const { Pan } = await import('../src/pan.js');
 const SEEDS = 50;
 const HOOKS = [
   'onPhase', 'onMeter', 'onLoss', 'onWashedOut', 'onDry', 'onCovered', 'onEmptyTap', 'onCollect', 'onNuggetLost',
-  'onDogFind', 'onDustFound', 'onDustLoose', 'onDone',
+  'onDogFind', 'onDustFound', 'onDustMissed', 'onDustLoose', 'onDone',
 ];
 const NO_BULK = { light: 0, heavy: 0, gravel: 0, clay: 0 };
 const BULK = { light: 200, heavy: 300, gravel: 40, clay: 20 };
@@ -117,9 +117,9 @@ function loadAndLift(made, load, { held = 0, order = [] } = {}) {
   if (pan.dustPend) pan.dustPend.sep = 1;
 }
 
-/** Speelt de pan met de knoppen uit het spel tot de laatste stap, of tot hij leeg is. */
-function playToReveal(pan, timers) {
-  for (let step = 0; step < 30 * 300 && !['reveal', 'empty'].includes(pan.stage); step++) {
+/** Speelt de pan met de knoppen uit het spel tot een van deze stappen, of tot hij leeg is. */
+function playTo(pan, timers, stages) {
+  for (let step = 0; step < 30 * 300 && ![...stages, 'empty'].includes(pan.stage); step++) {
     pan.holdSieve = pan.stage === 'sieve';
     pan.holdKnead = pan.stage === 'soak';
     pan.holdTilt = pan.stage === 'pan' && pan.water.frac > 0.5;
@@ -164,9 +164,7 @@ test('een lege lading eindigt meteen en netjes', (t) => {
     assert.equal(pan.panLight.key, 'headlamp');
     assert.equal(pan.loadConcentrate({ finds: FINDS, bulk: BULK }), false, 'hij is nog bezig');
     t.mock.timers.tick(5000);
-    assert.equal(called('onDone').length, 1, name);
-    assert.equal(called('onDone')[0][0].fixed, true);
-    assert.equal(called('onDone')[0][0].empty, true);
+    assert.deepEqual(called('onDone'), [[{ fixed: true, empty: true, washedOut: false, collected: 0, lost: 0, large: false, zones: 0 }]], name);
     assert.deepEqual([...called('onWashedOut'), ...called('onCollect')], []);
     assert.equal(pan.stage, 'empty');
     assert.equal(pan.fixed, false);
@@ -230,7 +228,7 @@ test('elke stap is door te komen, ook als er niets in ligt', (t) => {
         // één vondst, in de zeef of in de pan: zo is ook de lading zonder zand niet leeg
         const find = seed === 1 ? BIG_FINDS[0] : FINDS[5];
         pan.loadConcentrate({ finds: [find], bulk });
-        playToReveal(pan, t.mock.timers);
+        playTo(pan, t.mock.timers, ['reveal']);
         const where = `${key}, ${JSON.stringify(bulk)}, zaadje ${seed}`;
         assert.equal(pan.stage, 'reveal', where);
         for (const left of pan.finds) if (!left.lost) pan.take(left);
@@ -253,18 +251,63 @@ test('het stof komt uit de partij', () => {
   pan.dust.held = 14.9;
   pan.zoneOrder = ['smooth', 'snake', 'fine', 'coarse'];
   pan.startDust();
-  assert.equal(pan.dustPend.n, 14);
+  assert.equal(pan.dustPend.n, 15);
 });
 
 test('één stofje telt ook, en er komt nooit meer uit dan erin zat', () => {
-  const { pan } = newPan({ pan: PANS.xp });
-  pan.loadConcentrate({ finds: DUST, bulk: BULK });
-  for (const [held, n] of [[1.2, 1], [0.9, undefined], [20, 20], [25, 20]]) {
-    pan.dustPend = null;
+  for (const [pool, held, n] of [[20, 14.4, 14], [20, 1.2, 1], [1, 0.6, 1], [20, 20.4, 20], [20, 25, 20]]) {
+    const { pan, called } = newPan({ pan: PANS.xp });
+    pan.loadConcentrate({ finds: [{ id: 1, type: 'dust', count: pool }], bulk: BULK });
     pan.dust.held = held;
     pan.startDust();
-    assert.equal(pan.dustPend?.n, n, `held = ${held}`);
+    assert.equal(pan.dustPend?.n, n, `${held} van ${pool}`);
+    assert.deepEqual(called('onDustMissed'), []);
   }
+});
+
+test('gemist stof wordt gemeld', () => {
+  const made = newPan({ pan: PANS.xp });
+  loadAndLift(made, { finds: [{ id: 1, type: 'dust', count: 5 }, FINDS[0]], bulk: BULK }, { held: 0.2 });
+  assert.deepEqual(made.called('onDustMissed'), [[5]]);
+  assert.deepEqual(made.called('onDustFound'), []);
+  assert.equal(made.pan.dustPend, null);
+
+  // zonder stof in de lading valt er niets te missen, en bij gewoon scheppen blijft het stil
+  const none = newPan({ pan: PANS.xp });
+  loadAndLift(none, { finds: [FINDS[0]], bulk: BULK });
+  const raw = newPan({ pan: PANS.xp });
+  raw.pan.scoop();
+  raw.pan.startDust();
+  assert.deepEqual([...none.called('onDustMissed'), ...raw.called('onDustMissed')], []);
+});
+
+test('een pan met zones begint altijd met licht zand, met of zonder stof', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const sandIn = (pan) => pan.grains.filter(({ kind }) => kind === 'sand').length;
+  const bulk = { ...NO_BULK, heavy: 300 };
+  for (const large of [false, true]) {
+    const raw = newPan({ pan: PANS.xp, large }).pan;
+    raw.scoop();
+    const [withDust, without] = [[...DUST, BIG_FINDS[0]], [BIG_FINDS[0]]].map((finds) => {
+      const { pan } = newPan({ pan: PANS.xp, large });
+      pan.loadConcentrate({ finds, bulk });
+      return pan;
+    });
+    assert.equal(sandIn(withDust), sandIn(without));
+    assert.ok(sandIn(withDust) >= 0.4 * sandIn(raw));
+    for (const pan of [withDust, without]) {
+      const start = sandIn(pan);
+      playTo(pan, t.mock.timers, ['pan', 'ready']);
+      for (let i = 0; i < 30; i++) pan.update(1 / 30);
+      assert.equal(pan.stage, 'pan');
+      playTo(pan, t.mock.timers, ['ready']);
+      assert.equal(pan.stage, 'ready');
+      assert.ok(sandIn(pan) < 0.04 * start);
+    }
+  }
+  const { pan } = newPan({ pan: PANS.copper });
+  pan.loadConcentrate({ finds: [...DUST, FINDS[0]], bulk });
+  assert.equal(sandIn(pan), 0);
 });
 
 test('een pan zonder zones krijgt geen stof', () => {
@@ -290,10 +333,9 @@ test('oprapen meldt het nummer van het pakketje', (t) => {
   pan.take(pan.finds[0]);
   assert.deepEqual(called('onCollect'), [['flake', 1, 11]]);
   pan.collectDust();
-  assert.deepEqual(called('onCollect'), [['flake', 1, 11], ['dust', 14, 'dust']]);
+  assert.deepEqual(called('onCollect'), [['flake', 1, 11], ['dust', 15, 'dust']]);
   t.mock.timers.tick(5000);
-  assert.equal(called('onDone').length, 1);
-  assert.equal(called('onDone')[0][0].fixed, true);
+  assert.deepEqual(called('onDone'), [[{ fixed: true, empty: false, washedOut: false, collected: 2, lost: 0, large: false, zones: 0 }]]);
   assert.equal(pan.fixed, false);
 });
 
@@ -321,16 +363,52 @@ test('zonder vaste lading komt er geen nummer of vlag mee', (t) => {
   assert.deepEqual(Object.keys(called('onDone')[0][0]).sort(), ['large', 'lost', 'zones']);
 });
 
-test('is alles weggespoeld, dan zegt het einde ook dat het een vaste lading was', (t) => {
+test('een vaste lading heeft één einde, ook als er niets in de pan overbleef', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const made = newPan();
-  loadAndLift(made, { finds: [], bulk: BULK });
+  const { pan, called } = newPan();
+  pan.loadConcentrate({ finds: [BIG_FINDS[0]], bulk: BULK });
+  pan.sieveFinds[0].dirt = 0;
+  pan.stage = 'stones';
+  pan.tossAllStones();
+  playTo(pan, t.mock.timers, ['reveal']);
   t.mock.timers.tick(5000);
-  assert.equal(made.called('onWashedOut').length, 1);
-  const [[done]] = made.called('onDone');
-  assert.equal(done.fixed, true);
-  assert.equal(done.washedOut, true);
-  assert.ok(!done.empty);
+  assert.deepEqual(called('onCollect'), [['nugget', 1, 40]]);
+  assert.deepEqual(called('onWashedOut'), []);
+  assert.deepEqual(called('onDone'), [[{ fixed: true, empty: false, washedOut: true, collected: 1, lost: 0, large: false, zones: 0 }]]);
+});
+
+test('gewoon scheppen eindigt nog steeds met onWashedOut als alles weg is', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { pan, called } = newPan();
+  pan.scoop();
+  pan.finds = [];
+  pan.stage = 'ready';
+  pan.liftPan();
+  t.mock.timers.tick(5000);
+  assert.deepEqual(called('onWashedOut'), [[]]);
+  assert.deepEqual(called('onDone'), [[{ lost: 0, large: false, zones: 0, washedOut: true }]]);
+});
+
+test('tijdens het einde is te zien dat het een vaste lading was, daarna niet meer', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { pan } = newPan();
+  const seen = [];
+  pan.hooks.onPhase = (stage) => { if (stage === 'empty') seen.push(pan.fixed); };
+  pan.hooks.onDone = () => { seen.push(pan.fixed); };
+  pan.loadConcentrate({ finds: [], bulk: NO_BULK });
+  t.mock.timers.tick(5000);
+  assert.deepEqual(seen, [true, true]);
+  assert.equal(pan.fixed, false);
+
+  // wie in onDone meteen weer vult, krijgt een pan die klopt
+  for (const [refill, fixed] of [[() => pan.scoop(), false], [() => pan.loadConcentrate({ finds: FINDS, bulk: BULK }), true]]) {
+    pan.hooks.onDone = refill;
+    pan.loadConcentrate({ finds: [], bulk: NO_BULK });
+    t.mock.timers.tick(5000);
+    assert.equal(pan.stage, 'sieve');
+    assert.equal(pan.fixed, fixed);
+    pan.abandon();
+  }
 });
 
 test('loslaten roept niets aan', (t) => {

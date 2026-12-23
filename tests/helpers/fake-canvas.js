@@ -1,6 +1,6 @@
 // Net genoeg browser om de goudpan (src/pan.js) in Node te laten draaien.
 // Roep installFakeDom() aan vóór het laden: const { Pan } = await import('../src/pan.js').
-import { registerHooks } from 'node:module';
+import * as nodeModule from 'node:module';
 
 /** Een 2D-context die elke opdracht aanneemt en niets tekent. */
 function fakeContext() {
@@ -24,6 +24,12 @@ export function fakeCanvas() {
   };
 }
 
+/** src/art.js gebruikt import.meta.glob, en dat bestaat alleen in Vite: hier zijn er geen plaatjes. */
+function load(url, context, nextLoad) {
+  if (!url.endsWith('/src/art.js')) return nextLoad(url, context);
+  return { format: 'module', shortCircuit: true, source: 'export const artImage = () => null;' };
+}
+
 let installed = false;
 
 /** Zet klaar wat de goudpan en het geluid verwachten. Zonder AudioContext blijft het geluid stil; timers blijven echt. */
@@ -32,16 +38,11 @@ export function installFakeDom() {
   installed = true;
   globalThis.window = { devicePixelRatio: 1 };
   globalThis.ResizeObserver = class { observe() {} disconnect() {} };
-  const storage = { getItem: () => null, setItem() {} };
+  const storage = { getItem: () => 'nl', setItem() {} }; // een gekozen taal: dan is er geen navigator nodig
   Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true });
-  // import.meta.glob bestaat alleen in Vite: hier zijn er geen plaatjes
-  registerHooks({
-    load(url, context, nextLoad) {
-      const result = nextLoad(url, context);
-      if (!url.endsWith('/src/art.js')) return result;
-      return { ...result, source: `import.meta.glob = () => ({});${result.source}` };
-    },
-  });
+  // registerHooks bestaat vanaf Node 22.15; Node 20 kan hetzelfde met register, dat de functie als module wil
+  if (nodeModule.registerHooks) nodeModule.registerHooks({ load });
+  else nodeModule.register(`data:text/javascript,${encodeURIComponent(`export ${load}`)}`);
 }
 
 /** Vervangt Math.random door een reeks die bij `seed` hoort. Geeft een functie die de echte terugzet. */
