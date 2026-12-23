@@ -6,7 +6,7 @@ import { FINDS, FIND_ORDER, LOCATIONS, LOCATION_ORDER, PANS, PAN_ORDER, TOOLS, L
 import { Pan } from './pan.js';
 import { rollQuality, qArr, valueOf, visit, LOPPIS_FINDS, STALL_SLOTS, MODES } from './loppis.js';
 import { PET_ITEMS, PET_SHOP, PETS, MYS_MAX, ensurePets, adopt, buy as buyPetItem, owns, petNow, giveSnack, nightly, mood, mysPoints, dogFindChance, rescueNugget } from './pets.js';
-import { locationScene, villageScene, roomScene, findIcon, nightAmount } from './scenes.js';
+import { locationScene, villageScene, roomScene, findIcon, sluiceIcon, nightAmount } from './scenes.js';
 import { sceneLife, sceneLifeSpawn, sceneLifeCover } from './scenelife.js';
 import { art, hasArt, preloadArt } from './art.js';
 import { startPetRoom } from './petroom.js';
@@ -555,10 +555,14 @@ function buyTicket(k) {
     arrive(k);
   });
 }
-/** Voor vertrek: de pan en de goot inpakken. Ligt er nog iets in de goot, dan beslist de speler eerst. */
+/** Voor vertrek de goot en de pan inpakken. Ligt er nog iets in de goot, dan beslist de speler eerst. */
 function packUp(go) {
-  if (returnPanLoad(state.sluice)) { pan.abandon(); save(); renderControls(); }
-  if (!holdsFinds(state.sluice)) { state.sluice.session = null; go(); return; }
+  // pas als de reis echt doorgaat, gaat het concentraat uit de pan terug in de rugzak
+  const leave = () => {
+    if (returnPanLoad(state.sluice)) { pan.abandon(); renderControls(); toast(t('toast.panReturned')); }
+    go();
+  };
+  if (!holdsFinds(state.sluice)) { state.sluice.session = null; leave(); return; }
   modal(`<h2>${t('pack.title')}</h2><p>${t('pack.text')}</p>
     <button class="btn primary wide" id="b-tosluice" data-close>${t('pack.toSluice')}</button>
     <button class="btn wide" data-close>${t('pack.back')}</button>
@@ -568,7 +572,7 @@ function packUp(go) {
       <div class="two"><button class="btn wide" data-close>${t('pack.back')}</button><button class="btn wide danger" id="b-dump2" data-close>${t('pack.sureYes')}</button></div>`, () => {
       $('#b-dump2').onclick = () => {
         discardSession(state.sluice);
-        go();
+        leave();
         save();
         const top = $('.screens').scrollTop;
         renderDorp();
@@ -739,7 +743,7 @@ function djurBody() {
 
 function sluiceRow() {
   const price = sluicePrice();
-  return `<li class="row" id="sluice-row"><span class="emoji">🏞️</span><div class="grow"><b>${t('sluice.name')}</b>${svTag('vaskränna')}<small>${t('sluice.desc')}</small></div>${state.sluice.owned ? `<span class="tag">${t('sluice.owned')}</span>`
+  return `<li class="row" id="sluice-row">${sluiceIcon()}<div class="grow"><b>${t('sluice.name')}</b>${svTag('vaskränna')}<small>${t('sluice.desc')}</small></div>${state.sluice.owned ? `<span class="tag">${t('sluice.owned')}</span>`
     : `<button class="btn small ${state.kr >= price ? 'primary' : ''}" data-buysluice ${state.kr < price ? 'disabled' : ''}>${kr(price)}</button>`}</li>`;
 }
 

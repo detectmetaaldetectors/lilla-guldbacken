@@ -344,3 +344,20 @@ export function roomScene(owned, t, label, petItems = new Set()) {
 export function findIcon(type, info, size = 34) {
   return findImg(type, size);
 }
+
+/** De goudwasgoot van opzij: een schuine aluminium bak met ribbels, waar water doorheen loopt. */
+export function sluiceIcon(size = 40) {
+  // getekend als rechte bak en dan schuin gezet
+  const riffles = [9, 16, 23, 30].map((x) => `<path d="M${x} 24.5l2.6 -7" stroke="#59646b" stroke-width="2.2" stroke-linecap="round"/>`).join('');
+  return `<svg class="shop-ico" width="${size}" height="${size}" viewBox="0 0 44 44" fill="none" aria-hidden="true">
+    <path d="M9 21v14M33 30v8" stroke="#7d8a91" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M38 31q4 1 3.5 9" stroke="#5a9a99" stroke-width="4" stroke-linecap="round"/>
+    <g transform="translate(1.2 1.2) scale(.94) rotate(14 22 22)">
+      <path d="M2 11h40v14H2z" fill="#c3ccd0"/>
+      <path d="M2 17q5 -2.5 10 0t10 0t10 0t10 0v8H2z" fill="#5a9a99"/>
+      ${riffles}
+      <path d="M4 19.5q4 -1.5 8 0M24 19.5q4 -1.5 8 0" stroke="#d5ebe8" stroke-width="1.3" stroke-linecap="round"/>
+      <path d="M2 11h40" stroke="#eef2f3" stroke-width="2" stroke-linecap="round"/>
+      <path d="M2 26h40" stroke="#8b979d" stroke-width="3.4" stroke-linecap="round"/>
+    </g></svg>`;
+}
