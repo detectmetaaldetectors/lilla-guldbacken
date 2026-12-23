@@ -50,6 +50,41 @@ export const SLUICE = {
   // grenzen van de opstelling; hoeken in graden
   setup: { rollMax: 6, yawMax: 60, pitchMin: 0, pitchMax: 12 },
 
+  // de tekening in 3D. Lengtes in meters, hoeken in graden. De beek stroomt er naar de kijker toe (+z); de speler
+  // staat stroomafwaarts aan de kant van negatieve x, zodat het water op elk beeld van links naar rechts loopt en
+  // "rechts" (positieve x) ook op het scherm rechts ligt.
+  view3d: {
+    supportsAt: [0.07, 0.81], // m vanaf de inloop: daar liggen de stenen onder de goot
+    ballastAt: 0.11, // m vanaf de inloop: daar ligt de ballaststeen op de rand
+    poseEase: 9, // per seconde: zo snel schuift de goot naar een nieuwe stand
+    bank: { x: -1.3, z: 0.1, rest: 0.07 }, // waar de goot op de oever ligt, en hoe hoog boven het grind
+    carry: 0.2, // m: zo hoog boven het water hangt de goot bij het tillen
+    shadowMap: 1024, // beeldpunten van de schaduw van de zon
+    camera: {
+      fov: 38, // graden over de langste kant van het beeld
+      ease: 3.2, // per seconde: zo snel gaat de camera naar een andere stand
+      margin: 0.05, // deel van het beeld dat rond de goot vrij blijft
+      // Per stand: `elevation` boven de horizon; `fill` = deel van het beeld dat de goot in zijn lengte beslaat;
+      // `lift` = zoveel hoger dan het midden staat de goot in beeld (deel van de beeldhoogte: onderin is ruimte voor
+      // handen); `turn` = hoe ver de camera om de goot heen staat (0 = recht stroomafwaarts, 90 = van opzij) bij
+      // een verhouding breedte/hoogte van het beeld, met rechte stukken ertussen.
+      presets: {
+        // voeren en naspoelen: schuin van boven, de inloop ver weg en de uitloop dichtbij. Op een staand beeld loopt
+        // de goot van boven naar beneden, op een liggend van links naar rechts; daartussen past hij nergens goed,
+        // dus daar springt de camera in één keer om
+        overview: { elevation: 60, fill: 0.76, lift: 0, turn: [[0.45, 7], [0.6, 12], [0.8, 18], [0.95, 60], [1.3, 64], [1.62, 68], [2, 78], [2.4, 84], [3.2, 86]] },
+        // afstellen: lager en van opzij, zodat de helling en de waterlijn te lezen zijn
+        adjust: { elevation: 30, fill: 0.74, lift: 0.03, turn: [[0.45, 64], [1.6, 74], [3.2, 84]] },
+        // tillen en opruimen: de goot op de oever, met plek voor de emmer
+        bucket: { elevation: 44, fill: 0.62, lift: -0.02, turn: [[0.45, 80], [3.2, 86]] },
+      },
+      phases: {
+        idle: 'bucket', placing: 'bucket', adjusting: 'adjust', preparing: 'overview', feeding: 'overview', rinsing: 'overview',
+        lifting: 'bucket', cleanup: 'bucket', concentrateReady: 'bucket',
+      },
+    },
+  },
+
   // wat er per pan-inhoud in de emmer komt
   batch: {
     bulk: { light: [760, 840], heavy: [40, 80], gravel: [80, 120], clay: [30, 50] },

@@ -7,14 +7,27 @@ import { makeHost } from './host.js';
 import { renderPages } from './pages.js';
 import { nightAmount } from '../scenes.js';
 
-export function mountSluice({ root, controls, getState, save, toast, modal, t, advanceTime, useLamp, onLeave, onPan }) {
+/** `getLamp()` geeft de lamp die aan is ('stormlamp', 'headlamp' of 'uvlamp'), of null. */
+export function mountSluice({ root, controls, getState, save, toast, modal, t, advanceTime, useLamp, getLamp, onLeave, onPan }) {
   const controller = makeController({ getState, save, advanceTime, useLamp, now: () => performance.now() });
-  const host = makeHost({ root });
-  const canvas = root.querySelector('canvas');
+  let host = null;
+  /** Zegt bij het tekenvlak wat erop staat, in de taal van nu. */
+  const label = () => host.canvas().setAttribute('aria-label', t(host.kind() === '3d' ? 'sluice.aria3d' : 'sluice.aria'));
+  host = makeHost({
+    root,
+    wantsThree: () => getState().view3d !== false,
+    // de ronde gaat gewoon verder in de 2D-tekening; de speler hoort één keer waarom het er anders uitziet
+    onFallback: () => toast(t('toast.sluice3dOff')),
+    onMount() {
+      if (!host) return; // het eerste vlak: de rest staat nog niet klaar
+      label();
+      draw(0);
+    },
+  });
   const pages = renderPages({
     controller, controls, getState, t, toast, modal, onLeave, onPan,
     onRender() {
-      canvas.setAttribute('aria-label', t('sluice.aria'));
+      label();
       draw(0);
     },
   });
@@ -24,7 +37,10 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
   const loops = { starts: 0, stops: 0 };
 
   function draw(dt) {
-    host.draw(controller.session(), controller.field(), { ...controller.look(), night: nightAmount(getState().t) }, dt);
+    const look = controller.look();
+    look.night = nightAmount(getState().t);
+    look.lamp = getLamp();
+    host.draw(controller.session(), controller.field(), look, dt);
   }
 
   /** Laat de lus lopen. Geeft of hij net begonnen is; de knoppen zijn dan ook getekend. */
@@ -33,6 +49,7 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     running = true;
     loops.starts++;
     controller.wake();
+    host.swap(); // 3D of 2D: de speler kan het intussen anders gezet hebben
     host.resize();
     pages.render();
     let last = performance.now();
@@ -60,8 +77,9 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
 
   const { release } = controller;
   const onHidden = () => { if (document.hidden) release(); };
+  // het tekenvlak zelf wordt vervangen als de tekening van soort wisselt: het vak eromheen blijft, en is even groot
   const observer = new ResizeObserver(() => { host.resize(); if (running) draw(0); });
-  observer.observe(canvas);
+  observer.observe(root);
   window.addEventListener('blur', release);
   document.addEventListener('visibilitychange', onHidden);
 
@@ -74,7 +92,7 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     host.dispose();
   }
 
-  const mounted = { start, stop, render: pages.render, dispose };
+  const mounted = { start, stop, render: pages.render, dispose, retry3d: host.retry };
   if (import.meta.env.DEV) {
     // alleen bij het ontwikkelen: kijken wat er gebeurt en de tijd met de hand laten lopen
     mounted.debug = {
@@ -83,6 +101,8 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
       get observed() { const session = controller.session(); return session && observe(session, controller.field()); },
       get loops() { return { ...loops, running }; },
       get drawing() { return host.view().stats(); },
+      get kind() { return host.kind(); },
+      get view() { return host.view(); },
       step(seconds) {
         if (!running) return; // staat de lus stil, dan staat de tijd ook hier stil
         for (let left = Math.round(seconds / SLUICE.TICK); left > 0; left--) controller.frame(SLUICE.TICK);

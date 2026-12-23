@@ -49,7 +49,9 @@ export function makeRenderer(canvas) {
 /** Het licht van rondom, voor `scene.environment`. */
 export function makeEnvironment(renderer) {
   const pm = new THREE.PMREMGenerator(renderer);
-  const env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+  const room = new RoomEnvironment();
+  const env = pm.fromScene(room, 0.04).texture;
+  room.dispose(); // de kamer was alleen nodig om er het licht van te maken
   pm.dispose();
   return env;
 }

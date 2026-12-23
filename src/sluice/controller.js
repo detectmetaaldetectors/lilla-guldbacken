@@ -349,7 +349,7 @@ export function makeController({ getState, save, advanceTime, useLamp, now }) {
     if (sluice().session?.pour.rate > 0) pour(0); // opgeslagen terwijl er nog gegoten werd
   }
 
-  /** Wat alleen de besturing weet en de tekening nodig heeft; hoe donker het is, voegt ui.js toe. */
+  /** Wat alleen de besturing weet en de tekening nodig heeft; hoe donker het is en welke lamp er aan is, voegt ui.js toe. */
   function look() {
     const fetching = held?.kind === 'feed' && held.wait > 0;
     return {

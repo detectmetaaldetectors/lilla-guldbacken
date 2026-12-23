@@ -17,6 +17,7 @@ import { readSave, writeSave, keepCopy } from './savegame.js';
 import { freshSluice, saveForm, returnPanLoad, dropBatch, discardSession } from './sluice/store.js';
 import { collectFromPan, losePanFind, losePanDust, endPan, beginConcentratePan, leaving } from './sluice/handoff.js';
 import { BULK, PAN_UNITS } from './sluice/config.js';
+import { makeLoader } from './sluice/loader.js';
 import { t, LANGS, getLang, setLang, locale, onLangChange, applyDocument, hasSavedLang } from './i18n.js';
 
 const SAVE_KEY = 'lilla-guldbacken-v1';
@@ -299,6 +300,7 @@ if (import.meta.env.DEV) window.__pan = pan; // alleen bij het ontwikkelen: de p
 // De pan in 3D: wordt pas geladen als hij aan staat, zodat het spel zonder 3D even snel start.
 let view3d = null;
 let view3dLoading = false;
+let view3dFailed = false; // het lukte niet: pas opnieuw proberen als de speler 3D uit en weer aan zet
 let stopView3d = null; // geeft het 3D-tekenen terug (claimContext in three-kit.js)
 /** Ruimt de 3D-tekening van de pan op: als 3D uit gaat, als het tekenen mislukt, of als de goot in 3D gaat tekenen. */
 function releasePan3d() {
@@ -312,17 +314,18 @@ function releasePan3d() {
 }
 function apply3d() {
   if (state.view3d === false) { stopView3d?.(); return; }
-  if (view3d || view3dLoading) return;
+  if (sluiceComing()) return; // de goot tekent in 3D, of gaat dat zo doen: de pan pakt het niet terug
+  if (view3d || view3dLoading || view3dFailed) return;
   view3dLoading = true;
   Promise.all([import('./three-kit.js'), import('./pan3d.js')]).then(([kit, m]) => {
     view3dLoading = false;
-    if (state.view3d === false) return;
+    if (state.view3d === false || sluiceComing()) return; // intussen is er iets anders gekozen
     stopView3d = kit.claimContext('pan', releasePan3d); // wie nu in 3D tekent, ruimt eerst op
     const c = $('#pan-gl');
     c.hidden = false;
     view3d = new m.Pan3DView(c);
     pan.setView(view3d);
-  }).catch((err) => { view3dLoading = false; console.warn('3D-pan niet beschikbaar:', err); stopView3d?.(); });
+  }).catch((err) => { view3dLoading = false; view3dFailed = true; console.warn('3D-pan niet beschikbaar:', err); stopView3d?.(); });
 }
 
 function doScoop() {
@@ -334,6 +337,7 @@ function doScoop() {
 // ---------- Goudwasgoot: gereedschap kiezen en concentraat in de pan ----------
 function setTool(tool) {
   state.tool = tool === 'sluice' && state.sluice.owned ? 'sluice' : 'pan';
+  sluiceFailed = false; // opnieuw gekozen: dan mag het laden nog eens
   save();
 }
 function panConcentrate(batchId) {
@@ -351,20 +355,18 @@ function panConcentrate(batchId) {
 }
 
 // Het scherm van de goot wordt pas geladen als hij van jou is: wie hem niet heeft, haalt er niets voor op.
+const sluiceLoader = makeLoader(() => import('./sluice/ui.js'));
 let sluice = null;
-let sluiceLoading = false;
+let sluiceFailed = false; // zijn scherm was niet op te halen: tot je de goot opnieuw kiest, blijft de goudpan staan
+let shownTool = 'pan'; // wat er bij de beek in beeld staat: de goot pas als zijn scherm er is (syncTool)
+/** De goot is gekozen en zijn scherm is er of komt eraan: dan is het tekenen in 3D voor hem. */
+const sluiceComing = () => state.tool === 'sluice' && state.sluice.owned && !sluiceFailed;
 function loadSluice() {
-  if (sluice || sluiceLoading || !state.sluice.owned) return;
-  sluiceLoading = true;
-  // met de goudpan in de hand verandert er niets: anders laat hij een knop los die je net vasthoudt
-  const showTool = (instead) => {
-    if (state.tool !== 'sluice') return;
-    if (instead) setTool(instead);
-    if (!syncTool()) renderControls();
-  };
-  import('./sluice/ui.js').then(({ mountSluice }) => {
+  if (sluice || sluiceFailed || !state.sluice.owned || sluiceLoader.loading()) return;
+  sluiceLoader.load().then(({ mountSluice }) => {
+    if (sluice) return;
     sluice = mountSluice({
-      root: $('#sluice'), controls: $('#controls'), getState: () => state, save, toast, modal, t, useLamp,
+      root: $('#sluice'), controls: $('#controls'), getState: () => state, save, toast, modal, t, useLamp, getLamp: activeLight,
       advanceTime: (dt) => {
         const before = lightStep();
         advanceTime(dt);
@@ -374,12 +376,16 @@ function loadSluice() {
       onLeave: () => { setTool('pan'); show('beek'); },
       onPan: panConcentrate,
     });
-    sluiceLoading = false;
-    showTool();
+    // met de goudpan in de hand verandert er nu niets: anders laat hij een knop los die je net vasthoudt
+    if (state.tool === 'sluice' && pan.phase === 'empty' && !syncTool()) renderControls();
   }).catch((err) => {
-    sluiceLoading = false; // de volgende keer dat de goot nodig is, mag het nog eens
     console.warn('Goudwasgoot niet beschikbaar:', err);
-    showTool('pan'); // de goot blijft liggen zoals hij ligt
+    if (state.tool !== 'sluice') return; // alleen vast klaargezet: bij het kiezen probeert hij het opnieuw
+    // De goudpan blijft in beeld en de goot blijft liggen zoals hij ligt. De keuze voor de goot blijft ook bewaard:
+    // er wordt hier niets opgeslagen, en de volgende keer (of met de knop) mag het laden opnieuw.
+    sluiceFailed = true;
+    toast(t('toast.sluiceLoadFailed'));
+    apply3d();
   });
 }
 /**
@@ -387,12 +393,15 @@ function loadSluice() {
  * Geeft of de goot net begonnen is: dan staan zijn knoppen er al.
  */
 function syncTool() {
-  const useSluice = state.tool === 'sluice';
+  // de goot staat pas in beeld als zijn scherm er is: tot dan blijft de goudpan staan, en te gebruiken
+  const useSluice = state.tool === 'sluice' && sluice !== null;
+  shownTool = useSluice ? 'sluice' : 'pan';
   const here = tab === 'beek' && !document.hidden;
   $('.pan-wrap').hidden = useSluice;
   $('#sluice').hidden = !useSluice;
   if (here && !useSluice) pan.start(); else pan.stop();
-  if (useSluice) loadSluice(); // is hij er al, dan doet dit niets
+  if (state.tool === 'sluice') loadSluice(); // is hij er al, dan doet dit niets
+  if (!useSluice) apply3d(); // de goudpan is (weer) aan de beurt om in 3D te tekenen; staat hij er al, dan doet dit niets
   if (!sluice) return false;
   // achter het beginscherm en achter een open venster staat het water stil
   if (here && useSluice && playing && $('#modal').hidden) return sluice.start();
@@ -417,9 +426,8 @@ function stepIndex(st) {
 }
 
 function renderControls() {
-  if (state.tool === 'sluice') {
-    if (sluice) sluice.render();
-    else $('#controls').innerHTML = ''; // wordt nog geladen
+  if (shownTool === 'sluice') {
+    sluice.render();
     return;
   }
   const c = $('#controls');
@@ -537,7 +545,7 @@ let shakeAvg = 0;
 // Tik-gevoeligheid: hoe hard een schokje moet zijn om als tik te tellen (m/s²). Instelbaar in de rugzak.
 const TAP_LEVEL = { low: 9, mid: 6, high: 4 };
 function onMotion(e) {
-  if (state.tool !== 'pan') return;
+  if (shownTool !== 'pan') return;
   const a = e.acceleration;
   let x; let y; let z;
   if (a && a.x != null) { x = a.x; y = a.y; z = a.z; } else {
@@ -562,7 +570,7 @@ function onMotion(e) {
   if (mag > 3) pan.sensorShake = (pan.sensorShake || 0) + Math.min(0.5, (mag - 3) * 0.04);
 }
 function onOrient(e) {
-  if (e.beta == null || state.tool !== 'pan') return;
+  if (e.beta == null || shownTool !== 'pan') return;
   // links/rechts kantelen (rond de lange as van de telefoon) voor de laatste stap
   if (e.gamma != null) { const g = Math.abs(e.gamma) < 5 ? 0 : e.gamma; pan.sensorSide = Math.max(-1, Math.min(1, g / 30)); }
   if (baseBeta === null) baseBeta = e.beta;
@@ -717,7 +725,7 @@ function show(name) {
   });
   for (const s of ['beek', 'dorp', 'stuga', 'rugzak']) $(`#s-${s}`).hidden = s !== name;
   const drawn = syncTool();
-  if (name === 'beek') { if (state.tool === 'pan') pan.resize(); if (!drawn) renderControls(); }
+  if (name === 'beek') { if (shownTool === 'pan') pan.resize(); if (!drawn) renderControls(); }
   if (name === 'dorp') renderDorp();
   if (name === 'stuga') renderStuga(); else stopPetRoom();
   if (name === 'rugzak') renderRugzak();
@@ -1242,7 +1250,14 @@ function renderRugzak() {
     </div>`;
   bindLangPicker($('#lang-bag'));
   $('#bag-sluice').onclick = bagClick;
-  $('#b-3d').onclick = () => { state.view3d = state.view3d === false; save(); apply3d(); renderRugzak(); };
+  $('#b-3d').onclick = () => {
+    state.view3d = state.view3d === false;
+    save();
+    view3dFailed = false; // uit en weer aan: dan mag het opnieuw, voor de pan en voor de goot
+    sluice?.retry3d();
+    apply3d();
+    renderRugzak();
+  };
   $('#b-sound').onclick = () => { state.sound = !state.sound; audio.setMuted(!state.sound); save(); renderRugzak(); };
   const ts = $('#b-tapsens');
   if (ts) ts.onclick = () => { const order = ['low', 'mid', 'high']; state.tapSens = order[(order.indexOf(state.tapSens || 'mid') + 1) % 3]; save(); renderRugzak(); };
