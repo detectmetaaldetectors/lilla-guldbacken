@@ -17,6 +17,7 @@ const SAVE_EVERY = 5;
 const HINT_EVERY = 5; // hooguit één nieuwe aanwijzing per zoveel seconden
 const HEIGHT_STEP = 0.005; // m
 const DIVERT = [0, 0.5, 1]; // de standen van de omleidsteen
+const SETTLE = 350; // ms waarin nieuwe knoppen nog niet werken: een dubbele tik raakt anders de volgende stap
 const PACES = [60, 150, 400]; // korrels per seconde: rustig, vlot, snel
 const SCOOP_TIME = 0.5; // zoveel seconden is de schep onderweg naar de emmer en terug
 // tillen: elke `dt` seconde één opdracht; na `carry` seconden hangt de goot boven de emmer. Hoeken in graden.
@@ -52,6 +53,8 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
   let choosing = false; // een plek kiezen voor een volgende emmer
   let adjusting = false; // de knoppen van het afstellen staan open tijdens het werk
   let actions = {}; // per knop wat hij doet
+  let shown = null; // welke knoppen er nu staan
+  let quietUntil = 0; // tot dit moment (ms, zoals event.timeStamp) doen ze nog niets
   let hint = null;
   let clock = 0, hintAt = -Infinity, sinceSave = 0, sinceMeters = 0;
   const loops = { starts: 0, stops: 0 };
@@ -80,6 +83,7 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     if (command.type === 'lift') return true; // tijdens het tillen wordt er niets opgeslagen
     charge(command.type, session);
     if (command.type === 'collect') pace = 0;
+    if (command.type === 'classify') sluice().trayChecked = false;
     field = peekFlow(session);
     store();
     return true;
@@ -91,8 +95,18 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     store();
   }
 
+  /** Er is gezeefd en nog niet in de zeefbak gekeken. Zegt met opzet niet of er iets anders dan stenen in ligt. */
+  const trayWaiting = ({ rejects }) => !sluice().trayChecked && (rejects.gravel > 0 || rejects.finds.length > 0);
+
+  function checkTray(session) {
+    sluice().trayChecked = true;
+    const found = session.rejects.finds.length > 0 && send({ type: 'takeRejects' });
+    if (!found) store();
+    toast(t(found ? 'sluice.traySaved' : 'sluice.trayStones'));
+  }
+
   function finish(session) {
-    if (session.rejects.finds.length > 0 && send({ type: 'takeRejects' })) toast(t('sluice.traySaved'));
+    if (trayWaiting(session)) checkTray(session);
     send({ type: 'finishCleanup', id: nextId(sluice(), 'partij') });
   }
 
@@ -138,6 +152,7 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
   function bindHold(button, kind) {
     button.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      if (e.timeStamp < quietUntil) return;
       button.focus({ preventScroll: true });
       try { button.setPointerCapture(e.pointerId); } catch { /* */ }
       hold(kind, button, e.pointerId);
@@ -152,7 +167,7 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
       if (kind === 'lift' && tilt) { e.preventDefault(); nudge(tilt); return; }
       if (e.key !== ' ' && e.key !== 'Enter') return;
       e.preventDefault();
-      if (!e.repeat) hold(kind, button, 'key');
+      if (!e.repeat && e.timeStamp >= quietUntil) hold(kind, button, 'key');
     });
     button.addEventListener('keyup', (e) => { if (held?.pointer === 'key' && (e.key === ' ' || e.key === 'Enter')) release(); });
     button.addEventListener('blur', () => { if (held?.pointer === 'key') release(); });
@@ -248,7 +263,6 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     if (sluice().session?.pour.rate > 0) pour(0); // opgeslagen terwijl er nog gegoten werd
     view.resize();
     render();
-    if (!sluice().introSeen) showIntro();
     let last = performance.now();
     const loop = (now) => {
       if (!running) return;
@@ -259,6 +273,7 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
+    if (!sluice().introSeen) showIntro(); // als laatste: een open venster zet de lus meteen weer stil
   }
 
   function stop() {
@@ -266,7 +281,7 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     if (!running) return;
     running = false;
     loops.stops++;
-    choosing = false;
+    shown = null;
     cancelAnimationFrame(raf);
   }
 
@@ -339,7 +354,7 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     },
     placing: () => `<div class="sluice-list">${SITES[getState().loc].map(({ id }) => button(`site-${id}`, `${t(`sluice.site.${id}`)}<small>${t(`sluice.siteDesc.${id}`)}</small>`, () => {
       if (send({ type: 'place', site: siteOf(getState().loc, id) })) choosing = false;
-    }, { cls: 'site' })).join('')}</div>`,
+    }, { cls: 'site' })).join('')}${choosing ? button('back', t('pack.back'), () => { choosing = false; }, { cls: 'wide' }) : ''}</div>`,
     adjusting: (session) => `${adjustPanel(session)}<div class="sluice-end">${canApply(session, { type: 'place', site: session.site }).ok
       ? button('other', t('sluice.otherSpot'), () => { choosing = true; }) : ''}${command('confirm', t('sluice.confirm'), { type: 'confirmSetup' }, {
       cls: 'big primary', off: !canApply(session, { type: 'confirmSetup' }).ok,
@@ -390,8 +405,7 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
           cls: 'swirl', off: session.rinsed[component].includes(side), aria: `${t(`sluice.part.${component}`)}: ${t('sluice.rinse')}, ${t(`sluice.side.${side}`)}`,
         });
       }).join('')}</div>`).join('');
-      const tray = session.rejects.finds.length > 0
-        ? button('tray', t('sluice.tray'), () => { if (send({ type: 'takeRejects' })) toast(t('sluice.traySaved')); }, { cls: 'wide' }) : '';
+      const tray = trayWaiting(session) ? button('tray', t('sluice.tray'), () => checkTray(session), { cls: 'wide' }) : '';
       return `${rows}${tray}${button('done', t('sluice.done'), () => finish(session), { cls: 'big primary gap' })}`;
     },
     concentrateReady: () => button('store', t('sluice.store'), takeHome, { cls: 'big gold' }),
@@ -441,6 +455,9 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     if (phase !== 'idle' && phase !== 'adjusting') choosing = false;
     const page = choosing ? 'placing' : phase;
     const step = STEP_OF[page];
+    const next = adjusting ? `${page}-adjust` : page;
+    if (next !== shown) quietUntil = performance.now() + SETTLE;
+    shown = next;
     const active = controls.contains(document.activeElement) ? document.activeElement : null;
     const focused = active?.id ? `#${active.id}` : active?.dataset.key && `[data-key="${active.dataset.key}"]`;
     actions = {};
@@ -450,7 +467,12 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
       <div class="sluice-ui">${PAGES[page](session)}</div>`;
     for (const el of controls.querySelectorAll('[data-key]')) {
       const { key } = el.dataset;
-      el.onclick = () => { letGo(); actions[key](); if (getState().tool === 'sluice') render(); };
+      el.onclick = (e) => {
+        if (e.timeStamp < quietUntil) return;
+        letGo();
+        actions[key]();
+        if (getState().tool === 'sluice') render();
+      };
     }
     if (focused) $(focused)?.focus({ preventScroll: true });
     bindSpecial();
@@ -496,6 +518,7 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
       get observed() { const { session } = sluice(); return session && observe(session, field); },
       get loops() { return { ...loops, running }; },
       step(seconds) {
+        if (!running) return; // staat de lus stil, dan staat de tijd ook hier stil
         for (let left = Math.round(seconds / SLUICE.TICK); left > 0; left--) update(SLUICE.TICK);
         refresh();
         draw(seconds);

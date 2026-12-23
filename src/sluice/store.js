@@ -19,6 +19,7 @@ export function freshSluice() {
     seq: 0, // laatst uitgedeelde nummer
     introSeen: false,
     hintsOff: false, // de speler wil geen aanwijzingen bij de goot
+    trayChecked: false, // na het zeven is er al in de zeefbak gekeken
     ledger: { taken: {}, claimed: {}, lost: {} }, // aantallen per soort: uit de goot, opgeraapt, verloren
     stats: { rounds: 0, rawPans: 0, concentratePans: 0 },
   };
@@ -328,7 +329,7 @@ export function normalizeSluice(raw) {
   }
   const problems = [];
   const { owned, introSeen, ledger, stats } = raw;
-  Object.assign(sluice, { owned, introSeen, stats, hintsOff: raw.hintsOff === true });
+  Object.assign(sluice, { owned, introSeen, stats, hintsOff: raw.hintsOff === true, trayChecked: raw.trayChecked === true });
   for (const key of Object.keys(sluice.ledger)) sluice.ledger[key] = cleanTally(ledger[key]);
   sluice.session = raw.session ? restore(raw.session) : null;
   if (raw.session && !sluice.session) problems.push('session');

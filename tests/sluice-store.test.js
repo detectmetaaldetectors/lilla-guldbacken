@@ -51,7 +51,7 @@ const blackSand = (id, change = {}) => batch(id, {
 test('een lege goot heeft de afgesproken vorm', () => {
   assert.equal(SLUICE_VERSION, 1);
   assert.deepEqual(freshSluice(), {
-    version: 1, owned: false, session: null, batches: [], panLoad: null, seq: 0, introSeen: false, hintsOff: false,
+    version: 1, owned: false, session: null, batches: [], panLoad: null, seq: 0, introSeen: false, hintsOff: false, trayChecked: false,
     ledger: { taken: {}, claimed: {}, lost: {} }, stats: { rounds: 0, rawPans: 0, concentratePans: 0 },
   });
 });
@@ -236,6 +236,15 @@ test('de keuze voor de aanwijzingen blijft bewaard, en ontbreekt zonder bezwaar 
   const { sluice, problems } = normalizeSluice({ ...older, owned: true });
   assert.deepEqual([sluice.hintsOff, sluice.owned, problems], [false, true, []]);
   assert.equal(normalizeSluice({ ...freshSluice(), hintsOff: 'ja' }).sluice.hintsOff, false);
+});
+
+test('of de zeefbak al bekeken is, blijft bewaard en ontbreekt zonder bezwaar in een oudere stand', () => {
+  assert.equal(reload({ ...freshSluice(), trayChecked: true }).sluice.trayChecked, true);
+  const { trayChecked, ...older } = freshSluice();
+  assert.equal(trayChecked, false);
+  const { sluice, problems } = normalizeSluice({ ...older, owned: true });
+  assert.deepEqual([sluice.trayChecked, sluice.owned, problems], [false, true, []]);
+  assert.equal(normalizeSluice({ ...freshSluice(), trayChecked: 1 }).sluice.trayChecked, false);
 });
 
 test('dubbele nummers en een onbekende status vallen weg', () => {

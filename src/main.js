@@ -353,7 +353,8 @@ function syncTool() {
   $('.pan-wrap').hidden = useSluice;
   $('#sluice').hidden = !useSluice;
   if (here && !useSluice) pan.start(); else pan.stop();
-  if (here && useSluice && playing) sluice.start(); else sluice.stop(); // achter het beginscherm staat het water stil
+  // achter het beginscherm en achter een open venster staat het water stil
+  if (here && useSluice && playing && $('#modal').hidden) sluice.start(); else sluice.stop();
 }
 
 function holdButton(b, prop) {
@@ -1246,8 +1247,9 @@ function modal(html, after) {
   m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">${html}</div>`;
   m.hidden = false;
   m.onclick = (e) => {
-    if (e.target === m || e.target.closest('[data-close]')) { m.hidden = true; m.innerHTML = ''; }
+    if (e.target === m || e.target.closest('[data-close]')) { m.hidden = true; m.innerHTML = ''; syncTool(); }
   };
+  syncTool();
   after?.();
   m.querySelector('.btn')?.focus?.({ preventScroll: true });
 }
