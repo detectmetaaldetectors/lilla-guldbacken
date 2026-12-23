@@ -114,6 +114,9 @@ export function liftStep(session, { tilt, roll, overBucket, dt }) {
   }
 }
 
+/** Zoveel graden deint de goot uit zichzelf na zoveel seconden tillen. */
+export const liftSway = (seconds) => SLUICE.lift.sway * Math.sin((2 * Math.PI * seconds) / SLUICE.lift.period);
+
 /** Zet de goot neer: het spoelen kan beginnen. */
 export function endLift(session) {
   session.spillRest = newSpillRest();

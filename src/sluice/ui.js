@@ -2,7 +2,7 @@
 // aan de sessie (`apply`) of een overdracht in store.js; dit bestand rekent zelf niets uit.
 import { SLUICE, BULK, BUCKET_PANS, PAN_UNITS } from './config.js';
 import { START_SETUP, setupCommands, createSession, apply, canApply, peekFlow } from './session.js';
-import { COMPONENTS, SIDES } from './cleanup.js';
+import { COMPONENTS, SIDES, liftSway } from './cleanup.js';
 import { bedState } from './sediment.js';
 import { SITES, siteOf, spotAt } from './sites.js';
 import { makeRunner } from './runner.js';
@@ -23,7 +23,7 @@ const SETTLE = 350; // ms waarin nieuwe knoppen nog niet werken: een dubbele tik
 const PACES = [60, 150, 400]; // korrels per seconde: rustig, vlot, snel
 const SCOOP_TIME = 0.5; // zoveel seconden is de schep onderweg naar de emmer en terug
 // tillen: elke `dt` seconde één opdracht; na `carry` seconden hangt de goot boven de emmer. Hoeken in graden.
-const LIFT = { dt: 0.1, carry: 2, sway: 10, period: 3, slider: 30, arrow: 2, most: 90 };
+const LIFT = { ...SLUICE.lift, slider: 30, arrow: 2, most: 90 };
 
 const STEPS = ['place', 'adjust', 'feed', 'rinse', 'clean'];
 const STEP_OF = { placing: 0, adjusting: 1, preparing: 2, feeding: 2, rinsing: 3, lifting: 4, cleanup: 4, concentrateReady: 4 };
@@ -258,7 +258,7 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
 
   const carried = () => lift.count * LIFT.dt >= LIFT.carry - 1e-9;
   /** Hoe scheef de goot nu hangt: wat de speler stuurt plus het deinen. */
-  const tiltNow = () => clamp(lift.slider + LIFT.sway * Math.sin((2 * Math.PI * lift.count * LIFT.dt) / LIFT.period), -LIFT.most, LIFT.most);
+  const tiltNow = () => clamp(lift.slider + liftSway(lift.count * LIFT.dt), -LIFT.most, LIFT.most);
 
   function keepHolding(dt) {
     if (held.kind === 'pour') {

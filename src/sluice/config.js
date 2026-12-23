@@ -32,6 +32,10 @@ export const SLUICE = {
   // de tijd op het scherm: hooguit zoveel stappen per beeld, en langer wegblijven (s) wordt niet ingehaald
   runner: { maxSteps: 8, maxCatchUp: 0.25 },
 
+  // tillen: de eerste `carry` seconden hangt de goot nog naast de emmer, en hij deint tot `sway` graden heen en weer.
+  // Zonder bijsturen helt hij onderweg één keer flink over: dat kost gemiddeld 7% van het grove goud
+  lift: { dt: 0.1, carry: 2, sway: 18, period: 4 },
+
   // wanneer de goot een aanwijzing geeft
   hints: {
     flowFull: 0.014, // debiet (m³/s) waarbij de watermeter vol staat

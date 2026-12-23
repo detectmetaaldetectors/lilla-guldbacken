@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SLUICE, BULK } from '../src/sluice/config.js';
+import { SLUICE, BULK, BUCKET_PANS } from '../src/sluice/config.js';
 import { LOCATIONS } from '../src/data.js';
 import { assertConserved, countByType, totals } from '../src/sluice/ledger.js';
 import {
   PHASES, createSession, apply, tick, serialize, restore, placesOf, inputOf,
 } from '../src/sluice/session.js';
 import { bedState } from '../src/sluice/sediment.js';
-import { COMPONENTS, newCleanup, liftStep, takePortion } from '../src/sluice/cleanup.js';
-import { siteFor, Z_DOWN } from '../tools/sluice-report.mjs';
+import { COMPONENTS, newCleanup, liftStep, liftSway, takePortion } from '../src/sluice/cleanup.js';
+import { GOOD, siteFor, startRound, Z_DOWN } from '../tools/sluice-report.mjs';
 
 const LOC = Object.keys(LOCATIONS)[0];
 const SITE = { depth: 0.2, speed: 0.8, drop: 0.05 };
@@ -714,4 +714,38 @@ test('een hele ronde met morsen en resten: alle korrels zijn terug te vinden', (
   assert.ok(partsBulk(s) > 0);
   assert.equal(partsBulk(s) + sum(s.concentrate.bulk) + sum(s.spilled.bulk), grains);
   assert.equal(pieces(inputOf(s)), Object.values(placesOf(s)).reduce((n, finds) => n + pieces(finds), 0));
+});
+
+test('zonder bijsturen kost het tillen wat grof goud, recht gehouden niets', () => {
+  const { carry, dt } = SLUICE.lift;
+  const COARSE = ['grain', 'flake', 'picker', 'nugget'];
+  const coarse = (finds) => finds.reduce((sum, { type, count }) => sum + (COARSE.includes(type) ? count : 0), 0);
+  /** Tilt de goot tot boven de emmer; `steer` maakt van het deinen de stand waarin hij hangt. */
+  const share = (box, steer) => {
+    const s = restore(box);
+    const before = coarse(COMPONENTS.flatMap((component) => s.parts[component].finds));
+    for (let i = 0; i < Math.round(carry / dt); i++) {
+      assert.ok(apply(s, { type: 'lift', tilt: steer(liftSway(i * dt)), roll: 0, overBucket: false, dt }).ok);
+    }
+    return coarse(placesOf(s).spilled) / before;
+  };
+  const lost = [];
+  for (let seed = 1; seed <= 20; seed++) {
+    const s = startRound(GOOD, seed, BUCKET_PANS);
+    while (apply(s, { type: 'scoop' }).ok) {
+      apply(s, { type: 'pour', rate: 150 });
+      while (s.scoop) tick(s, 30);
+    }
+    for (const type of ['stopFeeding', 'beginLift']) assert.ok(apply(s, { type }).ok);
+    const box = serialize(s);
+    lost.push(share(box, (sway) => sway));
+    assert.equal(share(box, (sway) => Math.max(-5, Math.min(5, sway))), 0, `zaadje ${seed}`);
+  }
+  const mean = lost.reduce((sum, value) => sum + value, 0) / lost.length;
+  assert.ok(mean >= 0.05 && mean <= 0.1, `gemiddeld ${(100 * mean).toFixed(1)}%`);
+});
+
+test('het deinen begint waterpas en blijft bij te sturen', () => {
+  assert.equal(liftSway(0), 0);
+  for (let t = 0; t < 10; t += 0.1) assert.ok(Math.abs(liftSway(t)) <= SLUICE.lift.sway);
 });
