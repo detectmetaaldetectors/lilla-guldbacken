@@ -59,6 +59,17 @@ function notPreparable({ batch }) {
 }
 const bucketEmpty = (session) => !session.batch || grainsOf(session.batch.bulk) === 0;
 
+/** Zo begint een goot: nog boven water. */
+export const START_SETUP = Object.freeze({ zUp: 0.02, zDown: 0.02, roll: 0, yaw: 0, divert: 0, ballast: false });
+
+/** Is dit een stand die een goot kan hebben? Over de draaiing gaat het niet: die geeft de stroming, niet de speler. */
+export const isSetup = (setup) => ['zUp', 'zDown', 'roll', 'divert'].every((key) => within(setup?.[key], SETUP[key])) && typeof setup.ballast === 'boolean';
+
+/** De opdrachten die een goot in deze stand zetten, recht in de stroming. Wat ergens niet kan, wordt gewoon geweigerd. */
+export const setupCommands = ({ zUp, zDown, roll, divert, ballast }) => [
+  { type: 'setHeights', zUp, zDown }, { type: 'setRoll', roll }, { type: 'setYaw', yaw: 0 }, { type: 'setDivert', divert }, { type: 'setBallast', on: ballast },
+];
+
 /** Een nieuwe sessie op een plek uit LOCATIONS. `seed` is een geheel getal van 0 tot 2^32. */
 export function createSession({ id, loc, seed, site }) {
   if (typeof id !== 'string') throw new Error('Een sessie heeft een naam nodig');
@@ -72,7 +83,7 @@ export function createSession({ id, loc, seed, site }) {
     seed,
     phase: 'placing',
     site: site ? pickSite(site) : null,
-    setup: { zUp: 0.02, zDown: 0.02, roll: 0, yaw: 0, divert: 0, ballast: false }, // nog boven water
+    setup: { ...START_SETUP },
     flow: newFlowState(),
     batches: 0, // zoveel emmers zijn er gevuld
     lastFindId: 0,

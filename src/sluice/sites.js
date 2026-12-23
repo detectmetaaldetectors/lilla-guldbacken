@@ -26,6 +26,12 @@ export const SITES = {
   ],
 };
 
+/** De naam van de werkplek met deze maten, of null: een sessie onthoudt alleen de maten. */
+export function spotAt(loc, site) {
+  const spots = Object.hasOwn(SITES, loc) ? SITES[loc] : [];
+  return spots.find((spot) => ['depth', 'speed', 'drop'].every((key) => spot[key] === site?.[key]))?.id ?? null;
+}
+
 /** De werkplek met deze naam op deze plek, of null als die er niet is. */
 export function siteOf(loc, id) {
   return (Object.hasOwn(SITES, loc) && SITES[loc].find((spot) => spot.id === id)) || null;

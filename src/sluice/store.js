@@ -2,7 +2,8 @@
 // Alleen regels: opslaan zelf gebeurt elders, en nummers komen uit de teller `seq`.
 import { FINDS, LOCATIONS } from '../data.js';
 import { BULK } from './config.js';
-import { apply, placesOf, serialize, restore } from './session.js';
+import { apply, placesOf, serialize, restore, isSetup } from './session.js';
+import { siteOf } from './sites.js';
 import { COMPONENTS, takePortion } from './cleanup.js';
 import { countByType, addCounts } from './ledger.js';
 
@@ -20,6 +21,7 @@ export function freshSluice() {
     introSeen: false,
     hintsOff: false, // de speler wil geen aanwijzingen bij de goot
     trayChecked: false, // na het zeven is er al in de zeefbak gekeken
+    setups: {}, // hoe de goot er het laatst bij lag, per plek en werkplek: { adelfors: { midden: { zUp, ... } } }
     ledger: { taken: {}, claimed: {}, lost: {} }, // aantallen per soort: uit de goot, opgeraapt, verloren
     stats: { rounds: 0, rawPans: 0, concentratePans: 0 },
   };
@@ -35,6 +37,16 @@ export function saveForm(sluice) {
   if (sluice.newer) return JSON.parse(JSON.stringify(sluice.newer)); // uit een nieuwer spel: blijf eraf
   return JSON.parse(JSON.stringify({ ...sluice, session: sluice.session && serialize(sluice.session) }));
 }
+
+// ---- de stand per werkplek ----
+
+/** Onthoudt hoe de speler de goot op deze werkplek liet staan. */
+export function rememberSetup(sluice, loc, spot, { zUp, zDown, roll, divert, ballast }) {
+  if (siteOf(loc, spot)) sluice.setups[loc] = { ...sluice.setups[loc], [spot]: { zUp, zDown, roll, divert, ballast } };
+}
+
+/** De stand die hier onthouden is, of null als de goot hier nog niet stond. */
+export const setupAt = (sluice, loc, spot) => sluice.setups[loc]?.[spot] ?? null;
 
 // ---- partijen en boekhouding ----
 // Een partij is { id, loc, sessionId, bulk, finds, status, blacksand, washed }. `bulk` is het ongewassen zand,
@@ -325,6 +337,14 @@ function isPanLoad(load, batches) {
     && allDifferent([...batch.finds, ...load.finds].map((find) => find.id)));
 }
 
+/** Zet de onthouden standen over. Wat niet kan of nergens bij hoort valt stil weg: dan begint de goot daar opnieuw. */
+function keepSetups(sluice, setups) {
+  if (!isObject(setups)) return;
+  for (const [loc, spots] of Object.entries(setups)) {
+    if (isObject(spots)) for (const [spot, setup] of Object.entries(spots)) if (isSetup(setup)) rememberSetup(sluice, loc, spot, setup);
+  }
+}
+
 const cleanTally = (tally = {}) => Object.fromEntries(Object.entries(tally).filter(([, count]) => isCount(count)));
 
 /** Maakt de boekhouding weer kloppend: wat ontbreekt is verloren, en wat er te veel is kwam ook uit de goot. */
@@ -365,6 +385,7 @@ export function normalizeSluice(saved) {
   const { owned, ledger, stats } = raw;
   Object.assign(sluice, { owned, stats });
   for (const flag of ['introSeen', 'hintsOff', 'trayChecked']) sluice[flag] = raw[flag] === true;
+  keepSetups(sluice, raw.setups);
   for (const key of Object.keys(sluice.ledger)) sluice.ledger[key] = cleanTally(ledger[key]);
   sluice.session = raw.session ? restore(raw.session) : null;
   if (raw.session && !sluice.session) problems.push('session');

@@ -1,13 +1,13 @@
 // De goudwasgoot bij de beek: de knoppen per fase, de lus en het opslaan. Alles wat de goot verandert is een opdracht
 // aan de sessie (`apply`) of een overdracht in store.js; dit bestand rekent zelf niets uit.
 import { SLUICE, BULK, BUCKET_PANS, PAN_UNITS } from './config.js';
-import { createSession, apply, canApply, peekFlow } from './session.js';
+import { START_SETUP, setupCommands, createSession, apply, canApply, peekFlow } from './session.js';
 import { COMPONENTS, SIDES } from './cleanup.js';
 import { bedState } from './sediment.js';
-import { SITES, siteOf } from './sites.js';
+import { SITES, siteOf, spotAt } from './sites.js';
 import { makeRunner } from './runner.js';
 import { observe } from './observe.js';
-import { nextId, storeConcentrate, holdsMaterial } from './store.js';
+import { nextId, storeConcentrate, holdsMaterial, rememberSetup, setupAt } from './store.js';
 import { createView2d } from './view2d.js';
 import { nightAmount } from '../scenes.js';
 
@@ -17,6 +17,7 @@ const METERS_EVERY = 0.25; // seconden
 const SAVE_EVERY = 5;
 const HINT_EVERY = 5; // hooguit één nieuwe aanwijzing per zoveel seconden
 const HEIGHT_STEP = 0.005; // m
+const REPEAT = { after: 0.4, every: 1 / 6 }; // s: een ingedrukte pijlknop herhaalt zich na `after`
 const DIVERT = [0, 0.5, 1]; // de standen van de omleidsteen
 const SETTLE = 350; // ms waarin nieuwe knoppen nog niet werken: een dubbele tik raakt anders de volgende stap
 const PACES = [60, 150, 400]; // korrels per seconde: rustig, vlot, snel
@@ -48,6 +49,7 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
   let field = null; // het laatste stromingsbeeld
   let observed = null;
   let held = null; // de knop die nu vastgehouden wordt: { kind, button, pointer, wait }, `wait` = seconden tot de schep terug is
+  let repeating = null; // de pijlknop die ingedrukt blijft: { pointer, run, wait }
   let lift = newLift();
   let pace = 0; // welke van PACES; elke emmer begint rustig
   let dip = false; // de schep in het water houden
@@ -55,6 +57,7 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
   let adjusting = false; // de knoppen van het afstellen staan open tijdens het werk
   let refilling = false; // een volgende emmer klaarmaken terwijl de goot blijft liggen
   let actions = {}; // per knop wat hij doet
+  let steps = {}; // per pijlknop één stap; geeft of er iets veranderde
   let shown = null; // welke knoppen er nu staan
   let quietUntil = 0; // tot dit moment (ms, zoals event.timeStamp) doen ze nog niets
   let hint = null;
@@ -84,6 +87,7 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     if (!ok || repeated) return false;
     if (command.type === 'lift') return true; // tijdens het tillen wordt er niets opgeslagen
     charge(command.type, session);
+    if (command.type === 'confirmSetup') rememberSetup(sluice(), getState().loc, spotAt(getState().loc, session.site), session.setup);
     if (command.type === 'collect') pace = 0;
     if (command.type === 'classify') sluice().trayChecked = false;
     field = peekFlow(session);
@@ -95,6 +99,16 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     const [seed] = crypto.getRandomValues(new Uint32Array(1));
     sluice().session = createSession({ id: nextId(sluice(), 'sessie'), loc: getState().loc, seed });
     store();
+  }
+
+  /** Zet de goot op een werkplek: zoals hij er de vorige keer stond, of nog boven water als hij er voor het eerst staat. */
+  function putDown(spot) {
+    const { loc } = getState();
+    if (!send({ type: 'place', site: siteOf(loc, spot) })) return;
+    choosing = false;
+    const known = setupAt(sluice(), loc, spot);
+    for (const order of setupCommands(known ?? START_SETUP)) send(order);
+    if (known) toast(t('sluice.setupKept'));
   }
 
   /** Er is gezeefd en nog niet in de zeefbak gekeken. Zegt met opzet niet of er iets anders dan stenen in ligt. */
@@ -144,8 +158,9 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     else release();
   }
 
-  /** Laat de vastgehouden knop los en slaat één keer op. Geeft of er iets vastgehouden werd. */
+  /** Laat alles los wat ingedrukt is en slaat één keer op. Geeft of er een knop vastgehouden werd; een pijlknop telt niet mee. */
   function letGo() {
+    repeating = null;
     if (!held) return false;
     const { kind, button } = held;
     held = null;
@@ -181,6 +196,28 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     button.addEventListener('blur', () => { if (held?.pointer === 'key') release(); });
   }
 
+  /** Een pijlknop: elke druk is één stap, en ingedrukt houden herhaalt hem. Werkt ook met een tweede vinger. */
+  function bindRepeat(button, run) {
+    button.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (e.timeStamp < quietUntil || !run()) return;
+      try { button.setPointerCapture(e.pointerId); } catch { /* */ }
+      repeating = { pointer: e.pointerId, run, wait: REPEAT.after };
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      button.addEventListener(type, (e) => { if (repeating?.pointer === e.pointerId) repeating = null; });
+    }
+    button.addEventListener('contextmenu', (e) => e.preventDefault());
+    button.addEventListener('click', (e) => { if (e.detail === 0 && e.timeStamp >= quietUntil) run(); }); // toetsenbord
+  }
+
+  function keepRepeating(dt) {
+    repeating.wait -= dt;
+    if (repeating.wait > 1e-9) return;
+    if (repeating.run()) repeating.wait += REPEAT.every;
+    else repeating = null; // verder kan niet
+  }
+
   /** Een knop die ook werkt met een tweede vinger, terwijl de eerste een andere knop vasthoudt. */
   function bindTouch(button, run) {
     button.addEventListener('pointerdown', (e) => { e.preventDefault(); run(); });
@@ -188,9 +225,12 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
   }
 
   function nudge(direction) {
-    lift.slider = clamp(lift.slider + direction * LIFT.arrow, -LIFT.slider, LIFT.slider);
+    const next = clamp(lift.slider + direction * LIFT.arrow, -LIFT.slider, LIFT.slider);
+    if (next === lift.slider) return false;
+    lift.slider = next;
     const slider = $('#sl-tilt');
-    if (slider) slider.value = lift.slider;
+    if (slider) slider.value = next;
+    return true;
   }
 
   function toggleDip() {
@@ -247,6 +287,7 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     sinceMeters += dt;
     if (session) {
       if (held) keepHolding(dt);
+      if (repeating) keepRepeating(dt);
       field = runner.advance(session, dt).field ?? field;
       if (isPouring() && !session.scoop) nextScoop();
       if (sinceSave >= SAVE_EVERY && held?.kind !== 'lift') store();
@@ -346,6 +387,11 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     actions[key] = run;
     return `<button class="btn ${cls}" data-key="${key}" ${aria ? `aria-label="${aria}"` : ''} ${off ? 'disabled' : ''} ${hidden ? 'hidden' : ''}>${label}</button>`;
   }
+  /** Een pijlknop, zie `bindRepeat`. Hierna wordt er niet opnieuw getekend: de knop moet onder de vinger blijven. */
+  function stepper(key, label, run, options) {
+    steps[key] = run;
+    return button(key, label, undefined, { cls: 'hold', ...options });
+  }
   const command = (key, label, order, options) => button(key, label, () => send(order), options);
 
   const leaveButton = (cls = '') => button('leave', t('sluice.usePan'), onLeave, { cls: `wide ${cls}` });
@@ -368,9 +414,7 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
           else choosing = true;
         }, { cls: `wide ${left || batch ? '' : 'primary'}` })}${leaveButton()}</div>`;
     },
-    placing: () => `<div class="sluice-list">${SITES[getState().loc].map(({ id }) => button(`site-${id}`, `${t(`sluice.site.${id}`)}<small>${t(`sluice.siteDesc.${id}`)}</small>`, () => {
-      if (send({ type: 'place', site: siteOf(getState().loc, id) })) choosing = false;
-    }, { cls: 'site' })).join('')}${choosing ? button('back', t('pack.back'), () => { choosing = false; }, { cls: 'wide' }) : leaveIfEmpty()}</div>`,
+    placing: () => `<div class="sluice-list">${SITES[getState().loc].map(({ id }) => button(`site-${id}`, `${t(`sluice.site.${id}`)}<small>${t(`sluice.siteDesc.${id}`)}</small>`, () => putDown(id), { cls: 'site' })).join('')}${choosing ? button('back', t('pack.back'), () => { choosing = false; }, { cls: 'wide' }) : leaveIfEmpty()}</div>`,
     adjusting: (session) => `${adjustPanel(session)}<div class="sluice-end">${canApply(session, { type: 'place', site: session.site }).ok
       ? button('other', t('sluice.otherSpot'), () => { choosing = true; }) : ''}${command('confirm', t('sluice.confirm'), { type: 'confirmSetup' }, {
       cls: 'big primary', off: !canApply(session, { type: 'confirmSetup' }).ok,
@@ -406,9 +450,9 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
         ${straightButton(session)}${clearButton(session)}
         ${command('lift', t('sluice.lift'), { type: 'beginLift' }, { cls: 'big primary gap' })}`;
     },
-    lifting: () => `<div class="tilt-row"><button class="btn" id="sl-tiltl" aria-label="${t('sluice.tiltLeft')}">◀</button>
+    lifting: () => `<div class="tilt-row"><button class="btn hold" id="sl-tiltl" aria-label="${t('sluice.tiltLeft')}">◀</button>
         <input type="range" id="sl-tilt" min="${-LIFT.slider}" max="${LIFT.slider}" step="1" value="${lift.slider}" aria-label="${t('sluice.tilt')}">
-        <button class="btn" id="sl-tiltr" aria-label="${t('sluice.tiltRight')}">▶</button></div>
+        <button class="btn hold" id="sl-tiltr" aria-label="${t('sluice.tiltRight')}">▶</button></div>
       <button class="btn big gold hold" id="sl-lift">${t('sluice.hold')}</button>
       ${command('down', t('sluice.down'), { type: 'endLift' }, { cls: `big primary gap ${carried() ? '' : 'waiting'}` })}`,
     cleanup(session) {
@@ -450,19 +494,33 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
 
   const openAdjust = (session) => `${adjustPanel(session)}${button('adjusted', t('sluice.adjusted'), () => { adjusting = false; }, { cls: 'wide primary' })}`;
 
+  const heightOrder = ({ zUp, zDown }, key, sign) => ({ type: 'setHeights', zUp, zDown, [key]: toMm({ zUp, zDown }[key] + sign * HEIGHT_STEP) });
+
+  /** Eén stap bij het afstellen. Werkt de meters bij en welke knoppen nu kunnen. */
+  function moved(session, order) {
+    if (!send(order)) return false;
+    const allow = (key, next) => { const el = $(`[data-key="${key}"]`); if (el) el.disabled = !canApply(session, next).ok; };
+    for (const key of ['zUp', 'zDown']) for (const [way, sign] of [['down', -1], ['up', 1]]) allow(`${key}-${way}`, heightOrder(session.setup, key, sign));
+    allow('confirm', { type: 'confirmSetup' });
+    refresh();
+    return true;
+  }
+
   function adjustPanel(session) {
     const { setup } = session;
-    const end = (key, name) => `<div class="sluice-row"><span>${name}</span>${[['down', -1], ['up', 1]].map(([way, sign]) => {
-      const order = { type: 'setHeights', zUp: setup.zUp, zDown: setup.zDown, [key]: toMm(setup[key] + sign * HEIGHT_STEP) };
-      const label = t(`sluice.${way === 'up' ? 'higher' : 'lower'}`);
-      return command(`${key}-${way}`, label, order, { off: !canApply(session, order).ok, aria: `${name}: ${label}` });
-    }).join('')}</div>`;
     // de goot kan intussen vanzelf verschoven zijn: reken met de stand op het moment van drukken
-    const roll = (sign) => () => send({ type: 'setRoll', roll: clamp(setup.roll + sign, -SLUICE.setup.rollMax, SLUICE.setup.rollMax) });
+    const end = (key, name) => `<div class="sluice-row"><span>${name}</span>${[['down', -1], ['up', 1]].map(([way, sign]) => {
+      const label = t(`sluice.${way === 'up' ? 'higher' : 'lower'}`);
+      return stepper(`${key}-${way}`, label, () => moved(session, heightOrder(setup, key, sign)), { off: !canApply(session, heightOrder(setup, key, sign)).ok, aria: `${name}: ${label}` });
+    }).join('')}</div>`;
+    const roll = (sign) => () => {
+      const next = clamp(setup.roll + sign, -SLUICE.setup.rollMax, SLUICE.setup.rollMax);
+      return next !== setup.roll && moved(session, { type: 'setRoll', roll: next });
+    };
     const stone = DIVERT.indexOf(setup.divert);
     return `${end('zUp', t('sluice.inlet'))}${end('zDown', t('sluice.outlet'))}
-      <div class="sluice-row level-row">${button('roll-left', t('sluice.left'), roll(-1), { aria: t('sluice.rollLeft') })}
-        <div class="level" id="sl-level" role="img"><i></i></div>${button('roll-right', t('sluice.right'), roll(1), { aria: t('sluice.rollRight') })}</div>
+      <div class="sluice-row level-row">${stepper('roll-left', t('sluice.left'), roll(-1), { aria: t('sluice.rollLeft') })}
+        <div class="level" id="sl-level" role="img"><i></i></div>${stepper('roll-right', t('sluice.right'), roll(1), { aria: t('sluice.rollRight') })}</div>
       <div class="two">${command('stone', t(`sluice.stone${Math.max(0, stone)}`), { type: 'setDivert', divert: DIVERT[(stone + 1) % DIVERT.length] })}
         ${command('ballast', t(setup.ballast ? 'sluice.ballastOn' : 'sluice.ballastOff'), { type: 'setBallast', on: !setup.ballast }, { cls: `toggle ${setup.ballast ? 'on' : ''}` })}</div>
       ${straightButton(session)}`;
@@ -497,12 +555,14 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     const active = controls.contains(document.activeElement) ? document.activeElement : null;
     const focused = active?.id ? `#${active.id}` : active?.dataset.key && `[data-key="${active.dataset.key}"]`;
     actions = {};
+    steps = {};
     controls.innerHTML = `${step === undefined ? '' : `<ol class="steps">${STEPS.map((k, i) => `<li class="${i < step ? 'done' : i === step ? 'on' : ''}">${t(`sluice.step.${k}`)}</li>`).join('')}</ol>`}
       ${WATCHING.includes(page) ? meters() : ''}
       ${WATCHING.includes(page) || page === 'lifting' ? '<p class="sluice-hint" id="sl-hint" aria-live="polite"></p>' : ''}
       <div class="sluice-ui">${PAGES[page](session)}</div>`;
     for (const el of controls.querySelectorAll('[data-key]')) {
       const { key } = el.dataset;
+      if (steps[key]) { bindRepeat(el, steps[key]); continue; }
       el.onclick = (e) => {
         if (e.timeStamp < quietUntil) return;
         letGo();
@@ -526,8 +586,8 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     }
     if (!$('#sl-lift')) return;
     bindHold($('#sl-lift'), 'lift');
-    bindTouch($('#sl-tiltl'), () => nudge(-1));
-    bindTouch($('#sl-tiltr'), () => nudge(1));
+    bindRepeat($('#sl-tiltl'), () => nudge(-1));
+    bindRepeat($('#sl-tiltr'), () => nudge(1));
     $('#sl-tilt').addEventListener('input', (e) => { lift.slider = Number(e.target.value); });
   }
 

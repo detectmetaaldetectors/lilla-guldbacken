@@ -8,7 +8,7 @@ import { computeFlow } from '../src/sluice/flow.js';
 import { bedState, stepSediment } from '../src/sluice/sediment.js';
 import { siteFor, Z_DOWN } from '../tools/sluice-report.mjs';
 import {
-  PHASES, createSession, apply, tick, serialize, restore, placesOf, inputOf,
+  PHASES, START_SETUP, setupCommands, createSession, apply, tick, serialize, restore, placesOf, inputOf,
 } from '../src/sluice/session.js';
 
 const LOC = Object.keys(LOCATIONS)[0];
@@ -750,4 +750,21 @@ test('na 10 minuten voeren past de sessie in 60 kB', (t) => {
   assert.ok(buckets > 1);
   assert.ok(size < 60000, `${size} bytes`);
   assert.ok(viaJson(s));
+});
+
+test('een bewaarde stand komt terug met gewone opdrachten, ook na een verschoven goot', () => {
+  const saved = { zUp: -0.04, zDown: -0.02, roll: 2, divert: 0.5, ballast: true };
+  const s = fresh();
+  must(s, { type: 'place', site: SITE });
+  must(s, { type: 'setYaw', yaw: 7 });
+  for (const command of setupCommands(saved)) must(s, command);
+  assert.deepEqual(s.setup, { ...saved, yaw: 0 });
+
+  // is de beek hier intussen ondieper, dan wordt alleen de hoogte geweigerd
+  const shallow = fresh();
+  must(shallow, { type: 'place', site: { ...SITE, depth: 0.03 } });
+  const refusals = setupCommands(saved).filter((command) => !apply(shallow, command).ok).map(({ type }) => type);
+  assert.deepEqual(refusals, ['setHeights']);
+  assert.deepEqual(shallow.setup, { ...saved, zUp: START_SETUP.zUp, zDown: START_SETUP.zDown, yaw: 0 });
+  assert.deepEqual(fresh().setup, START_SETUP);
 });

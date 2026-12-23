@@ -5,7 +5,7 @@ import { createSession, apply, tick, serialize } from '../src/sluice/session.js'
 import { COMPONENTS, SIDES } from '../src/sluice/cleanup.js';
 import { addCounts, countByType } from '../src/sluice/ledger.js';
 import {
-  SLUICE_VERSION, freshSluice, normalizeSluice, saveForm, nextId, storeConcentrate, startPanLoad, claimFind, claimDust, loseFind, loseDust,
+  SLUICE_VERSION, freshSluice, normalizeSluice, saveForm, nextId, storeConcentrate, rememberSetup, setupAt, startPanLoad, claimFind, claimDust, loseFind, loseDust,
   finishPanLoad, returnPanLoad, dropBatch, holdsFinds, holdsMaterial, discardSession, assertSluiceConserved,
 } from '../src/sluice/store.js';
 import { siteFor, Z_DOWN } from '../tools/sluice-report.mjs';
@@ -51,7 +51,7 @@ const blackSand = (id, change = {}) => batch(id, {
 test('een lege goot heeft de afgesproken vorm', () => {
   assert.equal(SLUICE_VERSION, 1);
   assert.deepEqual(freshSluice(), {
-    version: 1, owned: false, session: null, batches: [], panLoad: null, seq: 0, introSeen: false, hintsOff: false, trayChecked: false,
+    version: 1, owned: false, session: null, batches: [], panLoad: null, seq: 0, introSeen: false, hintsOff: false, trayChecked: false, setups: {},
     ledger: { taken: {}, claimed: {}, lost: {} }, stats: { rounds: 0, rawPans: 0, concentratePans: 0 },
   });
 });
@@ -169,6 +169,36 @@ test('een stand uit een nieuwer spel blijft zoals hij is, en de goot is er dan e
   const again = normalizeSluice(JSON.parse(JSON.stringify(saveForm(sluice))));
   assert.deepEqual(again.problems, ['newer']);
   assert.equal(JSON.stringify(saveForm(again.sluice)), text);
+});
+
+test('een bevestigde stand blijft per plek bewaard, zonder de draaiing', () => {
+  const sluice = freshSluice();
+  const setup = { zUp: -0.03, zDown: -0.01, roll: 1, yaw: 4, divert: 0.5, ballast: true };
+  const { yaw, ...kept } = setup;
+  assert.equal(setupAt(sluice, 'adelfors', 'midden'), null);
+  rememberSetup(sluice, 'adelfors', 'midden', setup);
+  rememberSetup(sluice, 'kiruna', 'diep', { ...setup, roll: 0 });
+  rememberSetup(sluice, 'adelfors', 'grot', setup); // die plek is er niet
+  setup.zUp = 0; // de goot verandert daarna nog
+  assert.deepEqual(sluice.setups, { adelfors: { midden: kept }, kiruna: { diep: { ...kept, roll: 0 } } });
+  const { sluice: back, problems } = reload(sluice);
+  assert.deepEqual([back.setups, problems], [sluice.setups, []]);
+  assert.deepEqual(setupAt(back, 'adelfors', 'midden'), kept);
+  assert.equal(setupAt(back, 'adelfors', 'diep'), null);
+});
+
+test('een onmogelijke of onbekende stand valt stil weg', () => {
+  const good = { zUp: -0.03, zDown: -0.01, roll: 1, divert: 0.5, ballast: true };
+  const wrong = [null, 7, {}, { ...good, zUp: -9 }, { ...good, roll: 'scheef' }, { ...good, divert: 2 }, { ...good, ballast: 1 }];
+  for (const setup of wrong) {
+    const { sluice, problems } = normalizeSluice({ ...freshSluice(), setups: { adelfors: { diep: setup, midden: good } } });
+    assert.deepEqual([sluice.setups, problems], [{ adelfors: { midden: good } }, []], JSON.stringify(setup));
+  }
+  for (const setups of [undefined, null, 'x', [good], { maan: { midden: good } }, { adelfors: 3 }, { adelfors: { grot: good, constructor: good } }]) {
+    assert.deepEqual(normalizeSluice({ ...freshSluice(), setups }), { sluice: freshSluice(), problems: [] }, JSON.stringify(setups));
+  }
+  const extra = normalizeSluice({ ...freshSluice(), setups: { adelfors: { midden: { ...good, yaw: 3 } } } }).sluice;
+  assert.deepEqual(extra.setups.adelfors.midden, good);
 });
 
 test('normalizeSluice gooit nooit', () => {
