@@ -11,14 +11,14 @@ import { COMPONENTS, SIDES } from '../src/sluice/cleanup.js';
 import { assertConserved, countByType } from '../src/sluice/ledger.js';
 import { createSession, apply, tick, placesOf, inputOf } from '../src/sluice/session.js';
 import {
-  freshSluice, saveForm, nextId, storeConcentrate, startPanLoad, claimFind, claimDust, loseFind, loseDust, finishPanLoad, returnPanLoad,
-  dropBatch, discardSession, assertSluiceConserved,
+  freshSluice, saveForm, nextId, storeConcentrate, returnPanLoad, dropBatch, discardSession, assertSluiceConserved,
 } from '../src/sluice/store.js';
+import { collectFromPan, losePanFind, losePanDust, endPan, beginConcentratePan, leaving } from '../src/sluice/handoff.js';
 import { siteFor, GOOD, Z_DOWN } from '../tools/sluice-report.mjs';
 import { installFakeDom, fakeCanvas, seedRandom, playTo } from './helpers/fake-canvas.js';
 
 installFakeDom();
-const { Pan, LARGE } = await import('../src/pan.js');
+const { Pan } = await import('../src/pan.js');
 
 const KEY = 'lilla-guldbacken-v1';
 const STEP = 1 / 30;
@@ -34,7 +34,7 @@ const fresh = () => ensurePets({
 // ---- het spel zonder scherm ----
 
 /**
- * De spelstand met de goudpan eraan, geknoopt zoals in src/main.js: opslaan, `onCollect`, `onDone` en `panConcentrate`.
+ * De spelstand met de goudpan eraan. Wat er van plaats wisselt gaat door src/sluice/handoff.js, net als in het spel.
  * `reloads`: na elke opdracht, bij het gieten, in elke stap van de pan en na elke vondst wordt de bladzijde opnieuw geladen.
  * `large`: de grote versie van de pan.
  * `twice`: elke opdracht, elke overdracht en elke vondst komt twee keer binnen.
@@ -101,20 +101,17 @@ class Game {
       onCollect: (type, n, src) => {
         const { inv, stats } = this.state;
         const { stage } = this.pan;
-        let granted = n;
-        if (this.pan.fixed) {
-          granted = type === 'dust' ? claimDust(this.sluice, n) : claimFind(this.sluice, src)?.count ?? 0;
-          if (!granted) return;
-        }
+        const granted = collectFromPan(this.sluice, { fixed: this.pan.fixed, type, n, src });
+        if (!granted) return;
         inv[type] = (inv[type] || 0) + granted;
         if (isGold(type)) stats.gold += granted;
         this.picked.push({ type, id: src, stage });
         this.save();
       },
-      onLost: (src) => { this.repeat(() => loseFind(this.sluice, src)); this.save(); },
-      onDustLost: (n) => { loseDust(this.sluice, n); this.save(); },
+      onLost: (src) => { this.repeat(() => losePanFind(this.sluice, src)); this.save(); },
+      onDustLost: (n) => { losePanDust(this.sluice, n); this.save(); },
       onDone: ({ fixed }) => {
-        if (fixed) this.repeat(() => finishPanLoad(this.sluice));
+        this.repeat(() => endPan(this.sluice, { fixed }));
         this.state.stats.pans++;
         this.save();
       },
@@ -188,16 +185,14 @@ class Game {
 
   // ---- bij de goudpan ----
 
-  /** `panConcentrate` uit src/main.js. */
+  /** Legt een portie in de goudpan, zoals de knop in de rugzak. */
   loadPan(batchId) {
     assert.equal(this.pan.phase, 'empty');
-    const zones = Boolean(PANS[this.state.pan].zones);
-    const capacity = Math.round(PAN_UNITS * (this.large ? LARGE.volume : 1));
-    const start = () => startPanLoad(this.sluice, batchId, { capacity, zones });
+    const start = () => beginConcentratePan(this.sluice, batchId, { pan: PANS[this.state.pan], large: this.large });
     const { ok, load, reason } = start();
     assert.ok(ok, reason);
     this.loads.push(sum(load.bulk));
-    if (this.twice) assert.deepEqual(start(), { ok: false, reason: 'busy' });
+    if (this.twice) assert.equal(start().reason, 'busy');
     if (!this.pan.loadConcentrate(load)) returnPanLoad(this.sluice);
     if (this.twice) assert.equal(this.pan.loadConcentrate(load), false);
     // in de pan ligt precies de portie: niets verzonnen en niets vergeten
@@ -375,10 +370,16 @@ loop('M10 wie na het herladen stopt, heeft precies zoveel minder als er teruggin
   });
 });
 
-loop('M10 wat al weggespoeld was, komt met herladen of teruggeven niet terug', (play) => {
+loop('M10 wat al weggespoeld was, komt met herladen of vertrekken niet terug', (play) => {
   const leave = {
     herladen: (game) => game.reload(),
-    teruggeven: (game) => { assert.ok(returnPanLoad(game.sluice)); game.pan.abandon(); game.save(); },
+    vertrekken: (game) => {
+      const { session } = game.sluice;
+      assert.deepEqual(leaving(game.sluice), { returned: true, kept: true });
+      game.pan.abandon();
+      game.sluice.session = session; // de proef telt na met de goot, die er in het spel dan niet meer is
+      game.save();
+    },
   };
   for (const [name, go] of Object.entries(leave)) {
     play(2, {}, (game) => {

@@ -64,6 +64,9 @@ PAN_ORDER.forEach((k, i) => {
   PANS[k].upgrade = next ? Math.round(next.price / 2) : 5000;
 });
 
+// Grote pan: meer grind per pan, dus meer van alles; zeven en wassen duren wat langer.
+export const LARGE = { volume: 1.5, sieveSpeed: 0.75, washSpeed: 0.85, shakeSpeed: 0.8 };
+
 /** De goudwasgoot kost evenveel als alle pannen samen. */
 export const sluicePrice = () => Object.values(PANS).reduce((sum, pan) => sum + pan.price, 0);
 

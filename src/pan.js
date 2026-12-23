@@ -1,7 +1,7 @@
 // De goudpan in vijf echte stappen:
 // 1 zeven, 2 onderdompelen en klei losmaken, 3 schudden (het goud zakt), 4 kantelen en spoelen
 // (water en licht zand stromen over de voorrand), 5 rondjes draaien en het goud opzuigen.
-import { FINDS, LIGHTS } from './data.js';
+import { FINDS, LIGHTS, LARGE } from './data.js';
 import { artImage } from './art.js';
 import { PanWater, MAX_TILT, SIDE_TILT, DIP_TILT, V_FULL } from './water.js';
 
@@ -17,8 +17,6 @@ const ARMS = {
   groot: { img: 'arms-groot', cx: 512, cy: 514, r: 278 },
 };
 const SMALL_RATIO = 170 / 278; // kleine pan t.o.v. de grote
-// Grote pan: meer grind per pan, dus meer van alles; zeven en wassen duren wat langer.
-export const LARGE = { volume: 1.5, sieveSpeed: 0.75, washSpeed: 0.85, shakeSpeed: 0.8 };
 const RAW_SAND = 330; // korrels licht zand in een gewone schep
 const RAW_DUST = 30; // stof in een gewone schep, ongeveer
 // Concentraat uit de goot: zoveel zie je in de pan per korrel uit de goot. Een gewone pan toont 330 korrels licht

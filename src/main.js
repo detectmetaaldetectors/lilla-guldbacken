@@ -3,7 +3,7 @@ import '@fontsource/nunito/latin-800.css';
 import './style.css';
 import { helpHtml, helpLabel } from './help.js';
 import { FINDS, FIND_ORDER, LOCATIONS, LOCATION_ORDER, PANS, PAN_ORDER, TOOLS, LIGHTS, LIGHT_ORDER, SUPPLIES, CHARGE_PANS, UV_DAY_COST, FURNITURE, MORNING_NOTE_COUNT, goldRate, priceOf, sluicePrice } from './data.js';
-import { Pan, LARGE } from './pan.js';
+import { Pan } from './pan.js';
 import { rollQuality, qArr, valueOf, visit, LOPPIS_FINDS, STALL_SLOTS, MODES } from './loppis.js';
 import { PET_ITEMS, PET_SHOP, PETS, MYS_MAX, ensurePets, adopt, buy as buyPetItem, owns, petNow, giveSnack, nightly, mood, mysPoints, dogFindChance, rescueNugget } from './pets.js';
 import { locationScene, villageScene, roomScene, findIcon, sluiceIcon, nightAmount } from './scenes.js';
@@ -14,7 +14,8 @@ import { titleScene, preloadTitleScene, syncTitleFrame } from './titlescene.js';
 import { startTitleFx } from './titlefx.js';
 import * as audio from './audio.js';
 import { readSave, writeSave, keepCopy } from './savegame.js';
-import { freshSluice, saveForm, startPanLoad, claimFind, claimDust, loseFind, loseDust, finishPanLoad, returnPanLoad, dropBatch, holdsMaterial, discardSession } from './sluice/store.js';
+import { freshSluice, saveForm, returnPanLoad, dropBatch, discardSession } from './sluice/store.js';
+import { collectFromPan, losePanFind, losePanDust, endPan, beginConcentratePan, leaving } from './sluice/handoff.js';
 import { mountSluice } from './sluice/ui.js';
 import { BULK, PAN_UNITS } from './sluice/config.js';
 import { t, LANGS, getLang, setLang, locale, onLangChange, applyDocument, hasSavedLang } from './i18n.js';
@@ -237,12 +238,8 @@ const pan = new Pan($('#pan'), {
   },
   onEmptyTap: () => doScoop(),
   onCollect: (type, count = 1, src) => {
-    let n = count;
-    if (pan.fixed) {
-      // uit de goot: alleen wat de boekhouding toekent telt, en elk pakketje maar één keer
-      n = type === 'dust' ? claimDust(state.sluice, count) : claimFind(state.sluice, src)?.count ?? 0;
-      if (!n) return;
-    }
+    const n = collectFromPan(state.sluice, { fixed: pan.fixed, type, n: count, src });
+    if (!n) return;
     if (LOPPIS_FINDS.includes(type)) {
       // kwaliteit 1-5 sterren; onder UV-licht zie je mooiere edelstenen en erts
       const a = qArr(state, type);
@@ -271,15 +268,15 @@ const pan = new Pan($('#pan'), {
   onDustFound: () => toast(state.motion && sensorSeen ? t('toast.dustSensor') : t('toast.dustButton')),
   onSieve: () => renderControls(), // er ligt nog iets in de zeef, maar niet meer hetzelfde
   // uit de goot: wat verdwijnt is meteen geboekt, ook als je de pan niet afmaakt
-  onLost: (src) => { if (loseFind(state.sluice, src)) save(); },
+  onLost: (src) => { if (losePanFind(state.sluice, src)) save(); },
   onDustLost: (n) => {
-    if (loseDust(state.sluice, n)) save();
+    if (losePanDust(state.sluice, n)) save();
     if (n === pan.dust.pool) toast(t('toast.dustMissed'));
   },
   onDustLoose: () => { toast(t('toast.dustLoose')); renderControls(); },
   onDone: ({ large, zones, fixed, empty, washedOut, collected } = {}) => {
+    endPan(state.sluice, { fixed });
     if (fixed) {
-      finishPanLoad(state.sluice);
       if (empty) toast(t('toast.panLoadEmpty'));
       else if (washedOut && collected === 0) toast(t('toast.panLoadGone'));
     }
@@ -335,8 +332,7 @@ function setTool(tool) {
 }
 function panConcentrate(batchId) {
   if (pan.phase !== 'empty') { toast(t('toast.panBusy')); return; }
-  const capacity = Math.round(PAN_UNITS * (state.large.includes(state.pan) ? LARGE.volume : 1));
-  const { ok, load, reason } = startPanLoad(state.sluice, batchId, { capacity, zones: !!PANS[state.pan].zones });
+  const { ok, load, reason } = beginConcentratePan(state.sluice, batchId, { pan: PANS[state.pan], large: state.large.includes(state.pan) });
   if (!ok) {
     toast(t({ blacksand: 'sluice.xpOnly', busy: 'toast.panBusy' }[reason] ?? 'toast.batchGone'));
     return;
@@ -591,16 +587,16 @@ function buyTicket(k) {
 /** Voor vertrek de goot en de pan inpakken. Ligt er nog iets in de goot, dan beslist de speler eerst. */
 function packUp(go) {
   // pas als de reis echt doorgaat, gaat het concentraat uit de pan terug in de rugzak
-  const leave = () => {
-    const batchId = state.sluice.panLoad?.batchId;
-    if (returnPanLoad(state.sluice)) {
+  const packed = leaving(state.sluice);
+  if (packed !== 'ask') {
+    if (packed.returned) {
       pan.abandon();
       renderControls();
-      if (state.sluice.batches.some((batch) => batch.id === batchId)) toast(t('toast.panReturned')); // was alles al opgeraapt, dan is hij op
+      if (packed.kept) toast(t('toast.panReturned'));
     }
     go();
-  };
-  if (!holdsMaterial(state.sluice)) { state.sluice.session = null; leave(); return; }
+    return;
+  }
   modal(`<h2>${t('pack.title')}</h2><p>${t('pack.text')}</p>
     <button class="btn primary wide" id="b-tosluice" data-close>${t('pack.toSluice')}</button>
     <button class="btn wide" data-close>${t('pack.back')}</button>
@@ -610,7 +606,7 @@ function packUp(go) {
       <div class="two"><button class="btn wide" data-close>${t('pack.back')}</button><button class="btn wide danger" id="b-dump2" data-close>${t('pack.sureYes')}</button></div>`, () => {
       $('#b-dump2').onclick = () => {
         discardSession(state.sluice);
-        leave();
+        packUp(go); // de goot is nu leeg
         save();
         const top = $('.screens').scrollTop;
         renderDorp();
