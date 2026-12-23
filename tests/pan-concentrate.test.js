@@ -367,6 +367,26 @@ test('ook uit de zeef en via de hond komt het nummer mee', (t) => {
   assert.deepEqual(called('onCollect'), [['nugget', 1, 40], ['fossil', 1, 41], ['meteorite', 1, 42]]);
 });
 
+test('bij elke vondst uit een vaste lading is te zien dat hij vast is', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const [flake, [nugget, fossil]] = [FINDS[3], BIG_FINDS];
+  const lifted = (load, held, pick) => (made) => { loadAndLift(made, load, { held }); pick(made.pan); };
+  const sieved = (made) => { made.pan.loadConcentrate({ finds: [nugget, fossil], bulk: BULK }); made.pan.stage = 'stones'; };
+  const cases = {
+    'uit de pan': [['flake'], lifted({ finds: [flake], bulk: BULK }, 0, (pan) => pan.take(pan.finds[0]))],
+    'uit de zeef': [['fossil'], (made) => { sieved(made); made.pan.take(made.pan.sieveFinds[1]); }],
+    'door de hond gered': [['nugget'], (made) => { sieved(made); made.pan.discardNugget(made.pan.sieveFinds[0]); }],
+    stof: [['dust'], lifted({ finds: DUST, bulk: BULK }, 14, (pan) => pan.collectDust())],
+  };
+  for (const [name, [types, play]] of Object.entries(cases)) {
+    const made = newPan({ pan: PANS.xp }, { onNuggetLost: true });
+    const seen = [];
+    made.pan.hooks.onCollect = (type) => { seen.push([type, made.pan.fixed]); };
+    play(made);
+    assert.deepEqual(seen, types.map((type) => [type, true]), name);
+  }
+});
+
 test('zonder vaste lading komt er geen nummer of vlag mee', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { pan, called } = newPan();

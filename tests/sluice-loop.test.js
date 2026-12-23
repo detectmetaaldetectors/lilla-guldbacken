@@ -18,7 +18,7 @@ import { siteFor, GOOD, Z_DOWN } from '../tools/sluice-report.mjs';
 import { installFakeDom, fakeCanvas, seedRandom, playTo } from './helpers/fake-canvas.js';
 
 installFakeDom();
-const { Pan } = await import('../src/pan.js');
+const { Pan, LARGE } = await import('../src/pan.js');
 
 const KEY = 'lilla-guldbacken-v1';
 const STEP = 1 / 30;
@@ -36,19 +36,22 @@ const fresh = () => ensurePets({
 /**
  * De spelstand met de goudpan eraan, geknoopt zoals in src/main.js: opslaan, `onCollect`, `onDone` en `panConcentrate`.
  * `reloads`: na elke opdracht, bij het gieten, in elke stap van de pan en na elke vondst wordt de bladzijde opnieuw geladen.
+ * `large`: de grote versie van de pan.
  * `twice`: elke opdracht, elke overdracht en elke vondst komt twee keer binnen.
  */
 class Game {
-  constructor(timers, { saved = null, pan = 'xp', reloads = false, twice = false } = {}) {
-    Object.assign(this, { timers, reloads, twice, storage: new Map(), tray: [], picked: [], seenStages: new Set() });
+  constructor(timers, { saved = null, pan = 'xp', large = false, reloads = false, twice = false } = {}) {
+    Object.assign(this, { timers, reloads, twice, storage: new Map(), tray: [], picked: [], loads: [], past: { input: [], places: [], taken: [] }, seenStages: new Set() });
     this.load(saved);
     this.startInv = { ...this.state.inv };
     this.state.sluice.owned = true;
+    if (large) this.state.large.push(pan);
     this.usePan(pan);
   }
 
   get sluice() { return this.state.sluice; }
   get session() { return this.sluice.session; }
+  get large() { return this.state.large.includes(this.state.pan); }
 
   load(text) {
     const { state, problems } = readSave(text, fresh);
@@ -94,19 +97,22 @@ class Game {
 
   newPan() {
     const pan = new Pan(fakeCanvas(), {
-      getOptions: () => ({ location: LOCATIONS[this.state.loc], pan: PANS[this.state.pan], large: false, night: 0 }),
+      getOptions: () => ({ location: LOCATIONS[this.state.loc], pan: PANS[this.state.pan], large: this.large, night: 0 }),
       onCollect: (type, n, src) => {
         const { inv, stats } = this.state;
         const { stage } = this.pan;
-        const granted = type === 'dust' ? claimDust(this.sluice, n) : claimFind(this.sluice, src)?.count ?? 0;
-        if (!granted) return;
+        let granted = n;
+        if (this.pan.fixed) {
+          granted = type === 'dust' ? claimDust(this.sluice, n) : claimFind(this.sluice, src)?.count ?? 0;
+          if (!granted) return;
+        }
         inv[type] = (inv[type] || 0) + granted;
         if (isGold(type)) stats.gold += granted;
         this.picked.push({ type, id: src, stage });
         this.save();
       },
-      onDone: () => {
-        this.repeat(() => finishPanLoad(this.sluice));
+      onDone: ({ fixed }) => {
+        if (fixed) this.repeat(() => finishPanLoad(this.sluice));
         this.state.stats.pans++;
         this.save();
       },
@@ -120,6 +126,7 @@ class Game {
     const order = { ...command, tx: nextId(this.sluice, 'tx') };
     const { ok, reason } = this.repeat(() => apply(this.session, order));
     assert.ok(ok, `${command.type}: ${reason}`);
+    this.check();
     this.save();
     if (this.reloads) this.reload();
   }
@@ -131,6 +138,7 @@ class Game {
   playRound(seed, { sloppy = false, way = {}, flush = 5, refill } = {}) {
     const { pitch, zUp, rate } = { ...GOOD, ...way };
     const site = siteFor({ pitch, zUp });
+    if (this.session) this.closeRound();
     this.sluice.session = createSession({ id: nextId(this.sluice, 'sessie'), loc: this.state.loc, seed, site });
     this.send({ type: 'place', site });
     this.send({ type: 'setHeights', zUp, zDown: Z_DOWN });
@@ -168,15 +176,25 @@ class Game {
     if (this.reloads) this.reload();
   }
 
+  /** Onthoudt van de vorige ronde wat erin ging en wat er bij de goot achterbleef: de boekhouding loopt door. */
+  closeRound() {
+    const { concentrate, ...left } = placesOf(this.session);
+    this.past.input.push(...inputOf(this.session));
+    this.past.places.push(...Object.values(left).flat());
+    this.past.taken.push(...asList(this.session.taken.finds));
+  }
+
   // ---- bij de goudpan ----
 
   /** `panConcentrate` uit src/main.js. */
   loadPan(batchId) {
     assert.equal(this.pan.phase, 'empty');
     const zones = Boolean(PANS[this.state.pan].zones);
-    const start = () => startPanLoad(this.sluice, batchId, { capacity: PAN_UNITS, zones });
+    const capacity = Math.round(PAN_UNITS * (this.large ? LARGE.volume : 1));
+    const start = () => startPanLoad(this.sluice, batchId, { capacity, zones });
     const { ok, load, reason } = start();
     assert.ok(ok, reason);
+    this.loads.push(sum(load.bulk));
     if (this.twice) assert.deepEqual(start(), { ok: false, reason: 'busy' });
     if (!this.pan.loadConcentrate(load)) returnPanLoad(this.sluice);
     if (this.twice) assert.equal(this.pan.loadConcentrate(load), false);
@@ -261,14 +279,14 @@ class Game {
 
   /** Elke vondst uit de emmer is op precies één plek: bij de goot, in de rugzak, in de pan, opgeraapt of verloren. */
   check() {
-    const { sluice, session } = this;
+    const { sluice, session, past } = this;
     assertSluiceConserved(sluice);
     assert.deepEqual(this.gained(), sluice.ledger.claimed);
     assertConserved(inputOf(session), placesOf(session));
-    assert.deepEqual(session.taken.finds, sluice.ledger.taken); // hier sluiten de twee boekhoudingen op elkaar aan
-    assertConserved(inputOf(session), {
+    assert.deepEqual(countByType([...past.taken, ...asList(session.taken.finds)]), sluice.ledger.taken); // hier sluiten de twee boekhoudingen op elkaar aan
+    assertConserved([...past.input, ...inputOf(session)], {
       ...placesOf(session),
-      concentrate: [...(session.concentrate?.finds ?? []), ...[this.gained(), this.uncollected(), sluice.ledger.lost].flatMap(asList)],
+      concentrate: [...past.places, ...(session.concentrate?.finds ?? []), ...[this.gained(), this.uncollected(), sluice.ledger.lost].flatMap(asList)],
     });
   }
 }
@@ -407,8 +425,8 @@ loop('M12 een oude spelstand houdt alles en reset wist alles', (play) => {
 
 loop('M14 porties, stof en zeefvondsten in hele aantallen', (play) => {
   // te vlak en niet nagespoeld: dan zit er veel zand in het concentraat
-  for (const pans of [['xp'], ['copper', 'xp']]) {
-    const game = play(2, { pan: pans[0] }, (g) => {
+  for (const { pans, large = false } of [{ pans: ['xp'] }, { pans: ['copper', 'xp'] }, { pans: ['xp'], large: true }]) {
+    const game = play(2, { pan: pans[0], large }, (g) => {
       g.playRound(2, { way: { pitch: 2 }, flush: 0 });
       const [{ bulk, finds }] = g.sluice.batches;
       assert.ok(sum(bulk) > PAN_UNITS);
@@ -420,6 +438,7 @@ loop('M14 porties, stof en zeefvondsten in hele aantallen', (play) => {
       }
       assert.deepEqual(g.sluice.batches, []);
     });
+    assert.equal(game.loads[0], large ? 1.5 * PAN_UNITS : PAN_UNITS); // de grote pan neemt meer mee
     const { inv } = game.state;
     assert.ok(inv.dust > 0);
     for (const [type, count] of Object.entries(inv)) {

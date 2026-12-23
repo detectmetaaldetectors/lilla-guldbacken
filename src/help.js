@@ -72,9 +72,9 @@ const NL = {
       <h4>1 · Plaatsen</h4>
       <p>Kies een plek in de beek. In ondiep water stroomt het hard, in een diepe kom juist rustig.</p>
       <h4>2 · Afstellen</h4>
-      <p>Leg de inloop onder water en de goot een beetje schuin naar beneden. Met het bolletje in de waterpas zie je of hij niet naar links of rechts hangt. Leg er <b>ballast</b> op, dan schuift de stroming hem niet weg.</p>
+      <p>Leg de inloop onder water en de goot een beetje schuin naar beneden. Met het bolletje in de waterpas zie je of hij niet naar links of rechts hangt. Leg er <b>ballast</b> op, dan schuift de stroming hem niet weg. Ligt hij goed, tik dan op <b>Zo laten staan</b>.</p>
       <h4>3 · Voeren</h4>
-      <p>Vul de emmer, maak het grind nat en breek de klei: daar kan goud in vastzitten. Houd dan <b>Materiaal toevoegen</b> ingedrukt en begin rustig. Te veel tegelijk stopt de goot vol.</p>
+      <p>Vul de emmer, maak het grind nat en breek de klei: daar kan goud in vastzitten. Tik op <b>Beginnen met voeren</b>, houd <b>Materiaal toevoegen</b> ingedrukt en begin rustig. Te veel tegelijk stopt de goot vol.</p>
       <h4>4 · Uitspoelen</h4>
       <p>Is de emmer leeg, laat het water dan nog even doorlopen. Zo spoelt het laatste lichte zand weg en houd je minder over om te wassen.</p>
       <h4>5 · Opruimen</h4>
@@ -202,9 +202,9 @@ const SV = {
       <h4>1 · Placera</h4>
       <p>Välj en plats i bäcken. I grunt vatten är strömmen stark, i en djup hölja är den lugn.</p>
       <h4>2 · Justera</h4>
-      <p>Lägg inloppet under vattnet och låt rännan luta lite nedåt. Bubblan i vattenpasset visar om den lutar åt vänster eller höger. Lägg på <b>tyngd</b>, så flyttar strömmen den inte.</p>
+      <p>Lägg inloppet under vattnet och låt rännan luta lite nedåt. Bubblan i vattenpasset visar om den lutar åt vänster eller höger. Lägg på <b>tyngd</b>, så flyttar strömmen den inte. När den ligger bra trycker du på <b>Låt den stå så</b>.</p>
       <h4>3 · Mata</h4>
-      <p>Fyll hinken, blöt gruset och bryt leran: det kan sitta guld i den. Håll sedan in <b>Häll i grus</b> och börja lugnt. För mycket på en gång täpper till rännan.</p>
+      <p>Fyll hinken, blöt gruset och bryt leran: det kan sitta guld i den. Tryck på <b>Börja mata</b>, håll in <b>Häll i grus</b> och börja lugnt. För mycket på en gång täpper till rännan.</p>
       <h4>4 · Skölj</h4>
       <p>När hinken är tom låter du vattnet rinna en stund till. Då spolas den sista lätta sanden bort och du får mindre kvar att vaska.</p>
       <h4>5 · Töm</h4>
@@ -332,9 +332,9 @@ const EN = {
       <h4>1 · Place</h4>
       <p>Pick a spot in the stream. Shallow water runs fast, a deep pool moves slowly.</p>
       <h4>2 · Adjust</h4>
-      <p>Set the inlet under water and let the box slope down a little. The bubble in the spirit level shows whether it leans left or right. Put <b>ballast</b> on it, so the current can't push it out of place.</p>
+      <p>Set the inlet under water and let the box slope down a little. The bubble in the spirit level shows whether it leans left or right. Put <b>ballast</b> on it, so the current can't push it out of place. When it sits right, tap <b>Leave it like this</b>.</p>
       <h4>3 · Feed</h4>
-      <p>Fill the bucket, wet the gravel and break the clay: there may be gold stuck in it. Then hold <b>Add material</b> and start gently. Too much at once clogs the box.</p>
+      <p>Fill the bucket, wet the gravel and break the clay: there may be gold stuck in it. Tap <b>Start feeding</b>, hold <b>Add material</b> and start gently. Too much at once clogs the box.</p>
       <h4>4 · Rinse</h4>
       <p>When the bucket is empty, let the water run a little longer. The last light sand washes away and you have less left to pan.</p>
       <h4>5 · Clean up</h4>
