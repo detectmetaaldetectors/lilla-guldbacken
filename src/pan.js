@@ -19,6 +19,13 @@ const ARMS = {
 const SMALL_RATIO = 170 / 278; // kleine pan t.o.v. de grote
 // Grote pan: meer grind per pan, dus meer van alles; zeven en wassen duren wat langer.
 const LARGE = { volume: 1.5, sieveSpeed: 0.75, washSpeed: 0.85, shakeSpeed: 0.8 };
+// Concentraat uit de goot: zoveel zie je in de pan per korrel uit de goot. Een gewone pan toont 330 korrels licht
+// zand voor de ongeveer 800 die de goot in een pan-inhoud telt. `most` = hooguit; meer zwart zand past niet in het 3D-beeld.
+const CONCENTRATE = {
+  sand: { share: 0.4, most: 600 }, black: { share: 0.4, most: 200 },
+  stones: { share: 0.06, most: 12 }, pebbles: { share: 0.03, most: 6 }, lumps: { share: 0.1, most: 6 },
+};
+const shown = (kind, amount) => Math.min(CONCENTRATE[kind].most, Math.ceil(amount * CONCENTRATE[kind].share));
 
 // XP-pan: vier werkzones. Hoeken in graden in de pan zelf, met de klok mee vanaf 12 uur
 // (gemeten op de tekening pan-xp). Rond de pan liggen ze zo: grof, fijn, glad, snakeskin.
@@ -126,6 +133,7 @@ export class Pan {
     this.wobX = 0; this.wobY = 0;
     this.pointer = null;
     this.running = false;
+    this.fixed = false; this.emptyLoad = false; // fixed: er ligt een vaste lading uit de goot in de pan
     this._hintT = 0;
     this.bindPointer();
     this.resize();
@@ -192,38 +200,13 @@ export class Pan {
   scoop() {
     if (this.stage !== 'empty') return;
     const o = this.opts; const loc = o.location;
-    this.panLarge = !!o.large;
-    this.panZones = !!o.pan.zones;
-    this.rot = 0; this.rotTarget = 0;
-    this.zoneTime = { coarse: 0, fine: 0, smooth: 0, snake: 0 }; this.zoneOrder = [];
-    this.dustPend = null; this.touchSide = 0; this.side = 0;
+    this.setupPan(o);
     if (this.panZones) { const pool = randInt(26, 34); this.dust = { pool, loose: pool, held: 0 }; } else this.dust = null;
-    this.snakeSpecks = Array.from({ length: 30 }, () => ({ a: rand(52, 120) * Math.PI / 180, r: rand(0.66, 0.9), s: rand(0.7, 1.2), tw: Math.random() * TAU }));
+    this.makeSnakeSpecks();
     const vol = this.panLarge ? LARGE.volume : 1;
-    this.grains = [];
-    for (let i = 0, n = Math.round(330 * vol); i < n; i++) {
-      const [x, y] = inDisk(0.82);
-      this.grains.push({ x, y, z: Math.random(), kind: 'sand', c: loc.sand[i % loc.sand.length], s: rand(1.6, 3.3), w: 1, k: rand(0.7, 1.3), fall: null, a: 1 });
-    }
-    for (let i = 0, n = Math.round(34 * vol); i < n; i++) {
-      const [x, y] = inDisk(0.8);
-      this.grains.push(blackGrain(x, y, i));
-    }
-    this.initialSand = Math.round(330 * vol);
-    // grote stenen blijven in de zeef liggen
-    this.stones = [];
-    for (let i = 0, n = Math.round(randInt(5, 8) * vol); i < n; i++) {
-      const [x, y] = inDisk(0.68);
-      const g = randInt(100, 150);
-      this.stones.push({ x, y, s: rand(15, 22) * (this.Rl / 150), c: `rgb(${g},${g - 6},${g - 14})`, pts: shapePoints(10, 0.15), rot: Math.random() * TAU, out: null });
-    }
-    // middelgrote steentjes vallen door de zeef en moet je later uit de pan tikken
-    this.pebbles = [];
-    for (let i = 0, n = randInt(2, 4) + (this.large ? randInt(1, 2) : 0); i < n; i++) {
-      const [x, y] = inDisk(0.7);
-      const g = randInt(95, 140);
-      this.pebbles.push({ x, y, z: rand(0.3, 0.9), s: rand(7, 10) * this.unitP, c: `rgb(${g},${g - 8},${g - 16})`, pts: shapePoints(9, 0.18), rot: Math.random() * TAU, out: null, w: 0.3 });
-    }
+    this.addSand(loc.sand, Math.round(330 * vol), Math.round(34 * vol));
+    this.addStones(Math.round(randInt(5, 8) * vol));
+    this.addPebbles(randInt(2, 4) + (this.large ? randInt(1, 2) : 0));
     // vondsten
     const n = Math.round((randInt(loc.finds[0], loc.finds[1]) + o.pan.bonus) * vol);
     this.finds = []; this.sieveFinds = [];
@@ -231,13 +214,7 @@ export class Pan {
     for (let i = 0; i < n; i++) {
       const type = pickWeighted(loc.table);
       if (FINDS[type].kind === 'gold') hasGold = true;
-      const f = this.makeFind(type);
-      // grote schatten en klompjes blijven in de zeef liggen, onder de modder
-      if (BIG_RELICS.includes(type) || type === 'nugget') {
-        if (type === 'nugget') f.dirt = 1;
-        f.mudS = Math.max(f.s * 1.5, rand(11, 14) * (this.Rl / 150)); // de modderklont eromheen lijkt op een kleine steen
-        this.sieveFinds.push(f);
-      } else this.finds.push(f);
+      this.addFind(type);
     }
     if (!hasGold) this.finds.push(this.makeFind('grain'));
     // in het donker helpt een lamp: je ziet net iets meer (en met UV lichten edelstenen op)
@@ -254,30 +231,157 @@ export class Pan {
     this.panLight = L;
     // een tevreden hond snuffelt af en toe iets extra's op
     if (o.dogFind && Math.random() < o.dogFind) { this.finds.push(this.makeFind(pickWeighted(loc.table))); this.hooks.onDogFind?.(); }
-    // kleiklonten en wortels voor stap 2
-    this.lumps = [];
-    for (let i = 0, m = randInt(3, 5) + (this.large ? 1 : 0); i < m; i++) {
-      const [x, y] = inDisk(0.62);
-      this.lumps.push({ x, y, s: rand(13, 19) * this.unitP, hp: 3, pts: shapePoints(10, 0.2), hit: 0, hide: null });
-    }
+    this.addLumps(randInt(3, 5) + (this.large ? 1 : 0));
     // soms zit een vondst verstopt in een kleiklont
     if (this.finds.length > 1 && Math.random() < 0.6) {
       const f = this.finds[0]; f.inLump = true; this.lumps[0].hide = f;
     }
+    this.addRoots(randInt(1, 2));
+    this.startSieving();
+  }
+
+  /** De maat en de zones van de pan, vast tot hij weer leeg is. */
+  setupPan(o) {
+    this.panLarge = !!o.large;
+    this.panZones = !!o.pan.zones;
+    this.rot = 0; this.rotTarget = 0;
+    this.zoneTime = { coarse: 0, fine: 0, smooth: 0, snake: 0 }; this.zoneOrder = [];
+    this.dustPend = null; this.touchSide = 0; this.side = 0;
+  }
+
+  makeSnakeSpecks() {
+    this.snakeSpecks = Array.from({ length: 30 }, () => ({ a: rand(52, 120) * Math.PI / 180, r: rand(0.66, 0.9), s: rand(0.7, 1.2), tw: Math.random() * TAU }));
+  }
+
+  addSand(colors, sand, black) {
+    this.grains = [];
+    for (let i = 0; i < sand; i++) {
+      const [x, y] = inDisk(0.82);
+      this.grains.push({ x, y, z: Math.random(), kind: 'sand', c: colors[i % colors.length], s: rand(1.6, 3.3), w: 1, k: rand(0.7, 1.3), fall: null, a: 1 });
+    }
+    for (let i = 0; i < black; i++) {
+      const [x, y] = inDisk(0.8);
+      this.grains.push(blackGrain(x, y, i));
+    }
+    this.initialSand = sand;
+  }
+
+  // grote stenen blijven in de zeef liggen
+  addStones(n) {
+    this.stones = [];
+    for (let i = 0; i < n; i++) {
+      const [x, y] = inDisk(0.68);
+      const g = randInt(100, 150);
+      this.stones.push({ x, y, s: rand(15, 22) * (this.Rl / 150), c: `rgb(${g},${g - 6},${g - 14})`, pts: shapePoints(10, 0.15), rot: Math.random() * TAU, out: null });
+    }
+  }
+
+  // middelgrote steentjes vallen door de zeef en moet je later uit de pan tikken
+  addPebbles(n) {
+    this.pebbles = [];
+    for (let i = 0; i < n; i++) {
+      const [x, y] = inDisk(0.7);
+      const g = randInt(95, 140);
+      this.pebbles.push({ x, y, z: rand(0.3, 0.9), s: rand(7, 10) * this.unitP, c: `rgb(${g},${g - 8},${g - 16})`, pts: shapePoints(9, 0.18), rot: Math.random() * TAU, out: null, w: 0.3 });
+    }
+  }
+
+  // kleiklonten en wortels voor stap 2
+  addLumps(n) {
+    this.lumps = [];
+    for (let i = 0; i < n; i++) {
+      const [x, y] = inDisk(0.62);
+      this.lumps.push({ x, y, s: rand(13, 19) * this.unitP, hp: 3, pts: shapePoints(10, 0.2), hit: 0, hide: null });
+    }
+  }
+
+  addRoots(n) {
     this.roots = [];
-    for (let i = 0, m = randInt(1, 2); i < m; i++) {
+    for (let i = 0; i < n; i++) {
       const [x, y] = inDisk(0.5);
       this.roots.push({ x, y, a: Math.random() * TAU, len: rand(0.35, 0.55), out: null, bends: [rand(-0.4, 0.4), rand(-0.4, 0.4), rand(-0.4, 0.4)] });
     }
+  }
+
+  /** Legt een nieuwe vondst in de pan of in de zeef. */
+  addFind(type) {
+    const f = this.makeFind(type);
+    // grote schatten en klompjes blijven in de zeef liggen, onder de modder
+    if (BIG_RELICS.includes(type) || type === 'nugget') {
+      if (type === 'nugget') f.dirt = 1;
+      f.mudS = Math.max(f.s * 1.5, rand(11, 14) * (this.Rl / 150)); // de modderklont eromheen lijkt op een kleine steen
+      this.sieveFinds.push(f);
+    } else this.finds.push(f);
+    return f;
+  }
+
+  resetWash() {
     this.lostThisPan = 0;
     this.warnedLoss = false;
     clearTimeout(this._washT); this._washT = null;
     this.water.fill(0); this.dip = 0; this.dipIn = 0; this._scoopAt = null; this._dryT = 0; this._dryAt = -99;
     this.shake = 0; this.tilt = 0; this.touchTilt = 0; this.energy = 0; this.swirlTotal = 0;
+  }
+
+  startSieving() {
+    this.resetWash();
     audio.scoop();
     this.splash(this.cx, this.cy, 14, '#b89c74');
     this.setStage('sieve');
   }
+
+  // ---------- Een portie concentraat uit de goot ----------
+  /**
+   * Vult de lege pan met precies deze vondsten [{ id, type, count }] en dit zand { light, heavy, gravel, clay }.
+   * Er komt niets bij: geen geluk, geen lamp, geen hond. Geeft false als dat niet kan; dan verandert er niets.
+   */
+  loadConcentrate({ finds, bulk }) {
+    if (this.stage !== 'empty') return false;
+    const single = finds.filter((f) => f.type !== 'dust');
+    if (single.some((f) => f.count > 1)) return false; // alleen stof komt met meer tegelijk
+    const o = this.opts;
+    this.setupPan(o);
+    this.fixed = true;
+    // zonder werkzones vang je geen stof: dan hoort het ook niet in de lading
+    const pool = this.panZones ? finds.reduce((sum, f) => sum + (f.type === 'dust' ? f.count : 0), 0) : 0;
+    this.dust = pool > 0 ? { pool, loose: pool, held: 0 } : null;
+    this.makeSnakeSpecks();
+    this.addSand(o.location.sand, shown('sand', bulk.light), shown('black', bulk.heavy));
+    this.addStones(shown('stones', bulk.gravel));
+    this.addPebbles(shown('pebbles', bulk.gravel));
+    this.finds = []; this.sieveFinds = [];
+    for (const f of single) this.addFind(f.type).src = f.id;
+    this.panLight = this.lightNow(o);
+    this.addLumps(shown('lumps', bulk.clay));
+    this.addRoots(bulk.clay > 0 ? randInt(1, 2) : 0);
+    this.emptyLoad = !single.length && !pool && Object.values(bulk).every((n) => n === 0);
+    if (this.emptyLoad) {
+      // niets te wassen: meteen naar het einde, zonder de knoppen en uitleg van de laatste stap te tonen
+      this.resetWash();
+      this.stage = 'reveal';
+      this.checkDone();
+    } else this.startSieving();
+    return true;
+  }
+
+  /** Haalt de pan meteen leeg en meldt niets: wie dit roept, regelt zelf wat er met de inhoud gebeurt. */
+  abandon() {
+    for (const timer of [this._st, this._sk, this._washT, this._doneT]) clearTimeout(timer);
+    this.resetWash();
+    this.clearPan();
+    this.sieveFinds = [];
+    this.pointer = null; this.holdTilt = false; this.holdShake = false; this.holdSieve = false; this.holdKnead = false;
+    this.stage = 'empty';
+  }
+
+  clearPan() {
+    this.grains = []; this.pebbles = []; this.finds = []; this.stones = []; this.lumps = []; this.roots = [];
+    this.dust = null; this.dustPend = null; this.touchSide = 0;
+    this.fixed = false; this.emptyLoad = false;
+  }
+
+  /** Wat er bij een vaste lading extra in het bericht aan het eind staat. */
+  fixedInfo() { return this.fixed ? { fixed: true, ...(this.emptyLoad && { empty: true }) } : {}; }
 
   makeFind(type) {
     const f = FINDS[type];
@@ -453,7 +557,7 @@ export class Pan {
     this.stones.push(stone);
     this.toss(stone);
     // de hond kan het klompje terugbrengen: dan is het niet verloren
-    if (this.hooks.onNuggetLost?.() === true) this.hooks.onCollect?.('nugget', 1);
+    if (this.hooks.onNuggetLost?.() === true) this.hooks.onCollect?.('nugget', 1, f.src);
     else this.lostThisPan++;
   }
 
@@ -471,6 +575,7 @@ export class Pan {
     audio.scoop();
     this.water.fill(1);
     this.setStage('soak');
+    this.checkSoak(); // zonder klei en wortels valt er niets te kneden
   }
 
   hitLump(l) {
@@ -538,7 +643,7 @@ export class Pan {
     audio.plink(f.type === 'nugget' || info.price >= 100 ? 'rare' : info.kind === 'gold' ? 'gold' : 'gem');
     audio.buzz(info.price >= 100 ? [10, 40, 20] : 12);
     this.floaters.push({ x, y: y - 10, text: `${prefix}+ ${t(`find.${f.type}`)}`, t: 0, rare: info.price >= 100 });
-    this.hooks.onCollect?.(f.type);
+    this.hooks.onCollect?.(f.type, 1, f.src);
     this.checkDone();
   }
 
@@ -566,11 +671,11 @@ export class Pan {
       this._washT = null;
       if (!['pan', 'ready', 'reveal'].includes(this.stage) || !this.nothingLeft()) return;
       const zones = this.panZones ? Object.values(this.zoneTime).filter((v) => v > 1.5).length : 0;
-      this.grains = []; this.pebbles = []; this.finds = []; this.stones = []; this.lumps = []; this.roots = [];
-      this.dust = null; this.dustPend = null; this.touchSide = 0; this.holdTilt = false; this.holdShake = false;
+      const info = this.fixedInfo();
+      this.clearPan(); this.holdTilt = false; this.holdShake = false;
       this.setStage('empty');
       this.hooks.onWashedOut?.();
-      this.hooks.onDone?.({ lost: this.lostThisPan, large: this.panLarge, zones, washedOut: true });
+      this.hooks.onDone?.({ lost: this.lostThisPan, large: this.panLarge, zones, washedOut: true, ...info });
     }, 900);
   }
 
@@ -580,10 +685,10 @@ export class Pan {
       clearTimeout(this._doneT);
       this._doneT = setTimeout(() => {
         const zones = this.panZones ? Object.values(this.zoneTime).filter((v) => v > 1.5).length : 0;
-        this.grains = []; this.pebbles = []; this.finds = []; this.stones = []; this.lumps = []; this.roots = [];
-        this.dust = null; this.dustPend = null; this.touchSide = 0;
+        const info = this.fixedInfo();
+        this.clearPan();
         this.setStage('empty');
-        this.hooks.onDone?.({ lost: this.lostThisPan, large: this.panLarge, zones });
+        this.hooks.onDone?.({ lost: this.lostThisPan, large: this.panLarge, zones, ...info });
       }, 750);
     }
   }
@@ -646,9 +751,10 @@ export class Pan {
     const perfect = PERFECT_ORDER.every((z, i) => this.zoneOrder[i] === z);
     // alleen stof dat snakeskin echt vasthoudt, blijft over; los stof spoelt bij het optillen weg
     const lamp = this.panLight?.dust || 0; // met een hoofdlamp zie je meer glinsterend stof
-    const n = Math.round(D.held * (perfect ? 1 : DUST.wrongOrder) * (1 + lamp));
+    // een vaste lading geeft precies wat er gevangen is: geen straf, geen extra, en één stofje telt ook
+    const n = this.fixed ? Math.min(D.pool, Math.floor(D.held)) : Math.round(D.held * (perfect ? 1 : DUST.wrongOrder) * (1 + lamp));
     this.dustResult = { n, perfect, order: [...this.zoneOrder] };
-    if (n < 2) return;
+    if (n < (this.fixed ? 1 : 2)) return;
     const line = [];
     const cnt = Math.min(110, Math.max(36, Math.round(n * 3.6)));
     for (let i = 0; i < cnt; i++) {
@@ -715,7 +821,7 @@ export class Pan {
     const D = this.dustPend;
     if (!D || D.sep < 1) return;
     const [x, y] = this.toScreen(0, 0.2);
-    this.hooks.onCollect?.('dust', D.n);
+    this.hooks.onCollect?.('dust', D.n, this.fixed ? 'dust' : undefined);
     this.floaters.push({ x, y: y - 10, text: `+ ${D.n} ${t('find.dust')}`, t: 0, rare: true });
     audio.plink('rare');
     audio.buzz([10, 40, 20]);
@@ -778,13 +884,14 @@ export class Pan {
         else { g.x += (Math.random() - 0.5) * E * 0.01; g.y += (Math.random() - 0.5) * E * 0.01; }
       }
       // bij het zeven spoelt de modder langzaam van een klompje af
-      const frac = fallen / this.grains.length;
+      const frac = this.grains.length ? fallen / this.grains.length : 1;
       for (const f of this.sieveFinds) if (f.type === 'nugget' && !f.taken) f.dirt = Math.min(f.dirt, 1 - 0.38 * Math.min(1, frac / 0.93));
       this.wobX = Math.sin(this.time * 28) * Math.min(5, E * 4);
       this.wobY = 0;
       if (frac > 0.93) {
         for (const g of this.grains) if (g.fall === null) g.fall = 0;
         this.setStage('stones');
+        this.checkStones(); // een lege zeef is meteen klaar
       }
     } else if (st === 'soak') {
       this.wobX = 0; this.wobY = 0;
