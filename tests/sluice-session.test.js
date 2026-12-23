@@ -358,6 +358,57 @@ test('waarden buiten het bereik en onzin worden geweigerd', () => {
   refused(s, { type: 'pour', rate: 10, submerged: 'ja' });
 });
 
+const SHALLOW = { ...SITE, depth: 0.03 };
+
+test('de goot kan niet dieper liggen dan de bodem van de beek', () => {
+  const s = play(fresh(), [{ type: 'place', site: SHALLOW }]);
+  for (const [zUp, zDown] of [[-0.031, 0], [0, -0.031], [-0.05, -0.05]]) refused(s, { type: 'setHeights', zUp, zDown });
+  must(s, { type: 'setHeights', zUp: -0.03, zDown: -0.03 }); // op de bodem mag wel
+  assert.ok(viaJson(s));
+  must(s, { type: 'place', site: SITE });
+  must(s, { type: 'setHeights', zUp: -0.05, zDown: -0.05 });
+});
+
+test('op een ondiepere plek komt de goot op de bodem te liggen', () => {
+  const heights = ({ setup }) => [setup.zUp, setup.zDown];
+  const s = play(fresh(), [{ type: 'place', site: SITE }, { type: 'setHeights', zUp: -0.05, zDown: -0.02 }]);
+  const before = { ...s.setup };
+  must(s, { type: 'place', site: SHALLOW });
+  assert.deepEqual(s.setup, { ...before, zUp: -0.03 }); // alleen wat te diep lag gaat omhoog
+  assert.ok(viaJson(s));
+  must(s, { type: 'place', site: { ...SITE, depth: 0.01 } });
+  assert.deepEqual(heights(s), [-0.01, -0.01]);
+  must(s, { type: 'place', site: SITE });
+  assert.deepEqual(heights(s), [-0.01, -0.01]); // en op een diepere plek zakt hij niet vanzelf
+});
+
+test('een opgeslagen goot onder de bodem van de beek is ongeldig', () => {
+  const good = serialize(play(fresh(), [{ type: 'place', site: SITE }, { type: 'setHeights', zUp: -0.05, zDown: -0.05 }]));
+  assert.ok(restore(good));
+  for (const key of ['zUp', 'zDown']) {
+    const data = structuredClone(good);
+    Object.assign(data.setup, { zUp: -0.02, zDown: -0.02, [key]: -0.05 });
+    data.site.depth = 0.03;
+    assert.equal(restore(data), null, key);
+  }
+});
+
+test('in een ondiepe beek is er minder water te krijgen dan in een diepe', () => {
+  /** Het meeste debiet dat met welke hoogte van de inloop ook te halen is. */
+  const most = (depth, divert) => {
+    let best = 0;
+    for (let mm = 0; mm <= 150; mm += 5) {
+      const s = play(fresh(), [{ type: 'place', site: { ...SITE, depth } }, { type: 'setDivert', divert }]);
+      if (!apply(s, { type: 'setHeights', zUp: -mm / 1000, zDown: -0.008 }).ok) continue;
+      tick(s, 150);
+      best = Math.max(best, s.flow.Q);
+    }
+    return best;
+  };
+  assert.ok(most(0.03, 0) < 0.7 * most(0.12, 0), 'zonder omleidstenen');
+  assert.ok(most(0.03, 1) < 0.95 * most(0.12, 1), 'met omleidstenen');
+});
+
 test('dezelfde tx twee keer heeft maar één effect', () => {
   const s = play(fresh(), TO_PREPARING);
   const twice = (command) => {

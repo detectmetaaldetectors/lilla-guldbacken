@@ -47,6 +47,8 @@ const isSeed = (value) => isWhole(value, 0xffffffff);
 const isTx = (value) => typeof value === 'string' && value.length > 0 && value.length <= TX_LENGTH;
 const isSite = (site) => Object.entries(SITE).every(([key, range]) => within(site?.[key], range)) && site.depth > 0;
 const pickSite = ({ depth, speed, drop }) => ({ depth: depth + 0, speed: speed + 0, drop: drop + 0 });
+/** Hoogte van de bodem van de beek; het beekwater staat op 0. Geen kant van de goot kan daaronder liggen. */
+const bedLevel = (site) => -site.depth;
 const grainsOf = (grains) => BULK.reduce((sum, key) => sum + (grains[key] ?? 0), 0);
 
 const noPour = () => ({ rate: 0, submerged: false, carry: 0 });
@@ -190,12 +192,21 @@ const COMMANDS = {
       // De hoop bij de uitloop blijft op de oude plek achter.
       clearOutlet(session.bed);
       session.site = pickSite(site);
+      // De enige opdracht die zelf een waarde bijstelt: waar de beek ondieper is, komt de goot op de bodem te liggen.
+      for (const key of ['zUp', 'zDown']) session.setup[key] = Math.max(session.setup[key], bedLevel(site));
       session.flow = newFlowState();
       returnResidue(session);
       session.phase = 'adjusting';
     },
   },
-  setHeights: { phases: ADJUSTABLE, run: (session, command) => changeSetup(session, command, ['zUp', 'zDown']) },
+  setHeights: {
+    phases: ADJUSTABLE,
+    run(session, command) {
+      const tooDeep = (height) => Number.isFinite(height) && height < bedLevel(session.site);
+      if (tooDeep(command.zUp) || tooDeep(command.zDown)) return 'Zo diep is de beek hier niet.';
+      return changeSetup(session, command, ['zUp', 'zDown']);
+    },
+  },
   setRoll: { phases: ADJUSTABLE, run: (session, command) => changeSetup(session, command, ['roll']) },
   setYaw: { phases: ADJUSTABLE, run: (session, command) => changeSetup(session, command, ['yaw']) },
   setDivert: { phases: ADJUSTABLE, run: (session, command) => changeSetup(session, command, ['divert']) },
@@ -618,6 +629,7 @@ function needCleanup(session) {
 function needConsistent(session) {
   const { phase, site, batch, scoop, pour, bed, parcels, rejects } = session;
   need(site === null ? ['idle', 'placing'].includes(phase) : isSite(site));
+  need(site === null || Math.min(session.setup.zUp, session.setup.zDown) >= bedLevel(site));
   need((batch === null) === (session.batches === 0) && (!batch || batch.loc === session.loc));
   need(pour.rate === 0 || (scoop !== null && phase === 'feeding'));
 
