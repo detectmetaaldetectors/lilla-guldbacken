@@ -243,7 +243,7 @@ Rules. `flow` is the discharge `field.Q` against `SLUICE.hints.flowFull`. `load`
 
 **Files:**
 - Create: `src/sluice/ui.js`, `src/sluice/view2d.js` (a first schematic drawing; Task 7 makes it good)
-- Modify: `src/main.js`, `src/i18n.js`, `src/style.css`
+- Modify: `src/main.js`, `src/i18n.js`, `src/style.css`, `src/sluice/store.js`, `src/pan.js` (one export), `tests/sluice-store.test.js`
 
 **Interfaces:**
 - Consumes: Tasks 1 to 5; the command table in `src/sluice/session.js` (the authority for command names and parameters); `COMPONENTS`, `SIDES` from `cleanup.js`.
@@ -271,6 +271,13 @@ Behaviour.
 - **Saving:** after every accepted command except `lift`, and every five seconds while the loop runs.
 - **Debug:** only under `import.meta.env.DEV`, `window.__game.sluice` gives the session, the last field and `observe`'s result.
 
+- **Carried over from the reviews of Tasks 4 and 5** (do these in this task):
+  - `holdsMaterial(sluice)` in `store.js`, test-first in `tests/sluice-store.test.js`: true when the session holds any find or any grain of sand in the bucket, the scoop, the box (cells and pockets), the reject tray, the catch bucket, a concentrate not yet taken or on a part; the tailings pile does not count. The travel guard uses it instead of `holdsFinds`, so a box with only sand is not packed silently (which would tell the player there was no find in it). `discardSession` on a session with only sand books nothing and sets the session to `null`. Tests: a session after `collect` and one scoop fed → true; after a full cleanup and `takeConcentrate` with everything rinsed → false; a box with sand in a pocket and no finds → true.
+  - The large-pan factor is exported once from `src/pan.js` (`LARGE.volume`) and used in `panConcentrate` instead of a typed `1.5`.
+  - `storageBroken` is cleared when a later save succeeds, so the backpack line disappears again.
+  - The travel toast about the concentrate being back in the backpack shows only when the batch still exists after `returnPanLoad`.
+  - The refusals `'busy'` and `'unknown'` of `startPanLoad` and a failed `loadConcentrate` each give a short toast.
+  - `peekFlow` returns `null` before the box is placed and reads as dry right after `place` and after lifting: pass `null` to `observe` in `cleanup`, `idle` and `concentrateReady`. `canApply` copies the whole session: call it when the controls are redrawn after a command, never per frame. `advance` gives `field: null` on frames without a step: keep the last field for drawing.
 - [ ] **Step 1: Implement** `ui.js`, the schematic `view2d.js` (channel outline, riffles, water level, pocket fill as bars) and the wiring.
 - [ ] **Step 2: Run all tests and the build.** Run: `npm test` then `npm run build`. Expected: all pass.
 - [ ] **Step 3: Play a whole round in the browser** at 390 by 844 with the stepped clock (replace `performance.now` and `requestAnimationFrame` by a manual stepper, because the test browser throttles background tabs): buy, select, place on the middle spot, adjust, fill, wet, break, sieve, feed the whole bucket, rinse, lift, rinse every part, store, pan the concentrate, and check that the inventory rose by exactly what was picked up and that `assertSluiceConserved(state.sluice)` passes at the end. Reload once in every phase and check the phase and its controls come back. Switch tool and tab ten times and check with `window.__game` that only one loop runs. Save one screenshot per phase in the scratchpad and name the paths in the report.
