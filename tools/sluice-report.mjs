@@ -30,7 +30,7 @@ const SCENARIOS = {
   'goed afgesteld': {},
   'te vlak': { pitch: 2 },
   'te steil': { pitch: 10 },
-  'te weinig water': { zUp: -0.008 },
+  'te weinig water': { zUp: -0.006 },
   'te veel water': { zUp: -0.045, divert: 1 },
   scheef: { roll: 5 },
   'uitloop verstopt': { pile: 0.8 },
@@ -43,8 +43,9 @@ const SCENARIOS = {
 // één instelling tegelijk anders dan bij "goed afgesteld"
 const SERIES = {
   helling: { key: 'pitch', values: [2, 3, 4, 5, 6, 7, 8, 10] },
-  inlaatdiepte: { key: 'zUp', values: [-0.008, -0.015, -0.020, -0.025, -0.030, -0.035, -0.040, -0.045] },
+  inlaatdiepte: { key: 'zUp', values: [-0.008, -0.010, -0.012, -0.015, -0.020, -0.025, -0.030, -0.035, -0.040, -0.045] },
   scheefstand: { key: 'roll', values: [0, 1, 2, 3, 4, 5, 6] },
+  voersnelheid: { key: 'rate', values: [30, 60, 120, 250, 400, 600] },
 };
 
 function must(session, command) {
@@ -142,7 +143,10 @@ export function report({ seeds = 40, pans = BUCKET_PANS, firstSeed = 1 } = {}) {
   return Object.entries(SCENARIOS).map(([scenario, change]) => ({ scenario, ...playRounds(change, { seeds, pans, firstSeed }) }));
 }
 
-/** Hoe de vangst verandert als alleen de helling (graden), de diepte van de inloop (m) of de scheefstand (graden) verandert. */
+/**
+ * Hoe de vangst verandert als er steeds maar één instelling anders is: de helling of scheefstand (graden), de diepte
+ * van de inloop (m) of de voersnelheid (korrels per seconde).
+ */
 export function sensitivity({ seeds = 20, pans = BUCKET_PANS, firstSeed = 1 } = {}) {
   return Object.entries(SERIES).flatMap(([reeks, { key, values }]) => values.map((waarde) => {
     const { goudGevangenPct, stofGevangenPct, zandUitloopPct, piekVulgraad } = playRounds({ [key]: waarde }, { seeds, pans, firstSeed });

@@ -84,16 +84,35 @@ test('hoe schever, hoe meer zand er vastpakt en hoe minder stof er blijft liggen
   }
 });
 
-test('de gevoeligheid heeft drie reeksen, en goed afgesteld zit in alle drie', () => {
+test('de gevoeligheid heeft vier reeksen, en goed afgesteld zit in alle vier', () => {
   const values = (reeks) => sweep.filter((row) => row.reeks === reeks).map((row) => row.waarde);
   assert.deepEqual(values('helling'), [2, 3, 4, 5, 6, 7, 8, 10]);
-  assert.deepEqual(values('inlaatdiepte'), [-0.008, -0.015, -0.02, -0.025, -0.03, -0.035, -0.04, -0.045]);
+  assert.deepEqual(values('inlaatdiepte'), [-0.008, -0.01, -0.012, -0.015, -0.02, -0.025, -0.03, -0.035, -0.04, -0.045]);
   assert.deepEqual(values('scheefstand'), [0, 1, 2, 3, 4, 5, 6]);
-  for (const row of [at('helling', 5), at('inlaatdiepte', -0.03), at('scheefstand', 0)]) {
+  assert.deepEqual(values('voersnelheid'), [30, 60, 120, 250, 400, 600]);
+  for (const row of [at('helling', 5), at('inlaatdiepte', -0.03), at('scheefstand', 0), at('voersnelheid', 60)]) {
     assert.deepEqual(Object.keys(row), ['reeks', 'waarde', 'goudGevangenPct', 'stofGevangenPct', 'zandUitloopPct', 'piekVulgraad']);
     for (const key of Object.keys(row).slice(2)) assert.equal(row[key], good[key], key);
   }
   assert.equal(dust(at('scheefstand', 5)), dust(scenario('scheef')));
+  assert.equal(dust(at('voersnelheid', 600)), dust(scenario('overladen')));
+});
+
+test('alle getallen van de gevoeligheid liggen tussen 0 en 100', () => {
+  for (const row of sweep) {
+    for (const key of Object.keys(row).slice(2)) assert.ok(row[key] >= 0 && row[key] <= 100, `${row.reeks} ${row.waarde}, ${key}: ${row[key]}`);
+  }
+});
+
+test('hard voeren kost stof', () => {
+  // deze zes zaden geven 8,7 punten en zeven andere reeksen 9,6 of meer: krapper dan de andere grenzen
+  between(at('voersnelheid', 600), 0, dust(at('voersnelheid', 60)) - 8);
+});
+
+test('te weinig water: het zand blijft liggen, de goot loopt vol en vangt veel minder stof', () => {
+  const row = scenario('te weinig water');
+  assert.ok(row.zandUitloopPct < 85 && row.piekVulgraad > 80, `zand ${row.zandUitloopPct}, vulgraad ${row.piekVulgraad}`);
+  between(row, 0, dust(good) - 10);
 });
 
 test('een graad helling meer of minder maakt weinig uit, daarna loopt het stof geleidelijk terug', () => {
