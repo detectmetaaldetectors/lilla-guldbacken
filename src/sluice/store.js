@@ -34,10 +34,20 @@ export function saveForm(sluice) {
 }
 
 // ---- partijen en boekhouding ----
+// Een partij is { id, loc, sessionId, bulk, finds, status, blacksand, washed }. `bulk` is het ongewassen zand,
+// `blacksand` het zwarte zand dat een gewone pan al gewassen heeft: dat gaat nooit terug bij het ongewassen zand.
+// `washed` zegt of er al een portie door een gewone pan is gegaan.
 
 const isDust = (find) => find.type === 'dust';
 const byId = (a, b) => a.id - b.id;
-const hasNoBulk = (bulk, except) => BULK.every((key) => key === except || bulk[key] === 0);
+const noBulk = () => Object.fromEntries(BULK.map((key) => [key, 0]));
+const hasNoBulk = (bulk) => BULK.every((key) => bulk[key] === 0);
+
+/** Is al het zand gewassen, dan is de partij zwart zand. Hoeveel het is en of er stof in zit, telt niet mee. */
+function updateStatus(batch) {
+  batch.status = hasNoBulk(batch.bulk) && batch.finds.every(isDust) ? 'blacksand' : 'ready';
+}
+
 const batchOf = (sluice, id) => sluice.batches.find((batch) => batch.id === id);
 
 function removeBatch(sluice, id) {
@@ -82,7 +92,8 @@ export function storeConcentrate(sluice) {
   const { id, loc, sessionId, bulk, finds } = events[0].concentrate;
   if (hasNoBulk(bulk) && finds.length === 0) return { empty: true };
   const used = batchOf(sluice, id) || sluice.panLoad?.batchId === id;
-  const batch = { id: used ? nextId(sluice, 'partij') : id, loc, sessionId, bulk, finds, status: 'ready' };
+  const batch = { id: used ? nextId(sluice, 'partij') : id, loc, sessionId, bulk, finds, status: 'ready', blacksand: 0, washed: false };
+  updateStatus(batch);
   sluice.batches.push(batch);
   addCounts(sluice.ledger.taken, finds);
   sluice.stats.rounds++;
@@ -99,8 +110,17 @@ export function dropBatch(sluice, batchId) {
 // ---- de portie in de goudpan ----
 
 /**
+ * Is de partij op? Een partij waar een gewone pan aan bezig was blijft staan, ook als hij leeg is: anders verraadt
+ * het verdwijnen of er stof in zat. Alleen de XP-pan ruimt hem dan op.
+ */
+const isUsedUp = ({ bulk, finds, blacksand, washed }, from) => (
+  finds.length === 0 && hasNoBulk(bulk) && blacksand === 0 && (from === 'blacksand' || !washed)
+);
+
+/**
  * Legt een portie van hooguit `capacity` korrels uit een partij in de goudpan: { ok: true, load } of
- * { ok: false, reason }. Alleen een pan met `zones` (de XP-pan) krijgt het stof mee.
+ * { ok: false, reason }. Alleen een pan met `zones` (de XP-pan) krijgt het stof mee, en kan zwart zand wassen.
+ * `from` in de portie zegt uit welk zand hij komt: 'bulk' of 'blacksand'.
  */
 export function startPanLoad(sluice, batchId, { capacity, zones }) {
   const refuse = (reason) => ({ ok: false, reason });
@@ -108,16 +128,20 @@ export function startPanLoad(sluice, batchId, { capacity, zones }) {
   const batch = batchOf(sluice, batchId);
   if (!batch) return refuse('unknown');
   if (!zones && batch.status === 'blacksand') return refuse('blacksand');
-  // Het stof gaat vooraf opzij. Ging het pas na het verdelen terug, dan kon het de andere vondsten blijven
-  // verdringen: bij meer zwart zand dan er in de pan past, kwamen die er dan nooit meer uit.
+  const from = batch.status === 'blacksand' ? 'blacksand' : 'bulk';
+  // bij een gewone pan blijft het stof in de partij, en verdringt het de andere vondsten niet
   const dust = zones ? [] : batch.finds.filter(isDust);
-  const source = zones ? batch : { ...batch, finds: batch.finds.filter((find) => !isDust(find)) };
+  const source = {
+    bulk: from === 'blacksand' ? { ...noBulk(), heavy: batch.blacksand } : batch.bulk,
+    finds: zones ? batch.finds : batch.finds.filter((find) => !isDust(find)),
+  };
   const { portion, rest } = takePortion(source, capacity, { id: nextId(sluice, 'pan') });
-  batch.bulk = rest.bulk;
+  if (from === 'blacksand') batch.blacksand = rest.bulk.heavy;
+  else batch.bulk = rest.bulk;
   batch.finds = [...rest.finds, ...dust].sort(byId);
-  if (hasNoBulk(batch.bulk) && batch.finds.length === 0) removeBatch(sluice, batchId);
-  const { loc, sessionId } = batch;
-  sluice.panLoad = { id: portion.id, batchId, loc, sessionId, zones: Boolean(zones), bulk: portion.bulk, finds: portion.finds };
+  if (zones && isUsedUp(batch, from)) removeBatch(sluice, batchId);
+  const { loc, sessionId, washed } = batch;
+  sluice.panLoad = { ...portion, batchId, loc, sessionId, zones: Boolean(zones), from, washed };
   return { ok: true, load: sluice.panLoad };
 }
 
@@ -147,20 +171,13 @@ export function claimDust(sluice, n) {
   return granted;
 }
 
-/**
- * Legt korrels en vondsten uit de pan terug in hun partij, die zo nodig opnieuw gemaakt wordt. Is er alleen nog
- * zwart zand, met of zonder stof, dan heet de partij zo. Die regel kijkt nooit of er stof is.
- */
-function giveBack(sluice, { batchId, loc, sessionId }, bulk, finds) {
-  let batch = batchOf(sluice, batchId);
-  if (!batch) {
-    batch = { id: batchId, loc, sessionId, bulk: Object.fromEntries(BULK.map((key) => [key, 0])), finds: [], status: 'ready' };
-    sluice.batches.push(batch);
-  }
-  for (const key of BULK) batch.bulk[key] += bulk[key] ?? 0;
-  batch.finds = [...batch.finds, ...finds].sort(byId);
-  if (hasNoBulk(batch.bulk, 'heavy') && batch.finds.every(isDust)) batch.status = 'blacksand';
-  if (hasNoBulk(batch.bulk) && batch.finds.length === 0) removeBatch(sluice, batchId);
+/** De partij waar een portie uit kwam; is die intussen weg, dan komt hij leeg terug in de rugzak. */
+function batchFor(sluice, { batchId, loc, sessionId, washed }) {
+  const known = batchOf(sluice, batchId);
+  if (known) return known;
+  const batch = { id: batchId, loc, sessionId, bulk: noBulk(), finds: [], status: 'ready', blacksand: 0, washed };
+  sluice.batches.push(batch);
+  return batch;
 }
 
 /** De pan is klaar: wat er nog in ligt is verloren, behalve het zwarte zand uit een gewone pan. */
@@ -169,16 +186,28 @@ export function finishPanLoad(sluice) {
   if (!load) return { lost: {} };
   sluice.panLoad = null;
   sluice.stats.concentratePans++;
-  if (!load.zones) giveBack(sluice, load, { heavy: load.bulk.heavy }, []);
+  // na een XP-pan kan de partij op zijn; die komt niet terug
+  const batch = load.zones ? batchOf(sluice, load.batchId) : batchFor(sluice, load);
+  if (!load.zones) {
+    batch.blacksand += load.bulk.heavy;
+    batch.washed = true;
+  }
+  if (batch) updateStatus(batch);
   return { lost: bookLost(sluice, load.finds) };
 }
 
-/** Legt alles wat nog niet is opgeraapt terug in de partij. Geeft of er iets in de pan lag. */
+/** Legt alles wat nog niet is opgeraapt terug waar het vandaan kwam. Geeft of er een portie in de pan was. */
 export function returnPanLoad(sluice) {
   const load = sluice.panLoad;
   if (!load) return false;
   sluice.panLoad = null;
-  giveBack(sluice, load, load.bulk, load.finds);
+  const batch = batchFor(sluice, load);
+  if (load.from === 'blacksand') batch.blacksand += load.bulk.heavy;
+  else for (const key of BULK) batch.bulk[key] += load.bulk[key];
+  batch.finds = [...batch.finds, ...load.finds].sort(byId);
+  updateStatus(batch);
+  // alles uit een XP-pan was al opgeraapt en er was geen zand: dan is er niets om terug te geven
+  if (load.zones && isUsedUp(batch, 'bulk')) removeBatch(sluice, batch.id);
   return true;
 }
 
@@ -234,11 +263,15 @@ function isStore(store) {
     && Array.isArray(store.finds) && store.finds.every(isFind) && allDifferent(store.finds.map((find) => find.id));
 }
 
-const isBatch = (batch) => isStore(batch) && ['ready', 'blacksand'].includes(batch.status);
+const isBatch = (batch) => isStore(batch) && ['ready', 'blacksand'].includes(batch.status)
+  && isCount(batch.blacksand) && typeof batch.washed === 'boolean';
+/** Een partij van voor het zwarte zand apart lag, krijgt die velden erbij. */
+const withBlacksand = (batch) => (isObject(batch) ? { blacksand: 0, washed: false, ...batch } : batch);
 
 /** Kan deze portie terug in de rugzak? Hij moet dan passen bij de partij waar hij uit kwam, als die er nog is. */
 function isPanLoad(load, batches) {
   if (!isStore(load) || typeof load.batchId !== 'string' || typeof load.sessionId !== 'string' || typeof load.zones !== 'boolean') return false;
+  if (!['bulk', 'blacksand'].includes(load.from) || typeof load.washed !== 'boolean') return false;
   const batch = batches.find(({ id }) => id === load.batchId);
   return !batch || (batch.loc === load.loc && batch.sessionId === load.sessionId
     && allDifferent([...batch.finds, ...load.finds].map((find) => find.id)));
@@ -283,13 +316,14 @@ export function normalizeSluice(raw) {
   sluice.session = raw.session ? restore(raw.session) : null;
   if (raw.session && !sluice.session) problems.push('session');
   const firstWithId = (batch, i, all) => all.findIndex(({ id }) => id === batch.id) === i;
-  sluice.batches = raw.batches.filter(isBatch).filter(firstWithId);
+  sluice.batches = raw.batches.map(withBlacksand).filter(isBatch).filter(firstWithId);
   if (sluice.batches.length < raw.batches.length) problems.push('batch');
   // een halve pan wordt nooit hervat: wat er nog in lag gaat terug naar de partij
   if (raw.panLoad && isPanLoad(raw.panLoad, sluice.batches)) {
     sluice.panLoad = raw.panLoad;
     returnPanLoad(sluice);
   } else if (raw.panLoad) problems.push('panLoad');
+  sluice.batches.forEach(updateStatus);
   repairLedger(sluice);
   sluice.seq = Math.max(isCount(raw.seq) ? raw.seq : 0, highestNumber(raw));
   return { sluice, problems };

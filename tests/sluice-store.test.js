@@ -40,7 +40,12 @@ function feedingSession() {
 
 const batch = (id, change = {}) => ({
   id, loc: 'adelfors', sessionId: 'sessie-1', bulk: { light: 10, heavy: 20, gravel: 0, clay: 0 },
-  finds: [{ id: 1, type: 'grain', count: 1 }, { id: 2, type: 'dust', count: 12 }], status: 'ready', ...change,
+  finds: [{ id: 1, type: 'grain', count: 1 }, { id: 2, type: 'dust', count: 12 }], status: 'ready', blacksand: 0, washed: false, ...change,
+});
+
+/** Een partij die een gewone pan al helemaal gewassen heeft. */
+const blackSand = (id, change = {}) => batch(id, {
+  bulk: { light: 0, heavy: 0, gravel: 0, clay: 0 }, finds: [{ id: 2, type: 'dust', count: 12 }], status: 'blacksand', washed: true, ...change,
 });
 
 test('een lege goot heeft de afgesproken vorm', () => {
@@ -73,8 +78,8 @@ test('een beschadigde sessie valt weg met een melding en de rest blijft', () => 
 
 test('alles buiten de sessie komt ongewijzigd terug', () => {
   const sluice = {
-    ...freshSluice(), owned: true, introSeen: true, seq: 9, batches: [batch('partij-2', { status: 'blacksand' })],
-    ledger: { taken: { grain: 3, dust: 12 }, claimed: { grain: 1 }, lost: { grain: 1 } },
+    ...freshSluice(), owned: true, introSeen: true, seq: 9, batches: [batch('partij-2'), blackSand('partij-3', { blacksand: 70 })],
+    ledger: { taken: { grain: 3, dust: 24 }, claimed: { grain: 1 }, lost: { grain: 1 } },
     stats: { rounds: 2, rawPans: 12, concentratePans: 1 },
   };
   assert.deepEqual(normalizeSluice(viaJson(saveForm(sluice))), { sluice, problems: [] });
@@ -95,6 +100,7 @@ test('elke andere fout in een partij laat die partij ook wegvallen', () => {
     null, 'x', batch(7), batch('p', { loc: 'maan' }), batch('p', { loc: 'constructor' }),
     batch('p', { bulk: null }), batch('p', { bulk: {} }), batch('p', { bulk: { ...bulk, heavy: -1 } }), batch('p', { bulk: { ...bulk, light: 1.5 } }),
     batch('p', { finds: null }), batch('p', { finds: [null] }), batch('p', { finds: [{ ...find, id: '1' }] }),
+    batch('p', { blacksand: -1 }), batch('p', { blacksand: 1.5 }), batch('p', { blacksand: null }), batch('p', { washed: 'ja' }), batch('p', { washed: null }),
     batch('p', { finds: [{ ...find, count: 0 }] }), batch('p', { finds: [{ ...find, type: 'toString' }] }),
   ];
   for (const one of wrong) {
@@ -104,10 +110,10 @@ test('elke andere fout in een partij laat die partij ook wegvallen', () => {
 });
 
 test('een kapotte halve pan valt weg met een melding', () => {
-  const good = { ...batch('pan-4'), batchId: 'partij-3', zones: true };
+  const good = { ...batch('pan-4'), batchId: 'partij-3', zones: true, from: 'bulk' };
   const wrong = [
     { ...good, batchId: 7 }, { ...good, zones: 'ja' }, { ...good, sessionId: null }, { ...good, finds: null }, { ...good, loc: 'maan' },
-    { ...good, finds: [...good.finds, good.finds[0]] },
+    { ...good, finds: [...good.finds, good.finds[0]] }, { ...good, from: 'emmer' }, { ...good, washed: 1 },
   ];
   for (const panLoad of [7, ...wrong]) {
     const { sluice, problems } = normalizeSluice({ ...freshSluice(), panLoad });
@@ -250,7 +256,7 @@ test('het concentraat komt één keer in de rugzak', () => {
   const { id, finds, bulk } = viaJson(sluice.session.concentrate);
   const stored = storeConcentrate(sluice);
   assert.equal(storeConcentrate(sluice), null);
-  assert.deepEqual(sluice.batches, [{ id, loc: 'adelfors', sessionId: sluice.session.id, bulk, finds, status: 'ready' }]);
+  assert.deepEqual(sluice.batches, [{ id, loc: 'adelfors', sessionId: sluice.session.id, bulk, finds, status: 'ready', blacksand: 0, washed: false }]);
   assert.equal(sluice.batches[0], stored);
   assert.ok(finds.length > 0);
   assert.deepEqual([sluice.ledger.taken, sluice.stats.rounds], [countByType(finds), 1]);
@@ -273,7 +279,7 @@ test('een portie verlaat de partij één keer', () => {
     const { ok, load } = startPanLoad(sluice, 'partij-1', { capacity: PAN_UNITS, zones });
     assert.ok(ok);
     assert.equal(load, sluice.panLoad);
-    assert.deepEqual(Object.keys(load).sort(), ['batchId', 'bulk', 'finds', 'id', 'loc', 'sessionId', 'zones']);
+    assert.deepEqual(Object.keys(load).sort(), ['batchId', 'bulk', 'finds', 'from', 'id', 'loc', 'sessionId', 'washed', 'zones']);
     assert.deepEqual(startPanLoad(sluice, 'partij-1', { capacity: PAN_UNITS, zones }), { ok: false, reason: 'busy' });
     const [rest] = sluice.batches;
     assert.equal(load.bulk.light + load.bulk.heavy, PAN_UNITS);
@@ -352,7 +358,7 @@ test('een gewone pan laat het stof in het zwarte zand', () => {
       assert.equal(dustIn(sluice.batches[0].finds), dustIn(finds));
       assertSluiceConserved(sluice);
     }
-    assert.deepEqual(sluice.batches[0], batch('partij-1', { bulk: { ...noSand, heavy: bulk.heavy }, finds: finds.filter(isDust), status: 'blacksand' }));
+    assert.deepEqual(sluice.batches[0], blackSand('partij-1', { finds: finds.filter(isDust), blacksand: bulk.heavy }));
     assert.deepEqual(sluice.ledger.claimed, { grain: 20 });
     assert.deepEqual(startPanLoad(sluice, 'partij-1', PAN), { ok: false, reason: 'blacksand' });
     const { ok, load } = startPanLoad(sluice, 'partij-1', XP_PAN);
@@ -365,8 +371,92 @@ test('zwart zand zonder stof blijft ook bewaard', () => {
   const sluice = sluiceWith(batch('partij-1', { finds: [{ id: 1, type: 'grain', count: 1 }] }));
   startPanLoad(sluice, 'partij-1', PAN);
   finishPanLoad(sluice);
-  assert.deepEqual(sluice.batches, [batch('partij-1', { bulk: { ...noSand, heavy: 20 }, finds: [], status: 'blacksand' })]);
+  assert.deepEqual(sluice.batches, [blackSand('partij-1', { finds: [], blacksand: 20 })]);
   assertSluiceConserved(sluice);
+});
+
+/** Wast een partij met de gewone pan tot er alleen zwart zand over is, en geeft het aantal pannen. */
+function washAll(sluice) {
+  let pans = 0;
+  while (sluice.batches[0].status === 'ready') {
+    assert.ok(++pans < 10, 'er komt geen eind aan de partij');
+    startPanLoad(sluice, sluice.batches[0].id, PAN);
+    for (const { id } of [...sluice.panLoad.finds]) claimFind(sluice, id);
+    finishPanLoad(sluice);
+    assertSluiceConserved(sluice);
+  }
+  return pans;
+}
+
+test('gewassen zwart zand komt niet terug in het ongewassen zand', () => {
+  const sluice = sluiceWith(batch('partij-1', { bulk: { ...noSand, heavy: 1500 }, finds: mixedFinds(40) }));
+  startPanLoad(sluice, 'partij-1', PAN);
+  finishPanLoad(sluice);
+  const [{ bulk, blacksand, washed, status }] = sluice.batches;
+  assert.deepEqual([bulk.heavy, blacksand, washed, status], [500, 1000, true, 'ready']);
+  assert.equal(washAll(sluice), 1); // de tweede portie is de laatste
+  assert.deepEqual(sluice.batches, [blackSand('partij-1', { finds: mixedFinds(40).filter(isDust), blacksand: 1500 })]);
+});
+
+test('ook een paar lichte korrels in heel veel zwart zand gaan op', () => {
+  const sluice = sluiceWith(batch('partij-1', { bulk: { ...noSand, light: 3, heavy: 2500 }, finds: mixedFinds(6) }));
+  assert.equal(washAll(sluice), 3);
+  assert.deepEqual(sluice.batches, [blackSand('partij-1', { finds: mixedFinds(6).filter(isDust), blacksand: 2500 })]);
+  assert.deepEqual(sluice.ledger.claimed, { grain: 3 });
+});
+
+test('een partij zonder zand en zonder stof blijft na een gewone pan toch als zwart zand staan', () => {
+  const grain = { id: 1, type: 'grain', count: 1 };
+  const dust = { id: 2, type: 'dust', count: 12 };
+  const steps = [[grain], [grain, dust]].map((finds) => {
+    const sluice = sluiceWith(batch('partij-1', { bulk: noSand, finds }));
+    const seen = [];
+    const look = () => seen.push(sluice.batches.map((b) => ({ ...b, finds: b.finds.filter((find) => !isDust(find)) })));
+    startPanLoad(sluice, 'partij-1', PAN);
+    look(); // ook midden in de pan is er geen verschil
+    finishPanLoad(sluice);
+    look();
+    assert.deepEqual(sluice.batches[0].finds, finds.filter(isDust));
+    assertSluiceConserved(sluice);
+    return seen;
+  });
+  assert.deepEqual(steps[0], steps[1]);
+  assert.deepEqual(steps[0][1], [blackSand('partij-1', { finds: [] })]);
+});
+
+test('de XP-pan haalt het stof uit het zwarte zand', () => {
+  const finds = [1, 2, 3, 4].map((id) => ({ id, type: 'dust', count: 5 }));
+  const sluice = sluiceWith(blackSand('partij-1', { finds, blacksand: 1500 }));
+  const { load } = startPanLoad(sluice, 'partij-1', XP_PAN);
+  assert.deepEqual([load.bulk, load.finds, load.from], [{ ...noSand, heavy: 1000 }, finds.slice(0, 3), 'blacksand']);
+  assert.equal(claimDust(sluice, 15), 15);
+  finishPanLoad(sluice);
+  assert.deepEqual(sluice.batches, [blackSand('partij-1', { finds: finds.slice(3), blacksand: 500 })]);
+  assertSluiceConserved(sluice);
+  const last = startPanLoad(sluice, 'partij-1', XP_PAN).load;
+  assert.deepEqual([last.bulk, last.finds], [{ ...noSand, heavy: 500 }, finds.slice(3)]);
+  assert.deepEqual(finishPanLoad(sluice), { lost: { dust: 5 } });
+  assert.deepEqual([sluice.batches, sluice.ledger], [[], { taken: { dust: 20 }, claimed: { dust: 15 }, lost: { dust: 5 } }]);
+  assertSluiceConserved(sluice);
+});
+
+test('de XP-pan laat het gewassen zand met rust zolang er ongewassen zand is', () => {
+  const sluice = sluiceWith(batch('partij-1', { bulk: { ...noSand, light: 1200 }, blacksand: 300, washed: true }));
+  for (const left of [200, 0]) {
+    assert.equal(startPanLoad(sluice, 'partij-1', XP_PAN).load.from, 'bulk');
+    finishPanLoad(sluice);
+    assert.deepEqual([sluice.batches[0].bulk.light, sluice.batches[0].blacksand], [left, 300]);
+  }
+  assert.equal(sluice.batches[0].status, 'blacksand');
+  assertSluiceConserved(sluice);
+});
+
+test('een leeg zwart zand kan met de XP-pan worden opgeruimd', () => {
+  const sluice = sluiceWith(blackSand('partij-1', { finds: [] }));
+  const { ok, load } = startPanLoad(sluice, 'partij-1', XP_PAN);
+  assert.deepEqual([ok, load.bulk, load.finds], [true, noSand, []]);
+  assert.deepEqual(finishPanLoad(sluice), { lost: {} });
+  assert.deepEqual(sluice.batches, []);
 });
 
 test('herladen midden in een pan geeft het ongeraapte terug', () => {
@@ -387,36 +477,81 @@ test('herladen midden in een pan geeft het ongeraapte terug', () => {
   }
 });
 
-test('teruggeven maakt een verdwenen partij opnieuw', () => {
-  const before = batch('partij-1');
-  const sluice = sluiceWith(structuredClone(before));
-  assert.equal(returnPanLoad(sluice), false);
-  startPanLoad(sluice, 'partij-1', XP_PAN);
-  assert.deepEqual(sluice.batches, []);
-  assert.equal(returnPanLoad(sluice), true);
-  assert.deepEqual([sluice.batches, sluice.panLoad], [[before], null]);
-  assert.equal(returnPanLoad(sluice), false);
-  assertSluiceConserved(sluice);
+test('teruggeven legt alles terug waar het vandaan kwam', () => {
+  const dust = [1, 2, 3].map((id) => ({ id, type: 'dust', count: 5 }));
+  const big = { bulk: { ...noSand, light: 900, heavy: 600 }, finds: mixedFinds(9) };
+  const cases = [
+    // [partij, pan, is de partij weg zolang de portie in de pan ligt]
+    [batch('partij-1'), XP_PAN, true],
+    [batch('partij-1'), PAN, false],
+    [batch('partij-1', { bulk: noSand, finds: [{ id: 1, type: 'grain', count: 1 }] }), PAN, false],
+    [batch('partij-1', big), XP_PAN, false],
+    [batch('partij-1', { ...big, blacksand: 400, washed: true }), PAN, false],
+    [batch('partij-1', { blacksand: 400, washed: true }), XP_PAN, false],
+    [blackSand('partij-1', { finds: dust, blacksand: 1500 }), XP_PAN, false],
+    [blackSand('partij-1', { finds: dust, blacksand: 20 }), XP_PAN, true],
+    [blackSand('partij-1', { finds: [] }), XP_PAN, true],
+  ];
+  for (const [before, pan, gone] of cases) {
+    const sluice = sluiceWith(structuredClone(before));
+    assert.equal(returnPanLoad(sluice), false);
+    assert.ok(startPanLoad(sluice, 'partij-1', pan).ok);
+    assert.equal(sluice.batches.length === 0, gone);
+    assertSluiceConserved(sluice);
+    const { sluice: back, problems } = reload(sluice); // herladen doet hetzelfde
+    assert.equal(returnPanLoad(sluice), true);
+    assert.deepEqual([sluice.batches, sluice.panLoad], [[before], null]);
+    assert.deepEqual([back.batches, problems], [[before], []]);
+    assert.equal(returnPanLoad(sluice), false);
+    assertSluiceConserved(sluice);
+  }
 });
 
-test('zwart zand blijft zwart zand als de pan wordt teruggegeven', () => {
-  const before = batch('partij-1', { bulk: { ...noSand, heavy: 20 }, finds: [{ id: 2, type: 'dust', count: 12 }], status: 'blacksand' });
-  const sluice = sluiceWith(structuredClone(before));
+test('een partij van alleen de XP-pan is weg als alles is opgeraapt', () => {
+  const sluice = sluiceWith(batch('partij-1', { bulk: noSand, finds: [{ id: 1, type: 'grain', count: 1 }] }));
   startPanLoad(sluice, 'partij-1', XP_PAN);
+  claimFind(sluice, 1);
   returnPanLoad(sluice);
-  assert.deepEqual(sluice.batches, [before]);
+  assert.deepEqual(sluice.batches, []);
+});
+
+test('herladen midden in een XP-pan met zwart zand geeft het ongeraapte één keer terug', () => {
+  const finds = [1, 2, 3].map((id) => ({ id, type: 'dust', count: 10 }));
+  for (const blacksand of [0, 20, 1500]) {
+    const sluice = sluiceWith(blackSand('partij-1', { finds, blacksand }));
+    startPanLoad(sluice, 'partij-1', XP_PAN);
+    assert.equal(claimDust(sluice, 13), 13);
+    const { sluice: back, problems } = reload(sluice);
+    assert.deepEqual(problems, []);
+    assert.deepEqual(back.batches, [blackSand('partij-1', { blacksand, finds: [{ id: 2, type: 'dust', count: 7 }, finds[2]] })]);
+    assertSluiceConserved(back);
+    assert.deepEqual(reload(back).sluice, back);
+  }
+});
+
+test('een oude partij zonder zwart-zandvelden blijft', () => {
+  const { blacksand, washed, ...old } = batch('partij-1');
+  const { sluice, problems } = normalizeSluice({ ...freshSluice(), batches: [old] });
+  assert.deepEqual([sluice.batches, problems], [[{ ...old, blacksand: 0, washed: false }], []]);
+  // zwart zand van toen lag nog bij het ongewassen zand: dat wast een gewone pan nog een keer
+  const black = { ...old, finds: [{ id: 2, type: 'dust', count: 12 }], bulk: { ...noSand, heavy: 20 }, status: 'blacksand' };
+  const again = normalizeSluice({ ...freshSluice(), batches: [black] });
+  assert.deepEqual([again.sluice.batches, again.problems], [[{ ...black, status: 'ready', blacksand: 0, washed: false }], []]);
 });
 
 test('na het teruggeven is aan de partij niet te zien of er stof in zit', () => {
   const grain = { id: 1, type: 'grain', count: 1 };
-  const statuses = [[grain], [grain, { id: 2, type: 'dust', count: 12 }]].map((finds) => {
-    const sluice = sluiceWith(batch('partij-1', { bulk: { ...noSand, heavy: 20 }, finds }));
-    startPanLoad(sluice, 'partij-1', PAN);
-    claimFind(sluice, 1);
-    returnPanLoad(sluice);
-    return sluice.batches.map((b) => b.status);
-  });
-  assert.deepEqual(statuses[0], statuses[1]);
+  for (const heavy of [0, 20]) {
+    const left = [[grain], [grain, { id: 2, type: 'dust', count: 12 }]].map((finds) => {
+      const sluice = sluiceWith(batch('partij-1', { bulk: { ...noSand, heavy }, finds }));
+      startPanLoad(sluice, 'partij-1', PAN);
+      claimFind(sluice, 1);
+      returnPanLoad(sluice);
+      return sluice.batches.map((b) => ({ ...b, finds: null }));
+    });
+    assert.equal(left[0].length, 1);
+    assert.deepEqual(left[0], left[1]);
+  }
 });
 
 test('weggooien wordt geboekt', () => {
@@ -475,6 +610,20 @@ test('drie rondes met van alles door elkaar blijven kloppen', () => {
       } else {
         finishPanLoad(sluice);
       }
+      check();
+    }
+    if (seed === 4) { // met de gewone pan door de rest heen, en dan de XP-pan in het zwarte zand
+      while (startPanLoad(sluice, id, PAN).ok) {
+        finishPanLoad(sluice);
+        check();
+      }
+      assert.equal(sluice.batches[0].status, 'blacksand');
+      assert.ok(sluice.batches[0].blacksand > 0);
+      assert.equal(startPanLoad(sluice, id, XP_PAN).load.from, 'blacksand');
+      assert.ok(claimDust(sluice, 7) > 0);
+      check();
+      finishPanLoad(sluice);
+      assert.deepEqual(sluice.batches, []);
       check();
     }
     if (seed === 6) {
