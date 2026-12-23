@@ -8,7 +8,7 @@ import { addCounts, assertConserved } from './ledger.js';
 import { newFlowState, computeFlow, driftRisk } from './flow.js';
 import { newBed, bedState, feed, stepSediment, clearOutlet } from './sediment.js';
 import {
-  COMPONENTS, SIDES, SPILLING, newCleanup, startLift, liftStep, endLift, rinse, takeRejects, finishCleanup, takeConcentrate, returnResidue,
+  COMPONENTS, SIDES, SPILLING, newCleanup, startLift, liftStep, endLift, rinse, takeRejects, finishCleanup, takeConcentrate, hasLeftovers, returnResidue,
 } from './cleanup.js';
 
 export const PHASES = ['idle', 'placing', 'adjusting', 'preparing', 'feeding', 'rinsing', 'lifting', 'cleanup', 'concentrateReady'];
@@ -299,7 +299,8 @@ const COMMANDS = {
   resumeFeeding: { phases: ['rinsing'], run(session) { session.phase = 'feeding'; } },
   clearOutlet: { phases: ['feeding', 'rinsing'], run(session) { clearOutlet(session.bed); } },
   beginLift: {
-    phases: ['rinsing'],
+    // voor het voeren kan er nog een restant in de goot liggen; een emmer die al klaarstaat blijft staan
+    phases: ['adjusting', 'preparing', 'rinsing'],
     run(session) {
       startLift(session);
       session.flow = newFlowState();
@@ -314,6 +315,13 @@ const COMMANDS = {
     },
   },
   endLift: { phases: ['lifting'], run(session) { endLift(session); } },
+  resumeCleanup: {
+    phases: ['idle'],
+    run(session) {
+      if (!hasLeftovers(session)) return 'Er ligt niets meer om op te ruimen.';
+      session.phase = 'cleanup'; // kanten die al gespoeld zijn, blijven gespoeld
+    },
+  },
   rinse: {
     phases: ['cleanup'],
     run(session, { component, side }) {
@@ -598,7 +606,8 @@ function needCleanup(session) {
     need(COMPONENTS.every((c) => isEmpty(parts[c])));
   }
   need(phase === 'lifting' || SPILLING.every((c) => Object.values(spillRest[c]).every((rest) => rest === 0)));
-  need(phase === 'cleanup' || COMPONENTS.every((c) => rinsed[c].length === 0));
+  // wat gespoeld is blijft gelden tot de goot weer in de beek ligt: het opruimen kan nog verdergaan
+  need(['cleanup', 'concentrateReady', 'idle'].includes(phase) || COMPONENTS.every((c) => rinsed[c].length === 0));
   need(COMPONENTS.every((c) => rinsed[c].length < SIDES.length || isEmpty(parts[c])));
   need(['lifting', 'cleanup'].includes(phase) || isEmpty(catchBucket));
   need((concentrate !== null) === (phase === 'concentrateReady'));

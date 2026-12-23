@@ -24,7 +24,7 @@ const plain = ({ id, type, count }) => ({ id, type, count });
 export function newCleanup() {
   return {
     parts: perKey(COMPONENTS, newStore), // wat er op elk onderdeel ligt; na het afronden is dat het restant
-    rinsed: perKey(COMPONENTS, () => []), // de kanten die al gespoeld zijn
+    rinsed: perKey(COMPONENTS, () => []), // de kanten die sinds het optillen gespoeld zijn
     spillRest: newSpillRest(), // resttellers van het morsen
     catchBucket: newStore(),
     spilled: { bulk: noBulk(), parcels: 0, finds: {} }, // gemorst: `finds` telt per soort
@@ -140,7 +140,6 @@ export function finishCleanup(session, { id }) {
   const { bulk, finds } = session.catchBucket;
   session.concentrate = { id, loc: session.loc, sessionId: session.id, bulk, finds, status: 'ready' };
   session.catchBucket = newStore();
-  session.rinsed = newCleanup().rinsed;
   session.phase = 'concentrateReady';
   return session.concentrate;
 }
@@ -153,6 +152,11 @@ export function takeConcentrate(session) {
   session.concentrate = null;
   session.phase = 'idle';
   return concentrate;
+}
+
+/** Ligt er na het opruimen nog iets op een onderdeel, of een vondst in de zeefbak? */
+export function hasLeftovers({ parts, rejects }) {
+  return rejects.finds.length > 0 || COMPONENTS.some((c) => parts[c].finds.length > 0 || grainsIn(parts[c].bulk) > 0);
 }
 
 /** Legt wat er op de onderdelen achterbleef terug in de goot: in de vakken van voren af aan, de rest in de inloop. */
@@ -179,7 +183,8 @@ export function returnResidue(session) {
     parcels.push({ ...find, inClay: false, oversize, where: 'pocket', cell: 0, pocket: 0, band: find.id % SLUICE.geometry.lanes });
     bed.pockets[0].finds.push(find.id);
   }
-  session.parts = newCleanup().parts;
+  const { parts: none, rinsed } = newCleanup();
+  Object.assign(session, { parts: none, rinsed });
 }
 
 /**

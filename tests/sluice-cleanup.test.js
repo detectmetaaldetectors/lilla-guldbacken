@@ -4,7 +4,7 @@ import { SLUICE, BULK } from '../src/sluice/config.js';
 import { LOCATIONS } from '../src/data.js';
 import { assertConserved, countByType, totals } from '../src/sluice/ledger.js';
 import {
-  createSession, apply, tick, serialize, restore, placesOf, inputOf,
+  PHASES, createSession, apply, tick, serialize, restore, placesOf, inputOf,
 } from '../src/sluice/session.js';
 import { bedState } from '../src/sluice/sediment.js';
 import { COMPONENTS, liftStep, takePortion } from '../src/sluice/cleanup.js';
@@ -253,6 +253,98 @@ test('wat achterbleef ligt bij de volgende keer weer in de goot', () => {
   assert.ok(left.some((id) => again.includes(id)));
   assert.ok(!event.concentrate.finds.some(({ id }) => again.includes(id)));
   assert.ok(viaJson(s));
+});
+
+/** Voert opdrachten uit; met `reload` wordt er na elke opdracht opgeslagen en hersteld. */
+function playSaved(s, commands, reload) {
+  for (const command of commands) {
+    must(s, command);
+    if (!reload) continue;
+    const saved = serialize(s);
+    s = viaJson(s);
+    assert.ok(s, `herstellen na ${command.type}`);
+    assert.deepEqual(serialize(s), saved);
+  }
+  return s;
+}
+
+test('wat bij het opruimen vergeten is, kan er daarna alsnog uit', () => {
+  const RESUME = [
+    { type: 'resumeCleanup' }, { type: 'rinse', component: 'mat', side: 'top' }, { type: 'rinse', component: 'mat', side: 'bottom' },
+    { type: 'takeRejects' }, { type: 'finishCleanup', id: 'c2' },
+  ];
+  const s = play(withoutMat(), { type: 'takeConcentrate' });
+  const { residue, rejects } = placesOf(s);
+  const stranded = [...residue, ...rejects].map(({ id, type, count }) => ({ id, type, count })).sort((a, b) => a.id - b.id);
+  assert.ok(residue.length > 0 && rejects.length > 0);
+  const start = serialize(s);
+
+  must(s, { type: 'resumeCleanup' });
+  assert.equal(s.phase, 'cleanup');
+  for (const command of ALL_SIDES.filter((c) => c.component !== 'mat')) assert.equal(must(s, command).already, true); // al gespoeld
+  for (const command of RESUME.slice(1)) assert.equal(must(s, command).already, undefined);
+  assert.deepEqual(must(s, { type: 'takeConcentrate' }).events[0].concentrate.finds, stranded);
+  assert.equal(s.phase, 'idle');
+  refused(s, { type: 'resumeCleanup' }); // nu is alles op
+
+  const script = [...RESUME, { type: 'takeConcentrate' }, { type: 'place', site: SITE }];
+  assert.deepEqual(serialize(playSaved(restore(start), script, true)), serialize(playSaved(restore(start), script, false)));
+});
+
+test('een onderdeel dat half gespoeld is, geeft later alleen zijn andere helft nog af', () => {
+  const s = play(cleaning(), ALL_SIDES[0], FINISH, { type: 'takeConcentrate' }, { type: 'resumeCleanup' });
+  const left = structuredClone(s.parts.channel);
+  assert.ok(sum(left.bulk) > 0);
+  assert.equal(must(s, ALL_SIDES[0]).already, true);
+  must(s, ALL_SIDES[1]);
+  assert.deepEqual(s.catchBucket, left);
+  // een nieuwe ronde begint weer met kanten die nog niet gespoeld zijn
+  play(s, { type: 'finishCleanup', id: 'c2' }, { type: 'takeConcentrate' }, { type: 'place', site: SITE });
+  assert.ok(COMPONENTS.every((c) => s.rinsed[c].length === 0));
+});
+
+test('verder opruimen kan alleen als er nog iets ligt en de goot nergens staat', () => {
+  const RESUME = { type: 'resumeCleanup' };
+  refused(play(cleaning(), { type: 'takeRejects' }, ...ALL_SIDES, FINISH, { type: 'takeConcentrate' }), RESUME); // niets over
+  must(play(cleaning(), ...ALL_SIDES, FINISH, { type: 'takeConcentrate' }), RESUME); // alleen nog de zeefbak
+
+  const s = createSession({ id: 'proef', loc: LOC, seed: 3, site: SITE });
+  const refusedIn = [];
+  const not = (state) => { refused(state, RESUME); refusedIn.push(state.phase); };
+  not(s);
+  for (const command of [
+    { type: 'place', site: SITE }, { type: 'setHeights', zUp: -0.04, zDown: -0.02 }, { type: 'confirmSetup' }, { type: 'collect', pans: 1 }, { type: 'startFeeding' },
+  ]) not(play(s, command));
+  const t = base();
+  not(t);
+  for (const command of [{ type: 'beginLift' }, { type: 'endLift' }, FINISH]) not(play(t, command));
+  assert.deepEqual(PHASES.filter((phase) => !refusedIn.includes(phase)), ['idle']);
+});
+
+test('een goot die met resten opnieuw geplaatst is, kan zonder nieuwe emmer weer omhoog', () => {
+  const ROUND = [{ type: 'beginLift' }, { type: 'endLift' }, ...ALL_SIDES, { type: 'finishCleanup', id: 'c2' }];
+  const placed = play(withoutMat(), { type: 'takeConcentrate' }, { type: 'place', site: SITE });
+  const start = serialize(placed);
+  const left = placesOf(placed).pockets.map((f) => f.id);
+  assert.ok(left.length > 0);
+  for (const before of [[], [{ type: 'confirmSetup' }], [{ type: 'confirmSetup' }, { type: 'collect', pans: 1 }]]) {
+    const s = playSaved(restore(start), [...before, ...ROUND], true);
+    assert.deepEqual(ids(s.concentrate.finds), left);
+    if (before.length < 2) continue;
+
+    // de emmer die al klaarstond is nog heel en kan de volgende ronde gewoon de goot in
+    const filled = play(restore(start), ...before).batch;
+    assert.deepEqual(s.batch, filled);
+    const count = filled.finds.length;
+    play(s, { type: 'takeConcentrate' }, { type: 'place', site: SITE }, { type: 'confirmSetup' }, { type: 'startFeeding' });
+    const { parcels } = s.lost;
+    while (sum(s.batch.bulk) > 0) {
+      play(s, { type: 'scoop' }, { type: 'pour', rate: 600 });
+      while (s.scoop) tick(s);
+    }
+    assert.equal(s.parcels.length + s.lost.parcels - parcels, count);
+    check(s);
+  }
 });
 
 test('de hoop bij de uitloop blijft achter als een nieuwe ronde begint', () => {
