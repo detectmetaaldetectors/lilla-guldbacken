@@ -37,7 +37,7 @@ export const SLUICE = {
     flowFull: 0.014, // debiet (m³/s) waarbij de watermeter vol staat
     outlet: 0.5, // zo dicht zit de uitloop
     roll: 2.5, // graden scheef
-    packing: 0.45, // gemiddelde vulling van de vakken
+    packing: 0.55, // gemiddelde vulling van de vakken; een goede diepe plek komt aan het eind van een emmer op 0,5
     blowing: 1.05, // beweeglijkheid van stof in het middelste vak; boven 1 raakt het los
     clearing: 5, // zoveel korrels nog onderweg bij het naspoelen
   },
@@ -113,6 +113,9 @@ export const SLUICE = {
       release: 2,
       goldExposureGain: 0.02, goldExposureBase: 0.13, // goud ligt onderin en komt minder bloot dan zand
       heavyExposure: 0.6, lightExposure: 1,
+      // onderin een vak ligt zand beschut: tot dit deel van een vak bij water dat het zand net in beweging krijgt,
+      // en hoe harder het water, hoe lager (macht van de beweeglijkheid)
+      shelter: 0.55, shelterScour: 5,
       // scheef: zoveel minder schuifkracht dan waterpas (deel) en een baan begint vast te pakken, of pakt helemaal vast
       starvedFrom: 0.05, starvedFull: 0.18, starvedMost: 0.87, // ook helemaal vastgepakt blijft er een smal stukje open
       tailingsFull: 30000, // korrels waarbij de uitloop helemaal dicht zit

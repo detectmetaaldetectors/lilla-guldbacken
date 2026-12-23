@@ -272,6 +272,33 @@ test('golf: dubbel water spoelt meer los dan gewoon water, en elke vondst blijft
   assert.ok(surge > calm, `golf ${surge}, gewoon water ${calm}`);
 });
 
+test('beschut bed: een vol vak spoelt uit tot een bed dat blijft liggen, en dubbel water schuurt het dieper uit', () => {
+  const box = makeBox(GOOD);
+  for (const pocket of box.bed.pockets) Object.assign(pocket, { light: capacity - 40, heavy: 40 });
+  /** Zoveel minuten schoon water met dit debiet; geeft wat er dan in de vakken ligt. */
+  const rinse = (Q, minutes) => {
+    for (let i = 0; i < (minutes * 60) / DT; i++) {
+      // zonder tijd in de stroming blijft het debiet staan
+      box.field = computeFlow({ Q, pond: 0 }, box.setup, box.site, { ...bedState(box.bed), scoopBlock: 0 }, 0);
+      stepSediment(box.bed, box.parcels, box.field, box.rng, DT);
+      assertSound(box);
+    }
+    return box.bed.pockets.map(({ light, heavy }) => ({ light, heavy }));
+  };
+  const { Q } = box.field;
+  const bed = rinse(Q, 3);
+  bed.forEach((pocket, k) => {
+    const left = grains(pocket) / capacity;
+    assert.ok(left > 0.04 && left < 0.6, `vak ${k} ligt nog ${left} vol`);
+    // licht zand ligt bovenop en gaat het eerst
+    assert.ok(pocket.heavy / grains(pocket) > 2 * (40 / capacity), `vak ${k}: ${pocket.heavy} zwart, ${pocket.light} licht`);
+  });
+  assert.deepEqual(rinse(Q, 5), bed); // het bed loopt niet leeg
+  const scoured = rinse(2 * Q, 3);
+  scoured.forEach((pocket, k) => assert.ok(grains(pocket) < 0.7 * grains(bed[k]), `vak ${k}: ${grains(pocket)} van ${grains(bed[k])}`));
+  assert.deepEqual(countGrains(box.bed), { light: 9 * (capacity - 40), heavy: 9 * 40, gravel: 0, clay: 0 });
+});
+
 test('klei: een vondst in een klont gaat met de klont verloren, tenzij die onderweg breekt', () => {
   let lostInClay = 0, freed = 0;
   for (let seed = 1; seed <= 200; seed++) {
@@ -382,13 +409,14 @@ function levelPrint({ zUp, drop, change = [] }) {
   return createHash('sha256').update(JSON.stringify(serialize(s))).digest('hex');
 }
 
-// Opgenomen met versie e83e310, van voordat scheef liggen iets met het zand deed. Alleen opnieuw opnemen als de
+// Eerst opgenomen met versie e83e310, van voordat scheef liggen iets met het zand deed, en opnieuw toen er een beschut
+// bed in de vakken kwam: met `shelter` op 0 geeft de goot nog precies de oude vingerafdrukken. Alleen opnieuw opnemen als de
 // afstelling in config.js of de vorm van de sessie met opzet verandert, nooit om een wijziging aan de banen goed te praten.
 const LEVEL = {
-  ondiep: [{ zUp: -0.03, drop: 0.1 }, 'd38bdd00e08a58b13177475bade430009c98e79c7aece6ce9a8b42b3442a967b'],
+  ondiep: [{ zUp: -0.03, drop: 0.1 }, 'b6178eae47f2cab4cea7a85c8d2e443767eabc0a055a122c62ae66caa5e84aa5'],
   // hier staat het water tot de rand: dan komt de diepte van een baan een haartje onder het gemiddelde uit
   'zonder verval': [{ zUp: -0.03, drop: 0 }, '682b3b7431391c5702b4399d88d4479f5679119251a02146e4566ca818989b5c'],
-  'te veel water': [{ zUp: -0.045, drop: 0.045, change: [{ type: 'setDivert', divert: 1 }] }, 'ec999626c09566d38fed73b89c9db65928213bb3b09b5227942301ff995075e7'],
+  'te veel water': [{ zUp: -0.045, drop: 0.045, change: [{ type: 'setDivert', divert: 1 }] }, '628a85999e6e10223d0c51471ad86876c9e9eb4d9ec8125b968eb100579eb8a4'],
 };
 
 for (const [name, [setup, expected]] of Object.entries(LEVEL)) {

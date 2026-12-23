@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { SLUICE } from '../src/sluice/config.js';
 import { newFlowState, computeFlow } from '../src/sluice/flow.js';
 import { report, sensitivity, siteFor, Z_DOWN } from '../tools/sluice-report.mjs';
 
@@ -15,6 +16,7 @@ const BETTER = {
 // Weinig zaden, maar wel een volle emmer: met minder zand pakt een te vlakke goot niet dicht.
 // De grenzen hieronder liggen minstens 4 punten van de slechtste waarde bij zeven reeksen van zes zaden.
 const SMALL = { seeds: 6, pans: 6 };
+const FULL_BUCKET = SMALL.pans * Object.values(SLUICE.batch.bulk).reduce((sum, [, most]) => sum + most, 0); // korrels
 
 const rows = report(SMALL);
 const good = rows.find((row) => row.scenario === GOOD);
@@ -39,6 +41,9 @@ test('alle percentages liggen tussen 0 en 100', () => {
     for (const column of Object.keys(BETTER)) {
       assert.ok(row[column] >= 0 && row[column] <= 100, `${row.scenario}, ${column}: ${row[column]}`);
     }
+    const { zwartZandGevangenPct: heavy, concentraatKorrels: grains } = row;
+    assert.ok(heavy >= 0 && heavy <= 100, `${row.scenario}: ${heavy}% zwart zand`);
+    assert.ok(grains >= 0 && grains <= FULL_BUCKET, `${row.scenario}: ${grains} korrels in het concentraat`);
     assert.ok(Number.isFinite(row.duurSeconden) && row.duurSeconden > 30, `${row.scenario}: ${row.duurSeconden} s`);
   }
 });
@@ -75,11 +80,12 @@ test('hoe schever, hoe meer zand er vastpakt en hoe minder stof er blijft liggen
   const [level, , two, , , five] = [0, 1, 2, 3, 4, 5].map((roll) => at('scheefstand', roll));
   between(two, dust(level) - 6, 100); // een beetje scheef maakt nog weinig uit
   between(five, dust(level) - 25, dust(level) - 5);
-  assert.ok(five.piekVulgraad >= 1.5 * level.piekVulgraad && five.zandUitloopPct < 97, `vulgraad ${five.piekVulgraad}, zand ${five.zandUitloopPct}`);
+  assert.ok(five.piekVulgraad >= 1.3 * level.piekVulgraad && five.zandUitloopPct < 97, `vulgraad ${five.piekVulgraad}, zand ${five.zandUitloopPct}`);
   assert.ok(five.goudGevangenPct >= 94, `grof goud ${five.goudGevangenPct}`);
   for (let roll = 1; roll <= 6; roll++) {
     const [less, more] = [at('scheefstand', roll - 1), at('scheefstand', roll)];
-    assert.ok(more.zandUitloopPct <= less.zandUitloopPct, `zand bij ${roll} graden`);
+    // bij 1 graad schuurt de diepe baan het bed iets verder uit dan waterpas, en pakt er nog niets vast
+    assert.ok(more.zandUitloopPct <= less.zandUitloopPct + 1, `zand bij ${roll} graden`);
     assert.ok(dust(more) <= dust(less) + 10, `stof bij ${roll} graden`); // het zand is vloeiend, stof heeft bij zes zaden veel toeval
   }
 });
@@ -91,17 +97,44 @@ test('de gevoeligheid heeft vier reeksen, en goed afgesteld zit in alle vier', (
   assert.deepEqual(values('scheefstand'), [0, 1, 2, 3, 4, 5, 6]);
   assert.deepEqual(values('voersnelheid'), [30, 60, 120, 250, 400, 600]);
   for (const row of [at('helling', 5), at('inlaatdiepte', -0.03), at('scheefstand', 0), at('voersnelheid', 60)]) {
-    assert.deepEqual(Object.keys(row), ['reeks', 'waarde', 'goudGevangenPct', 'stofGevangenPct', 'zandUitloopPct', 'piekVulgraad']);
+    assert.deepEqual(Object.keys(row), ['reeks', 'waarde', 'goudGevangenPct', 'stofGevangenPct', 'zandUitloopPct', 'piekVulgraad', 'zwartZandGevangenPct', 'concentraatKorrels']);
     for (const key of Object.keys(row).slice(2)) assert.equal(row[key], good[key], key);
   }
   assert.equal(dust(at('scheefstand', 5)), dust(scenario('scheef')));
   assert.equal(dust(at('voersnelheid', 600)), dust(scenario('overladen')));
 });
 
-test('alle getallen van de gevoeligheid liggen tussen 0 en 100', () => {
+test('de percentages van de gevoeligheid liggen tussen 0 en 100, en het zand past in een emmer', () => {
   for (const row of sweep) {
-    for (const key of Object.keys(row).slice(2)) assert.ok(row[key] >= 0 && row[key] <= 100, `${row.reeks} ${row.waarde}, ${key}: ${row[key]}`);
+    for (const key of Object.keys(row).slice(2)) {
+      const most = key === 'concentraatKorrels' ? FULL_BUCKET : 100;
+      assert.ok(row[key] >= 0 && row[key] <= most, `${row.reeks} ${row.waarde}, ${key}: ${row[key]}`);
+    }
   }
+});
+
+test('zwart zand en een bed van zand blijven achter de riffles liggen', () => {
+  // het zand hangt nauwelijks van het zaad af: de grenzen zijn de doelen zelf
+  const check = (name, { heavy: [lo, hi], grains: [least, most] }) => {
+    const { zwartZandGevangenPct, concentraatKorrels } = scenario(name);
+    assert.ok(zwartZandGevangenPct >= lo && zwartZandGevangenPct <= hi, `${name}: ${zwartZandGevangenPct}% zwart zand, niet tussen ${lo} en ${hi}`);
+    assert.ok(concentraatKorrels >= least && concentraatKorrels <= most, `${name}: ${concentraatKorrels} korrels, niet tussen ${least} en ${most}`);
+  };
+  const { zwartZandGevangenPct: heavy, concentraatKorrels: grains } = good;
+  const packedHeavy = scenario('te vlak').zwartZandGevangenPct;
+  check(GOOD, { heavy: [60, 90], grains: [250, 700] });
+  for (const name of ['te vlak', 'te weinig water']) check(name, { heavy: [85, 100], grains: [3 * grains, FULL_BUCKET] });
+  for (const name of ['te steil', 'te veel water']) check(name, { heavy: [0, 30], grains: [0, 150] });
+  check('scheef', { heavy: [heavy, packedHeavy], grains: [1.3 * grains, FULL_BUCKET] });
+  check('ongezeefd', { heavy: [50, 100], grains: [2 * grains, FULL_BUCKET] });
+  // te snel voeren kost zwart zand; na het naspoelen ligt er bij hetzelfde water ongeveer hetzelfde bed
+  check('overladen', { heavy: [50, 100], grains: [0.7 * grains, 1.3 * grains] });
+});
+
+test('hoe steiler, hoe minder zwart zand er blijft liggen', () => {
+  const heavy = (pitch) => at('helling', pitch).zwartZandGevangenPct;
+  for (const [less, more] of [[2, 3], [3, 4]]) assert.ok(heavy(more) <= heavy(less) + 1, `${more} graden: ${heavy(more)}%`);
+  for (const [less, more] of [[4, 5], [5, 6], [6, 7], [7, 8], [8, 10]]) assert.ok(heavy(more) <= heavy(less) - 4, `${more} graden: ${heavy(more)}%`);
 });
 
 test('hard voeren kost stof', () => {

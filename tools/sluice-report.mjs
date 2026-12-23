@@ -4,7 +4,7 @@
 //
 // Gebruik: node tools/sluice-report.mjs [--seeds N] [--pans N] [--gevoeligheid]
 import { pathToFileURL } from 'node:url';
-import { SLUICE, BUCKET_PANS } from '../src/sluice/config.js';
+import { SLUICE, BULK, BUCKET_PANS } from '../src/sluice/config.js';
 import { createSession, apply, tick, placesOf, inputOf } from '../src/sluice/session.js';
 import { bedState } from '../src/sluice/sediment.js';
 import { COMPONENTS, SIDES } from '../src/sluice/cleanup.js';
@@ -47,6 +47,8 @@ const SERIES = {
   scheefstand: { key: 'roll', values: [0, 1, 2, 3, 4, 5, 6] },
   voersnelheid: { key: 'rate', values: [30, 60, 120, 250, 400, 600] },
 };
+
+const SERIES_COLUMNS = ['goudGevangenPct', 'stofGevangenPct', 'zandUitloopPct', 'piekVulgraad', 'zwartZandGevangenPct', 'concentraatKorrels'];
 
 function must(session, command) {
   const result = apply(session, command);
@@ -98,7 +100,7 @@ export function startRound(way, seed, pans) {
 /** Speelt één hele ronde en geeft de kolommen van het rapport. */
 export function playRound(way, seed, pans) {
   const s = startRound(way, seed, pans);
-  const sandFed = s.batch.bulk.light;
+  const { light: sandFed, heavy: heavyFed } = s.batch.bulk;
 
   let peakFill = 0;
   const step = () => {
@@ -130,6 +132,8 @@ export function playRound(way, seed, pans) {
     stofGevangenPct: percent(unitsOf(concentrate.finds, DUST), unitsOf(input, DUST)),
     zandUitloopPct: percent(sandOut, sandFed),
     piekVulgraad: 100 * peakFill,
+    zwartZandGevangenPct: percent(concentrate.bulk.heavy, heavyFed),
+    concentraatKorrels: BULK.reduce((sum, key) => sum + concentrate.bulk[key], 0),
     gemorstPct: percent(unitsOf(spilled), unitsOf(input)),
     goudInResiduPct: percent(unitsOf(residue, gold), unitsOf(input, gold)),
     duurSeconden: s.ticks * SLUICE.TICK, // de tijd loopt hier alleen bij het voeren en naspoelen
@@ -160,8 +164,8 @@ export function report({ seeds = 40, pans = BUCKET_PANS, firstSeed = 1 } = {}) {
  */
 export function sensitivity({ seeds = 20, pans = BUCKET_PANS, firstSeed = 1 } = {}) {
   return Object.entries(SERIES).flatMap(([reeks, { key, values }]) => values.map((waarde) => {
-    const { goudGevangenPct, stofGevangenPct, zandUitloopPct, piekVulgraad } = playRounds({ [key]: waarde }, { seeds, pans, firstSeed });
-    return { reeks, waarde, goudGevangenPct, stofGevangenPct, zandUitloopPct, piekVulgraad };
+    const row = playRounds({ [key]: waarde }, { seeds, pans, firstSeed });
+    return { reeks, waarde, ...Object.fromEntries(SERIES_COLUMNS.map((column) => [column, row[column]])) };
   }));
 }
 

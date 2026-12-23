@@ -8,7 +8,7 @@ const G = SLUICE.geometry;
 const S = SLUICE.tuning.sediment;
 const GRAVITY = SLUICE.tuning.flow.gravity;
 const CAPACITY = SLUICE.pockets.capacity;
-const CAUGHT = ['heavy', 'gravel', 'light']; // wat in een vak past; klei blijft altijd onderweg
+const CAUGHT = ['heavy', 'gravel', 'light']; // wat in een vak past, van onder naar boven; klei blijft altijd onderweg
 
 /** Vaste eigenschappen van een soort in water. */
 function properties({ density, d, shape = 1, flat = false }, carry) {
@@ -154,14 +154,26 @@ export function laneFill(bed, field) {
   });
 }
 
-/** Deel van een soort dat in een stap uit een vak spoelt. Wat in de droge stukken vastgepakt ligt, blijft liggen. */
-function washedShare(lanes, fill, kind, uStarPocket, exposure, dt) {
-  if (!lanes) return chance(releaseRate(kind, uStarPocket, exposure), dt);
-  if (!(fill > 0)) return 0;
+/** Tot welke hoogte een soort in een vak beschut ligt voor het water, als deel van een vol vak. */
+function shelterOf(kind, uStarPocket) {
+  const mobile = mobilityOf(kind, uStarPocket);
+  return mobile > 1 ? S.shelter * mobile ** -S.shelterScour : 1;
+}
+
+/** Deel van een laag van `from` tot `to` dat boven de beschutting uitkomt. */
+const bared = (from, to, shelter) => (to > from ? clamp((to - shelter) / (to - from), 0, 1) : 0);
+
+/**
+ * Deel van een soort dat in een stap uit een vak spoelt. De soort ligt van `from` tot `to`, als deel van het zand in
+ * het vak. Wat onderin beschut of in de droge stukken vastgepakt ligt, blijft liggen.
+ */
+function washedShare(lanes, fill, { from, to }, kind, uStarPocket, exposure, dt) {
+  const washed = (height, uStar) => bared(from * height, to * height, shelterOf(kind, uStar)) * chance(releaseRate(kind, uStar, exposure), dt);
+  if (!lanes) return washed(fill, uStarPocket);
   const { loose } = spread(lanes, fill);
   return lanes.reduce((sum, lane) => {
     const lying = ((1 - lane.starved) * loose) / (G.lanes * fill);
-    return sum + lying * chance(releaseRate(kind, uStarPocket * lane.grip, exposure), dt);
+    return sum + lying * washed(loose, uStarPocket * lane.grip);
   }, 0);
 }
 
@@ -170,9 +182,13 @@ function releaseGrains(bed, field, lanes, lastCell, dt) {
   const exposure = { light: S.lightExposure, heavy: S.heavyExposure, gravel: S.lightExposure };
   let moved = false;
   bed.pockets.forEach((pocket, k) => {
-    const fill = inPocket(pocket) / CAPACITY;
-    for (const key of CAUGHT) {
-      const share = washedShare(lanes, fill, GRAINS[key], field.pockets[k].uStarPocket, exposure[key], dt);
+    const total = inPocket(pocket);
+    if (total === 0) return;
+    // de lagen van onder naar boven, zoals ze bij het begin van de stap liggen: zwart zand, grind, licht zand
+    let top = 0;
+    const layers = CAUGHT.map((key) => ({ key, from: top / total, to: (top += pocket[key]) / total }));
+    for (const { key, ...layer } of layers) {
+      const share = washedShare(lanes, total / CAPACITY, layer, GRAINS[key], field.pockets[k].uStarPocket, exposure[key], dt);
       const n = whole(bed.restReleased[k], key, pocket[key] * share);
       pocket[key] -= n;
       bed.cells[lastCell[k]][key] += n;
