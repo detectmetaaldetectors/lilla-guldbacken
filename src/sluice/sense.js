@@ -27,6 +27,7 @@ const ROLL_FULL = 0.02; // m/s op en neer achter een riffle waarbij de werveling
 const BLOWN_FROM = 1; // beweeglijkheid van stof waarbij de werveling begint te scheuren
 const BLOWN_GONE = 1.9; // en waarbij hij weg is
 const SMALLEST_FLOW = 1e-9;
+const RAD = Math.PI / 180;
 
 const clamp = (value, lo, hi) => Math.min(hi, Math.max(lo, value));
 
@@ -54,6 +55,7 @@ export function makeSense() {
     laneDepth: new Float32Array(LANES).fill(1),
     laneSpeed: new Float32Array(LANES).fill(1),
     laneShare: new Float32Array(LANES).fill(1 / LANES),
+    crossSlope: 0, // m per m: zoveel dieper staat het water naar de kant met positieve x toe, door de scheefstand
     // proefpunten
     gridU: new Float32Array(COLS * ROWS),
     gridW: new Float32Array(COLS * ROWS),
@@ -86,6 +88,8 @@ export function senseSlow(sense, session, field) {
   sense.block = outletBlock;
   const pile = grainsIn(bed.tailings) + bed.tailings.clay;
   sense.tailHeavy = pile > 0 ? bed.tailings.heavy / pile : 0;
+  // water ligt dwars over een scheve goot waterpas: hiermee rekent het model de diepte per baan uit
+  sense.crossSlope = Math.tan(clamp(session.setup.roll, -SLUICE.setup.rollMax, SLUICE.setup.rollMax) * RAD);
 
   sense.flowing = Boolean(field) && !field.dry;
   if (!field) {

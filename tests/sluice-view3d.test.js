@@ -1,5 +1,6 @@
 // Tests voor de 3D-tekening van de goudwasgoot. Tekenen kan Node niet (er is geen WebGL), dus hier staat wat zonder
-// scherm na te rekenen is: hoe de goot ligt, hoe hoog de stenen eronder zijn, hoe de beek loopt en waar de camera staat.
+// scherm na te rekenen is: hoe de goot ligt, hoe hoog de stenen eronder zijn, hoe de beek loopt, waar de camera staat,
+// en of het water in de goot erbij ligt en meegaat zoals het rekenmodel zegt.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { installFakeDom, installFakeDocument } from './helpers/fake-canvas.js';
@@ -11,7 +12,7 @@ installFakeDom();
 installFakeDocument();
 const THREE = await import('three');
 const { BOX, boxPose, boxPoint, applyPose } = await import('../src/sluice/view3d-box.js');
-const { creekLevel, bedLevel, supportHeights, bankPose } = await import('../src/sluice/view3d-stream.js');
+const { FLOW, creekLevel, bedLevel, supportHeights, bankPose } = await import('../src/sluice/view3d-stream.js');
 const { framing, presetOf, makeCameraRig } = await import('../src/sluice/view3d-camera.js');
 
 const G = SLUICE.geometry;
@@ -332,4 +333,305 @@ test('bij het afstellen kijkt de camera lager en van opzij', () => {
   const out = { position: [0, 0, 0], target: [0, 0, 0], fov: 0 };
   assert.equal(framing(0.46, 'feeding', out), out);
   assert.deepEqual(framing(0.46, 'feeding'), out);
+});
+
+// ---- het water ----
+
+const { createSession, apply, tick, peekFlow, serialize } = await import('../src/sluice/session.js');
+const { makeSense, senseReset, senseFrame, senseSlow, CELLS, LANES, POCKETS } = await import('../src/sluice/sense.js');
+const { EDGES, ROW_S, makeSurface, surfaceHeights, makeTravel, settleTravel, stepTravel, makeWater } = await import('../src/sluice/view3d-water.js');
+
+const WALL = G.wall;
+const CELL = G.cellLength;
+const FRAME_STEP = 1 / 30;
+const FULL = SLUICE.tuning.sediment.tailingsFull;
+
+function play(session, ...commands) {
+  for (const command of commands) assert.equal(apply(session, command).ok, true, command.type);
+}
+
+/** Het stromingsbeeld van een goot waar het water tot rust gekomen is. */
+function settledFlow(session) {
+  const state = newFlowState();
+  const block = (session.bed.tailings.light + session.bed.tailings.heavy + session.bed.tailings.gravel + session.bed.tailings.clay) / FULL;
+  let field;
+  for (let i = 0; i < 120; i++) field = computeFlow(state, session.setup, session.site, { fill: Array(SLUICE.pockets.count).fill(0), outletBlock: Math.min(1, block), scoopBlock: 0 }, 0.1);
+  return field;
+}
+
+/** Een goot op Ädelfors midden met deze opstelling en de uitloop zoveel dicht, zoals de 3D-tekening hem uitleest. */
+function sensed(setup = {}, block = 0) {
+  const session = createSession({ id: 'water', loc: 'adelfors', seed: 3 });
+  const { zUp = SITE.good.zUp, zDown = SITE.good.zDown, roll = 0, divert = 0 } = setup;
+  play(session, { type: 'place', site: SITE }, { type: 'setHeights', zUp, zDown }, { type: 'setRoll', roll }, { type: 'setDivert', divert }, { type: 'setBallast', on: true });
+  session.bed.tailings.light = Math.round(block * FULL);
+  const field = settledFlow(session);
+  const pose = boxPose(session.setup, session.site);
+  const sense = makeSense();
+  senseReset(sense, session, field);
+  const level = Math.tan(pose.pitch); // op ware grootte: waterpas is de helling van de goot zelf
+  senseFrame(sense, session, field, 0, level);
+  return { session, field, pose, sense, surface: surfaceHeights(sense, makeSurface(), level) };
+}
+
+const edgeX = (s, edge) => (edge / LANES - 0.5) * 2 * (s < G.inletTaper ? G.inletWidth / 2 + ((G.width - G.inletWidth) / 2) * (s / G.inletTaper) : G.width / 2);
+/** Hoe hoog het water in cel `i` op baanrand `edge` in de beek staat. */
+const worldY = (pose, surface, i, edge) => boxPoint(pose, (i + 0.5) * CELL, edgeX((i + 0.5) * CELL, edge), surface.y[i * EDGES + edge])[1];
+
+/** Hoeveel het oppervlak stroomafwaarts hooguit omhoog loopt, over alle natte cellen en alle baanranden (m). */
+function climb(pose, surface) {
+  let most = 0;
+  for (let edge = 0; edge < EDGES; edge++) {
+    let lowest = Infinity;
+    for (let i = 0; i < CELLS; i++) {
+      if (!surface.wet[i] || surface.y[i * EDGES + edge] === 0) continue;
+      const y = worldY(pose, surface, i, edge);
+      most = Math.max(most, y - lowest);
+      lowest = Math.min(lowest, y);
+    }
+  }
+  return most;
+}
+
+test('het wateroppervlak volgt het model', () => {
+  // goed afgesteld: in elke cel en op elke baanrand staat het water zo diep als het model zegt
+  const good = sensed();
+  assert.equal(EDGES, LANES + 1);
+  assert.equal(good.surface.y.length, CELLS * EDGES);
+  assert.equal(good.field.dry, false);
+  for (let i = 0; i < CELLS; i++) {
+    assert.equal(good.surface.wet[i], 1, `cel ${i} is droog`);
+    for (let edge = 0; edge < EDGES; edge++) assert.ok(near(good.surface.y[i * EDGES + edge], good.sense.hShown[i], 1e-7), `cel ${i}, rand ${edge}`);
+    assert.ok(near(good.sense.hShown[i], good.field.cells[i].h, 1e-7), 'bij rustig water is er geen golf onderweg');
+  }
+  assert.ok(good.surface.y[20 * EDGES] > G.riffleHeight && good.surface.y[20 * EDGES] < WALL, 'goed afgesteld staat het water boven de riffles en onder de rand');
+
+  // een droge goot: de inloop ligt boven het water. Droge cellen zijn gemerkt en hebben geen oppervlak; alleen bij de
+  // verdronken uitloop staat een plas beekwater, en die staat precies zo hoog als de beek daar
+  const dry = sensed({ zUp: 0.005, zDown: -0.03 });
+  assert.equal(dry.field.dry, true);
+  assert.equal(dry.surface.wet[0], 0);
+  for (let edge = 0; edge < EDGES; edge++) assert.equal(dry.surface.y[edge], 0);
+  assert.equal(dry.surface.wet[CELLS - 1], 1);
+  const lip = boxPoint(dry.pose, L, 0, dry.surface.y[(CELLS - 1) * EDGES + 1] + 0.01 * Math.tan(dry.pose.pitch));
+  assert.ok(near(lip[1], creekLevel(SITE, lip[2]), 2e-3), `de plas staat ${lip[1]} hoog bij een beek op ${creekLevel(SITE, lip[2])}`);
+  const high = sensed({ zUp: 0.02, zDown: 0.02 }); // helemaal boven water: nergens water
+  assert.ok(high.surface.wet.every((wet) => wet === 0) && high.surface.y.every((y) => y === 0));
+
+  // geen water boven de wand, wat er ook gebeurt: te veel water, te vlak, de uitloop dicht
+  const tooMuch = sensed({ zUp: -0.05, zDown: -0.03, divert: 1 });
+  const tooFlat = sensed({ zUp: -0.025, zDown: 0.07 });
+  const shut = sensed({}, 1);
+  for (const [name, { surface, sense }] of Object.entries({ tooMuch, tooFlat, shut })) {
+    assert.ok(surface.y.every((y) => y >= 0 && y <= WALL + 1e-9), `${name}: water boven de wand`);
+    assert.ok(surface.y.some((y) => near(y, WALL, 1e-7)), `${name}: deze stand zegt niets, het water komt niet tot de rand`);
+    assert.ok(sense.overflow > 0, `${name}: het model meldt niet dat het overloopt`);
+  }
+
+  // scheef: aan de lage kant (positieve x) staat het water dieper, dwars over de goot ligt het waterpas, en met weinig
+  // water valt de hoge kant droog
+  const tilted = sensed({ roll: 5 });
+  const mid = 24 * EDGES;
+  for (let edge = 1; edge < EDGES; edge++) assert.ok(tilted.surface.y[mid + edge] > tilted.surface.y[mid + edge - 1], 'de lage kant is niet dieper');
+  const trickle = sensed({ zUp: -0.005, roll: 6 });
+  assert.equal(trickle.surface.y[mid], 0, 'de hoge kant staat niet droog');
+  assert.ok(trickle.surface.y[mid + LANES] > 0.01, 'aan de lage kant staat geen water');
+  const [, yLow] = boxPoint(tilted.pose, 24.5 * CELL, edgeX(0.5, LANES), tilted.surface.y[mid + LANES]);
+  const [, yMid] = boxPoint(tilted.pose, 24.5 * CELL, edgeX(0.5, 2), tilted.surface.y[mid + 2]);
+  assert.ok(near(yLow, yMid, 5e-4), `dwars over de goot ligt het water ${Math.abs(yLow - yMid) * 1000} mm scheef`);
+
+  // een plas loopt stroomafwaarts nergens omhoog: de uitloop steeds dichter, recht en scheef, en de verdronken uitloop
+  const TOLERANCE = 1e-5; // m
+  const blocked = [0.6, 0.7, 1].map((block) => [block, sensed({}, block)]);
+  for (const [block, { pose, sense, surface }] of blocked) {
+    assert.ok(sense.hShown[CELLS - 1] > 1.5 * good.sense.hShown[CELLS - 1] || surface.y[(CELLS - 1) * EDGES] > WALL - 1e-6, `uitloop ${block}: er is niets opgestuwd`);
+    assert.ok(climb(pose, surface) <= TOLERANCE, `uitloop ${block}: het water loopt ${(climb(pose, surface) * 1000).toFixed(2)} mm bergop`);
+  }
+  for (let n = 1; n < blocked.length; n++) { // een stap dichter mag er nooit minder opgestuwd uitzien
+    blocked[n][1].surface.y.forEach((y, at) => assert.ok(y >= blocked[n - 1][1].surface.y[at] - 1e-7, `uitloop ${blocked[n][0]}: ondieper dan bij een minder dichte uitloop`));
+  }
+  for (const pool of [sensed({ roll: 5 }, 0.7), sensed({ roll: -3 }, 0.6), dry, tooFlat, tooMuch]) {
+    assert.ok(climb(pool.pose, pool.surface) <= TOLERANCE, `het water loopt ${(climb(pool.pose, pool.surface) * 1000).toFixed(2)} mm bergop`);
+  }
+  // De goot loopt naar de uitloop toe omhoog: het model rekent dan met een goot die waterpas ligt en zet hem tot de rand
+  // vol. Met die diepten zou het water met de rand mee bergop lopen; getekend ligt het waterpas en wordt het naar de
+  // uitloop toe ondieper.
+  const uphill = sensed({ zUp: -0.04, zDown: 0.09 });
+  assert.ok(uphill.pose.pitch < -0.02);
+  const model = makeSurface();
+  for (let i = 0; i < CELLS; i++) { model.wet[i] = 1; model.y.fill(uphill.sense.h[i], i * EDGES, (i + 1) * EDGES); }
+  assert.ok(climb(uphill.pose, model) > 0.01, 'deze stand loopt ook zonder ingrijpen niet bergop, de proef zegt dan niets');
+  assert.ok(climb(uphill.pose, uphill.surface) <= TOLERANCE, `het water loopt ${(climb(uphill.pose, uphill.surface) * 1000).toFixed(2)} mm bergop`);
+  assert.ok(near(uphill.surface.y[1], WALL, 1e-6) && uphill.surface.y[(CELLS - 1) * EDGES + 1] > 0.01 && uphill.surface.y[(CELLS - 1) * EDGES + 1] < 0.03);
+});
+
+test('de tekening weet hoe scheef het water dwars in de goot staat: zoals het model de banen dieper en ondieper maakt', () => {
+  assert.equal(sensed().sense.crossSlope, 0);
+  for (const roll of [5, -5, 2, 6]) {
+    const { sense, field } = sensed({ roll });
+    assert.ok(near(sense.crossSlope, Math.tan(roll * RAD), 1e-12));
+    // de diepte per baan van het model volgt eruit: de kant met positieve x ligt laag bij een positieve `roll`
+    const riffled = field.cells.filter((cell) => cell.pocket > 0);
+    const middle = riffled.reduce((sum, cell) => sum + cell.h, 0) / riffled.length;
+    field.bands.forEach((band, lane) => {
+      const x = ((lane + 0.5) / LANES - 0.5) * G.width;
+      assert.ok(near(band.depthFactor, Math.min(WALL, Math.max(0, middle + sense.crossSlope * x)) / middle, 1e-9), `roll ${roll}, baan ${lane}`);
+    });
+  }
+  // het model rekent met hooguit de grootste scheefstand; en ook stilstaand water in een scheve goot ligt waterpas
+  const sense = makeSense();
+  const session = createSession({ id: 'scheef', loc: 'adelfors', seed: 1 });
+  play(session, { type: 'place', site: SITE }, { type: 'setHeights', zUp: 0.005, zDown: -0.03 }, { type: 'setRoll', roll: -4 });
+  senseSlow(sense, session, null);
+  assert.ok(near(sense.crossSlope, Math.tan(-4 * RAD), 1e-12));
+  session.setup.roll = 40;
+  senseSlow(sense, session, peekFlow(session));
+  assert.ok(near(sense.crossSlope, Math.tan(SLUICE.setup.rollMax * RAD), 1e-12));
+});
+
+/** Waar het water dat op tijdstip `born` de goot in kwam nu is, in het midden van de goot (m vanaf de inloop). */
+function whereIs(travel, born, edge = 1) {
+  for (let r = 1; r < ROW_S.length; r++) {
+    const a = travel.born[(r - 1) * EDGES + edge], b = travel.born[r * EDGES + edge];
+    if (a >= born && born >= b && a !== b) return ROW_S[r - 1] + ((ROW_S[r] - ROW_S[r - 1]) * (a - born)) / (a - b);
+  }
+  return born > travel.born[edge] ? 0 : L;
+}
+
+test('wat op het water drijft gaat met de stroming mee, even snel als het water, en nooit terug', () => {
+  const { sense } = sensed();
+  assert.equal(ROW_S[0], 0);
+  assert.equal(ROW_S.at(-1), L);
+  for (let r = 1; r < ROW_S.length; r++) assert.ok(ROW_S[r] > ROW_S[r - 1]);
+  const travel = makeTravel();
+  settleTravel(travel, sense);
+  for (let n = 0; n < 90; n++) stepTravel(travel, sense, FRAME_STEP);
+
+  // stroomafwaarts is het water ouder, en tussen twee rijen zit de tijd die het water daarover doet
+  for (let r = 1; r < ROW_S.length; r++) {
+    const older = travel.born[(r - 1) * EDGES + 1] - travel.born[r * EDGES + 1];
+    assert.ok(older > 0, `rij ${r}: het water is hier jonger dan stroomopwaarts`);
+    if (r > 2 && r < ROW_S.length - 1) {
+      const u = sense.u[Math.min(CELLS - 1, Math.floor(ROW_S[r] / CELL))];
+      assert.ok(Math.abs(older - (ROW_S[r] - ROW_S[r - 1]) / u) < 0.35 * older, `rij ${r}: ${older} s over ${(ROW_S[r] - ROW_S[r - 1]) / u} s water`);
+    }
+  }
+  // een vlekje op het water legt in een kwart seconde af wat het water aflegt
+  const mark = travel.born[20 * EDGES + 1], from = whereIs(travel, mark);
+  for (let n = 0; n < 8; n++) stepTravel(travel, sense, FRAME_STEP);
+  const moved = whereIs(travel, mark) - from, flows = sense.u[Math.floor(from / CELL)] * 8 * FRAME_STEP;
+  assert.ok(moved > 0.7 * flows && moved < 1.3 * flows, `het vlekje ging ${moved} m, het water ${flows} m`);
+
+  // valt de stroming terug (een schep in de inloop), dan gaat het vlekje langzamer verder: nooit terug
+  const slow = structuredClone(sense);
+  slow.u = sense.u.map((u) => 0.25 * u);
+  let at = whereIs(travel, mark);
+  for (let n = 0; n < 12; n++) {
+    stepTravel(travel, slow, FRAME_STEP);
+    const next = whereIs(travel, mark);
+    assert.ok(next >= at - 1e-6, `het vlekje ging ${at - next} m terug`);
+    at = next;
+  }
+  const crept = at - (from + moved), creeps = 0.25 * sense.u[Math.floor(at / CELL)] * 12 * FRAME_STEP;
+  assert.ok(crept > 0.6 * creeps && crept < 1.4 * creeps, `bij een kwart van de snelheid ging het vlekje ${crept} m, het water ${creeps} m`);
+  // staat het water stil, dan staat het vlekje stil
+  slow.u.fill(0);
+  for (let n = 0; n < 12; n++) stepTravel(travel, slow, FRAME_STEP);
+  assert.ok(near(whereIs(travel, mark), at, 1e-6));
+
+  // één grote stap in de tijd is hetzelfde als veel kleine, en in een scheve goot loopt de lage kant voor
+  const jump = makeTravel(), small = makeTravel();
+  settleTravel(jump, sense);
+  settleTravel(small, sense);
+  stepTravel(jump, sense, 2.5);
+  for (let n = 0; n < 75; n++) stepTravel(small, sense, FRAME_STEP);
+  for (let at2 = 0; at2 < jump.born.length; at2++) assert.ok(Math.abs(jump.born[at2] - small.born[at2]) < 0.08, `vertex ${at2}: ${jump.born[at2]} tegen ${small.born[at2]}`);
+  const tilted = sensed({ roll: 4 }), skew = makeTravel();
+  settleTravel(skew, tilted.sense);
+  const last = (ROW_S.length - 1) * EDGES;
+  assert.ok(skew.born[last + LANES] > skew.born[last + 1], 'aan de lage kant is het water niet eerder bij de uitloop');
+});
+
+/** Bevriest een object met alles wat erin zit: wie er dan nog in schrijft, krijgt een fout. */
+function deepFreeze(value) {
+  if (value && typeof value === 'object' && !Object.isFrozen(value) && !ArrayBuffer.isView(value)) {
+    Object.freeze(value);
+    Object.values(value).forEach(deepFreeze);
+  }
+  return value;
+}
+
+test('het water kijkt alleen: een droge goot heeft geen water, een volle wel, en in een vol vak draait niets', () => {
+  const scene = new THREE.Scene(), box = new THREE.Group();
+  const shared = { uDrop: { value: 0 }, uTime: { value: 0 }, uNight: { value: 0 }, uFog: { value: new THREE.Vector2(4, 10) }, uFogColor: { value: new THREE.Color() } };
+  const pose = { x: 0, y: 0, z: 0, pitch: 0, roll: 0, yaw: 0 };
+  const water = makeWater(scene, { shared, box, pose });
+  water.setSite(SITE);
+  const look = deepFreeze({ pour: 0, submerged: false, fetch: null, lift: null, night: 0, lamp: null });
+  const draw = ({ session, sense, pose: lies }, dt = FRAME_STEP) => {
+    Object.assign(pose, lies);
+    const frozen = deepFreeze(structuredClone(session));
+    const before = serialize(frozen);
+    water.update(sense, frozen, look, dt);
+    assert.deepEqual(serialize(frozen), before);
+  };
+
+  // nog geen goot in de beek: alleen de beek
+  water.update(null, null, look, FRAME_STEP);
+  assert.equal(water.parts.channel.visible, false);
+  assert.equal(water.parts.creek.visible, true);
+  assert.equal(water.parts.creek.castShadow, false);
+
+  // goed afgesteld: water in de hele goot, dat bij de uitloop de beek in valt en daar schuim maakt
+  const good = sensed({ zUp: -0.015, zDown: 0.015 }); // de uitloop boven het beekwater
+  draw(good);
+  draw(good, 2.5); // een sprong in de tijd
+  assert.equal(water.parts.channel.visible, true);
+  assert.equal(water.parts.channel.castShadow, false);
+  assert.equal(water.parts.fall.visible, true);
+  assert.ok(water.uniforms.uFall.value.w > 0.3, 'bij de uitloop is in de beek niets te zien');
+  assert.ok(water.uniforms.uFall.value.y > L / 2, 'het water komt niet stroomafwaarts van de uitloop neer');
+  assert.deepEqual([water.uniforms.uFallDir.value.x, water.uniforms.uFallDir.value.y], [...FLOW]);
+  const depths = water.parts.channel.geometry.attributes.aFlow;
+  for (let v = 0; v < depths.count; v++) assert.ok(depths.getX(v) > 0 && depths.getX(v) <= WALL + 1e-6 && depths.getY(v) > 0);
+  // het oppervlak zelf ligt nergens boven de wand
+  const heights = water.parts.channel.geometry.attributes.position;
+  for (let v = 0; v < heights.count; v++) assert.ok(heights.getY(v) <= WALL + 1e-6);
+  assert.ok(Array.from(water.uniforms.uEddy.value).slice(1).some((eddy) => eddy > 0.2), 'achter geen enkele riffle draait het water');
+  assert.equal(water.parts.spill.visible, false);
+
+  // liggen de vakken vol zand, dan draait er niets meer
+  const packed = sensed({ zUp: -0.015, zDown: 0.015 });
+  for (const pocket of packed.session.bed.pockets) pocket.light = SLUICE.pockets.capacity;
+  const state = newFlowState();
+  let field;
+  for (let i = 0; i < 120; i++) field = computeFlow(state, packed.session.setup, packed.session.site, { fill: Array(POCKETS).fill(1), outletBlock: 0, scoopBlock: 0 }, 0.1);
+  senseSlow(packed.sense, packed.session, field);
+  draw(packed);
+  assert.ok(water.uniforms.uEddy.value.every((eddy) => eddy < 1e-6), `er draait nog water: ${Array.from(water.uniforms.uEddy.value)}`);
+
+  // te veel water: het loopt over de wand, en aan de lage kant van een scheve goot het meest
+  draw(sensed({ zUp: -0.05, zDown: -0.03, divert: 1, roll: 3 }));
+  assert.equal(water.parts.spill.visible, true);
+  const spill = water.parts.spill.geometry.attributes.aSheet; // x, y: de plek in het vlies; z: hoe dik het is
+  let lowSide = 0, highSide = 0;
+  for (let v = 0; v < spill.count; v++) { if (v < spill.count / 2) highSide += spill.getZ(v); else lowSide += spill.getZ(v); }
+  assert.ok(lowSide > highSide && lowSide > 0, `over de lage wand loopt ${lowSide}, over de hoge ${highSide}`);
+
+  // droog: geen water in de goot, niets dat valt, niets in de beek
+  draw(sensed({ zUp: 0.02, zDown: 0.02 }));
+  assert.equal(water.parts.channel.visible, false);
+  assert.equal(water.parts.fall.visible, false);
+  assert.equal(water.parts.spill.visible, false);
+  assert.equal(water.uniforms.uFall.value.w, 0);
+  // droog met een verdronken uitloop: daar staat een plas, maar er valt niets en er stroomt niets
+  draw(sensed({ zUp: 0.005, zDown: -0.03 }));
+  assert.equal(water.parts.channel.visible, true);
+  assert.equal(water.parts.fall.visible, false);
+  assert.equal(water.uniforms.uFall.value.w, 0);
+  for (let v = 0; v < depths.count; v++) assert.equal(depths.getY(v), 0, 'stilstaand water heeft geen snelheid');
+
+  water.dispose();
+  assert.equal(scene.children.length, 0);
+  assert.equal(box.children.length, 0);
 });

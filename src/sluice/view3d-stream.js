@@ -1,5 +1,6 @@
-// De beek rond de goudwasgoot in 3D: de bodem met zijn oevers, grind, keien en planten, het stille wateroppervlak, en
-// de stenen die bij de goot horen: de stapels eronder, de omleidstenen ervoor en de ballaststeen op de rand.
+// De beek rond de goudwasgoot in 3D: de bodem met zijn oevers, grind, keien en planten, en de stenen die bij de goot
+// horen: de stapels eronder, de omleidstenen ervoor en de ballaststeen op de rand. Het water zelf staat in
+// view3d-water.js; hier staat wel wat het water met de bodem en de stenen doet: nat, lichtvlekken en de waterlijn.
 // Eenheid: meters. De beek stroomt naar +z; het midden van de goot ligt op z = 0. Het water en de bodem volgen de
 // werkplek: bij de inloop staat het water op 0, bij de uitloop `drop` lager, en de bodem ligt er `depth` onder.
 import * as THREE from 'three';
@@ -85,7 +86,8 @@ export function bankPose(site = PLAIN_SITE, out = {}) {
 
 // ---------- Nat, mos en mist: wat alle stenen en de grond delen ----------
 
-const GLSL_LEVEL = /* glsl */`
+/** De hoogte van het beekwater op plek z, voor een shader; die moet zelf `uDrop` krijgen (het verval van de werkplek). */
+export const GLSL_LEVEL = /* glsl */`
 uniform float uDrop;
 float creekLevel(float z) {
   float t = (z + ${(L / 2).toFixed(4)}) / ${L.toFixed(4)};
@@ -94,13 +96,32 @@ float creekLevel(float z) {
 }`;
 
 /**
+ * Het licht dat door de rimpels gebundeld op de bodem valt, voor een shader: een web van dunne lichte lijnen dat
+ * langzaam verandert en met de beek mee drijft (naar +z). `noise` is de naam van de ruisfunctie in die shader.
+ */
+export const glslCaustics = (noise = 'noise') => /* glsl */`
+float caustics(vec2 p, float t) {
+  vec2 q = p * 9.0;
+  float a = ${noise}(q - vec2(0.05, 0.3) * t), b = ${noise}(q * 1.9 + 4.7 - vec2(-0.21, 0.42) * t);
+  float web = clamp(1.0 - abs(a + b - 1.0) * 4.5, 0.0, 1.0); // licht waar de twee lagen elkaar opheffen: dunne lijnen
+  return web * web;
+}
+// de zon door de boomkruinen: lichte en schaduwige plekken, die een beetje bewegen
+float dapple(vec2 p, float t) {
+  return smoothstep(0.36, 0.66, ${noise}(p * 1.15 + vec2(3.0 + 0.05 * sin(t * 0.31), 0.04 * sin(t * 0.23 + 1.0))));
+}`;
+
+/**
  * Maakt een gewoon materiaal nat waar het vlak boven het beekwater ligt: donkerder en glanzend. Onder het heldere
- * water wordt het maar een fractie donkerder: een steen houdt daar zijn eigen kleur.
+ * water wordt het maar een fractie donkerder: een steen houdt daar zijn eigen kleur, en er spelen lichtvlekken overheen.
+ * Op de waterlijn zelf glinstert een dun randje dat op en neer gaat. Overal valt de zon in plekken door de bomen.
  * Met `moss` groeit er mos op wat boven water naar boven wijst (de geometrie heeft daarvoor een kenmerk `moss`).
  */
 function wetMaterial(material, shared, moss = 0) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uDrop = shared.uDrop;
+    shader.uniforms.uTime = shared.uTime;
+    shader.uniforms.uNight = shared.uNight;
     shader.uniforms.uMoss = { value: moss };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vWetWorld;\n${moss ? 'attribute float moss;\nvarying float vMoss;' : ''}`)
@@ -112,7 +133,7 @@ function wetMaterial(material, shared, moss = 0) {
         vWetWorld = (modelMatrix * wetPos).xyz;
         ${moss ? 'vMoss = moss;' : ''}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWetWorld;\nuniform float uMoss;\n${moss ? 'varying float vMoss;' : ''}\n${GLSL_LEVEL}\n${GLSL_NOISE.replace(/\bhash\b/g, 'wetHash').replace(/\bnoise\b/g, 'wetNoise')}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWetWorld;\nuniform float uMoss, uTime, uNight;\n${moss ? 'varying float vMoss;' : ''}\n${GLSL_LEVEL}\n${GLSL_NOISE.replace(/\bhash\b/g, 'wetHash').replace(/\bnoise\b/g, 'wetNoise')}\n${glslCaustics('wetNoise')}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         float aboveWater = vWetWorld.y - creekLevel(vWetWorld.z);
         ${moss ? `float mossy = clamp(vMoss * uMoss * (0.55 + 0.9 * wetNoise(vWetWorld.xz * 9.0 + 3.0)), 0.0, 1.0) * smoothstep(0.015, 0.09, aboveWater);
@@ -123,98 +144,20 @@ function wetMaterial(material, shared, moss = 0) {
         float under = 1.0 - smoothstep(-0.012, 0.0, aboveWater);
         float wetRim = (1.0 - under) * (1.0 - smoothstep(0.004, 0.04, aboveWater));
         diffuseColor.rgb *= 1.0 - ${W.wetDark.toFixed(2)} * wetRim - ${W.underDark.toFixed(2)} * under;
+        float day = 1.0 - uNight;
+        float sunny = dapple(vWetWorld.xz, uTime);
+        diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(${W.dapple[0].toFixed(2)}) * vec3(0.93, 0.99, 1.08), vec3(${W.dapple[1].toFixed(2)}) * vec3(1.06, 1.0, 0.88), sunny), day);
+        // lichtvlekken op alles wat onder water ligt: het sterkst in ondiep water en waar de zon erop staat
+        float below = max(-aboveWater, 0.0);
+        diffuseColor.rgb *= 1.0 + vec3(1.15, 1.0, 0.72) * ${W.caustics.toFixed(2)} * caustics(vWetWorld.xz, uTime) * smoothstep(0.004, 0.035, below) * exp(-below * 3.0) * (0.25 + 0.95 * sunny) * day;
+        // de waterlijn: een dun licht randje dat tegen de steen op en neer gaat
+        float lap = 0.0025 * sin(uTime * 1.7 + vWetWorld.x * 40.0 + vWetWorld.z * 31.0);
+        diffuseColor.rgb += ${W.waterline.toFixed(2)} * (1.0 - smoothstep(0.0, 0.003, abs(aboveWater - 0.0015 - lap))) * (0.25 + 0.75 * day);
         roughnessFactor = mix(roughnessFactor, 0.3, wetRim${moss ? ' * (1.0 - mossy)' : ''});`);
   };
   material.customProgramCacheKey = () => `goot-nat-${moss ? 'mos' : 'kaal'}`;
   return material;
 }
-
-// ---------- Het wateroppervlak ----------
-
-const WATER_VERT = /* glsl */`
-attribute float aDepth;
-varying vec3 vW;
-varying float vDepth;
-void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vDepth = aDepth; gl_Position = projectionMatrix * viewMatrix * w; }`;
-
-// Stil, helder water met de spiegeling van lucht en boomkruinen, zoals de beek bij de goudpan. Het rimpelt een beetje
-// en die rimpels drijven stroomafwaarts. Binnen de wanden van de goot is er geen beek: daar hoort het water van de goot.
-const WATER_FRAG = /* glsl */`
-precision highp float;
-varying vec3 vW;
-varying float vDepth;
-uniform float uTime, uNight, uBoxOn;
-uniform vec3 uShallow, uDeep, uSun, uSky, uLampCol, uLampPos, uFogColor;
-uniform vec2 uFog, uFlow, uVeil;
-uniform float uDepthFade;
-uniform mat4 uBoxInv;
-${GLSL_NOISE}
-// de hoogte van de rimpels; q is de plek, al meegeschoven met de stroming en een beetje verbogen
-float height(vec2 q) {
-  float t = uTime;
-  float h = 0.0;
-  h += sin(dot(q, vec2(2.1, 0.7)) - t * 0.5) * 0.30;
-  h += sin(dot(q, vec2(-1.3, 3.4)) - t * 0.9 + 1.7) * 0.22;
-  h += sin(dot(q, vec2(4.6, -2.2)) - t * 1.2 + 0.4) * 0.14;
-  h += sin(dot(q, vec2(3.1, 6.3)) - t * 1.7 + 2.9) * 0.09;
-  h += sin(dot(q, vec2(-8.2, 4.1)) - t * 2.2 + 5.1) * 0.05;
-  h += sin(dot(q, vec2(11.0, 9.0)) - t * 2.6) * 0.03;
-  return h;
-}
-void main() {
-  if (vDepth <= 0.0) discard;
-  // waar staat dit punt ten opzichte van de goot?
-  vec4 lp = uBoxInv * vec4(vW, 1.0);
-  float s = lp.z + ${(L / 2).toFixed(4)};
-  float halfW = mix(${(G.inletWidth / 2).toFixed(4)}, ${(G.width / 2).toFixed(4)}, clamp(s / ${G.inletTaper.toFixed(4)}, 0.0, 1.0)) + ${BOX.sheet.toFixed(4)};
-  if (uBoxOn > 0.5 && s > 0.0 && s < ${L.toFixed(4)} && abs(lp.x) < halfW && lp.y > ${(-BOX.floor).toFixed(4)} && lp.y < ${(G.wall + 0.003).toFixed(4)}) discard;
-
-  vec2 p = vW.xz;
-  vec2 q = p * 5.0 - uFlow * uTime * 0.55;
-  q += 0.35 * vec2(noise(q * 0.9 + uTime * 0.05), noise(q * 0.9 + 7.3 - uTime * 0.04));
-  float e = 0.02;
-  float h0 = height(q);
-  vec2 d = vec2(height(q + vec2(e, 0.0)) - h0, height(q + vec2(0.0, e)) - h0) / e;
-  vec3 N = normalize(vec3(-d.x * 0.085, 1.0, -d.y * 0.085));
-
-  vec3 V = normalize(cameraPosition - vW);
-  float fres = 0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 4.0);
-  vec3 R = reflect(-V, N);
-  // spiegeling: lucht met donkere boomkruinen
-  vec2 pc = p * 5.0;
-  float canopy = smoothstep(0.3, 0.7, noise(R.xz * 3.2 + pc * 0.22) * 0.65 + noise(R.xz * 7.0 - pc * 0.4) * 0.35);
-  vec3 refl = mix(vec3(0.04, 0.10, 0.07), uSky, canopy * 0.5 + 0.05);
-  float sd = max(dot(R, uSun), 0.0);
-  float sparkle = smoothstep(0.62, 0.92, noise(pc * 46.0 + uFlow * uTime * 1.6));
-  float spec = (pow(sd, 1500.0) * 0.9 + pow(sd, 320.0) * 0.4 * sparkle) * (1.0 - uNight);
-  float glit = pow(sd, 30.0) * 0.03 * (1.0 - uNight);
-  // helder en ondiep: je kijkt naar de bodem; hoe dieper, hoe meer de kleur van het water zelf
-  float deep = 1.0 - exp(-vDepth * uDepthFade);
-  vec3 col = mix(uShallow, uDeep, deep);
-  float ca = sin(pc.x * 9.0 + N.x * 30.0 + uTime * 0.6) * sin(pc.y * 8.0 + N.z * 30.0 - uTime * 0.5);
-  col += smoothstep(0.55, 1.0, ca) * 0.14 * uShallow * (1.0 - uNight);
-  // 's nachts is water een donker vlak: daaraan zie je dan dat het er is
-  float a = (mix(uVeil.x, uVeil.y, deep) + 0.3 * uNight * deep) * smoothstep(0.0, 0.012, vDepth);
-
-  // ook recht van boven zie je iets van de lucht tussen de boomkruinen: zachte lichte plekken die meedrijven
-  float sheen = 0.1 * smoothstep(0.3, 0.85, canopy);
-  col = mix(col, refl, fres + sheen) + spec + glit * uSky;
-  a = clamp(mix(a, 1.0, fres + sheen * 0.6) + spec, 0.0, 1.0);
-  col *= mix(1.0, 0.2, uNight);
-  // de lamp: een zachte gloed dichtbij, en zijn licht dat op de rimpels danst
-  float lampD = distance(vW, uLampPos);
-  float lampGlint = pow(max(dot(R, normalize(uLampPos - vW)), 0.0), 36.0) * (0.35 + 0.65 * sparkle);
-  col += uLampCol * ((0.05 * (0.6 + 0.4 * canopy) + 0.9 * lampGlint) / (0.25 + lampD * lampD));
-  // rimpels die naar het licht toe hellen, lichten op: daaraan zie je in het donker dat er water is
-  float toLamp = smoothstep(0.05, 0.15, dot(N.xz, normalize(uLampPos.xz - vW.xz))) / (0.5 + lampD * lampD);
-  float toMoon = smoothstep(0.05, 0.15, dot(N.xz, normalize(uSun.xz))) * uNight;
-  col += uLampCol * toLamp * 0.16 + vec3(0.3, 0.42, 0.6) * toMoon * 0.05;
-  a = clamp(a + (lampGlint + toLamp * 0.3) * dot(uLampCol, vec3(0.3)) + toMoon * 0.12, 0.0, 1.0);
-  col = mix(col, uFogColor, smoothstep(uFog.x, uFog.y, distance(cameraPosition, vW)));
-  gl_FragColor = vec4(col, a);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}`;
 
 // ---------- Getekende vellen en vormen ----------
 
@@ -317,6 +260,22 @@ function tuftGeometry() {
 const GRID = { nx: 128, nz: 136, x: [0.2, 1.5, 2.1], z: [-0.4, 1.6, 2.4] }; // per as: midden, en hoe de mazen naar buiten toe groeien
 const axis = (n, [mid, a, b]) => Float32Array.from({ length: n + 1 }, (_, i) => { const u = (i / n) * 2 - 1; return mid + a * u + b * u * u * u; });
 
+/**
+ * Het raster waarop de beekbodem ligt, met de fijnste mazen rond de goot: de x van elke kolom, de z van elke rij, en
+ * de driehoeken. Het wateroppervlak ligt op hetzelfde raster: zo valt de waterlijn overal op dezelfde plek.
+ */
+export function streamGrid() {
+  const xs = axis(GRID.nx, GRID.x), zs = axis(GRID.nz, GRID.z);
+  const index = [];
+  for (let j = 0; j < GRID.nz; j++) {
+    for (let i = 0; i < GRID.nx; i++) {
+      const a = j * xs.length + i, b = a + 1, c = a + xs.length, d = c + 1;
+      index.push(a, c, b, b, c, d);
+    }
+  }
+  return { xs, zs, index };
+}
+
 // Keien die er altijd liggen: [kant, afstand, z, grootte]. Kant -1 en 1: zoveel m het water in vanaf de waterlijn
 // aan de kant van de speler of aan de overkant (negatief = op de oever); daar is het ondiep en steken ze boven water
 // uit. Kant 0: op deze x midden in de beek.
@@ -383,10 +342,11 @@ const BALLAST_REST = [0.43, -0.2]; // x en z: daar ligt de ballaststeen in de be
  * Bouwt de beek. `shared` zijn de waarden die alle tekenvellen delen: { uDrop, uNight, uTime, uFog, uFogColor }.
  * Geeft terug:
  *   group                 alles bij elkaar, voor in de scene
- *   water                 het wateroppervlak (`water.material.uniforms` voor wie het licht zet)
- *   setSite(site)         legt bodem, water, keien en planten op de hoogten van deze werkplek; roep dit aan voor het
- *                         eerste beeld
+ *   setSite(site)         legt bodem, keien en planten op de hoogten van deze werkplek; roep dit aan voor het eerste beeld
  *   place(pose, shown)    zet de stenen onder, voor en op de goot bij deze stand
+ *   obstacles             wat er boven water uitsteekt en waar de beek dus omheen moet, steeds x, z en straal achter
+ *                         elkaar: `fixed` (de keien, na `setSite`) en de eerste `movedCount` van `moved` (de stenen
+ *                         bij de goot, na `place`)
  *   textures              alle getekende vellen, voor wie opruimt
  */
 export function makeStream(shared) {
@@ -397,24 +357,20 @@ export function makeStream(shared) {
   const palette = STONE_COLORS.map((hex) => new THREE.Color(hex));
   let site = PLAIN_SITE;
 
-  // de grond en het water delen één raster, met de fijnste mazen rond de goot
-  const xs = axis(GRID.nx, GRID.x), zs = axis(GRID.nz, GRID.z);
+  const obstacles = { fixed: [], moved: new Float32Array(4 * 3), movedCount: 0 };
+  const inTheWay = (x, z, r) => {
+    const at = 3 * obstacles.movedCount++;
+    obstacles.moved[at] = x; obstacles.moved[at + 1] = z; obstacles.moved[at + 2] = r;
+  };
+  const { xs, zs, index } = streamGrid();
   const count = xs.length * zs.length;
-  const index = [];
-  for (let j = 0; j < GRID.nz; j++) {
-    for (let i = 0; i < GRID.nx; i++) {
-      const a = j * xs.length + i, b = a + 1, c = a + xs.length, d = c + 1;
-      index.push(a, c, b, b, c, d);
-    }
-  }
   const groundGeo = new THREE.BufferGeometry();
-  const waterGeo = new THREE.BufferGeometry();
-  const groundPos = new Float32Array(count * 3), waterPos = new Float32Array(count * 3);
-  const groundUv = new Float32Array(count * 2), groundCol = new Float32Array(count * 3), depth = new Float32Array(count);
+  const groundPos = new Float32Array(count * 3);
+  const groundUv = new Float32Array(count * 2), groundCol = new Float32Array(count * 3);
   for (let j = 0, n = 0; j < zs.length; j++) {
     for (let i = 0; i < xs.length; i++, n++) {
-      groundPos[n * 3] = waterPos[n * 3] = xs[i];
-      groundPos[n * 3 + 2] = waterPos[n * 3 + 2] = zs[j];
+      groundPos[n * 3] = xs[i];
+      groundPos[n * 3 + 2] = zs[j];
       groundUv[n * 2] = xs[i] / GRAVEL_TILE;
       groundUv[n * 2 + 1] = zs[j] / GRAVEL_TILE;
     }
@@ -423,27 +379,12 @@ export function makeStream(shared) {
   groundGeo.setAttribute('uv', new THREE.BufferAttribute(groundUv, 2));
   groundGeo.setAttribute('color', new THREE.BufferAttribute(groundCol, 3));
   groundGeo.setIndex(index);
-  waterGeo.setAttribute('position', new THREE.BufferAttribute(waterPos, 3));
-  waterGeo.setAttribute('aDepth', new THREE.BufferAttribute(depth, 1));
-  waterGeo.setIndex(index);
 
   const gravel = gravelTexture();
   textures.push(gravel);
   const ground = new THREE.Mesh(groundGeo, wetMaterial(new THREE.MeshStandardMaterial({ map: gravel, vertexColors: true, roughness: 0.92, metalness: 0 }), shared));
   ground.receiveShadow = true;
   group.add(ground);
-
-  const uniforms = {
-    uTime: shared.uTime, uNight: shared.uNight, uFog: shared.uFog, uFogColor: shared.uFogColor,
-    uBoxOn: { value: 0 }, uBoxInv: { value: new THREE.Matrix4() }, uFlow: { value: new THREE.Vector2(FLOW[0], FLOW[1]) },
-    uShallow: { value: new THREE.Color(W.shallow) }, uDeep: { value: new THREE.Color(W.deep) },
-    uVeil: { value: new THREE.Vector2(W.veil[0], W.veil[1]) }, uDepthFade: { value: W.depthFade },
-    uSun: { value: new THREE.Vector3(0, 1, 0) }, uSky: { value: new THREE.Color('#bcd9e8') },
-    uLampCol: { value: new THREE.Color(0, 0, 0) }, uLampPos: { value: new THREE.Vector3(0, 1, 0) },
-  };
-  const water = new THREE.Mesh(waterGeo, new THREE.ShaderMaterial({ vertexShader: WATER_VERT, fragmentShader: WATER_FRAG, uniforms, transparent: true, depthWrite: false }));
-  water.renderOrder = 5;
-  group.add(water);
 
   // keien, grind en gras: elk één keer getekend, vele keren neergelegd
   const { stones, tufts } = scatter();
@@ -507,8 +448,6 @@ export function makeStream(shared) {
         const x = xs[i], z = zs[j];
         const level = creekLevel(site, z), y = bedLevel(site, x, z);
         groundPos[n * 3 + 1] = y;
-        waterPos[n * 3 + 1] = level;
-        depth[n] = level - y;
         // de kleur van de grond: bleek en zanderig in het ondiepe, licht grind op de bank, mos en bosgrond op de overkant
         const above = y - level;
         const patch = vnoise(x * 2.3 + 11, 3.1, z * 2.3);
@@ -526,10 +465,10 @@ export function makeStream(shared) {
         groundCol[n * 3] = r; groundCol[n * 3 + 1] = g; groundCol[n * 3 + 2] = b;
       }
     }
-    for (const attribute of [groundGeo.attributes.position, groundGeo.attributes.color, waterGeo.attributes.position, waterGeo.attributes.aDepth]) attribute.needsUpdate = true;
+    for (const attribute of [groundGeo.attributes.position, groundGeo.attributes.color]) attribute.needsUpdate = true;
     groundGeo.computeVertexNormals();
     groundGeo.computeBoundingSphere();
-    waterGeo.computeBoundingSphere();
+    obstacles.fixed.length = 0;
 
     for (const { mesh, list } of flocks) {
       list.forEach((stone, i) => {
@@ -539,6 +478,9 @@ export function makeStream(shared) {
           bedLevel(site, stone.x, stone.z - reach), bedLevel(site, stone.x, stone.z + reach));
         const y = low + stone.sy * (1 - 2 * stone.sink);
         putStone(mesh, i, stone.x, y, stone.z, stone.sx, stone.sy, stone.sz, stone.turn, stone.tip * 0.4, stone.tip * 0.3);
+        // steekt hij boven water uit, dan moet de beek eromheen: zo breed als de steen op de waterlijn is
+        const up = (creekLevel(site, stone.z) - y) / stone.sy;
+        if (stone.kind !== 'pebble' && up < 0.8 && fromShore(stone.x, stone.z) > 0.04) obstacles.fixed.push(stone.x, stone.z, 0.5 * (stone.sx + stone.sz) * Math.sqrt(1 - Math.max(0, up) ** 2));
       });
       mesh.instanceMatrix.needsUpdate = true;
       mesh.computeBoundingSphere();
@@ -574,6 +516,7 @@ export function makeStream(shared) {
     const cx = spot[0], cz = spot[2], floor = bedLevel(site, cx, cz);
     const cos = Math.cos(pose.yaw), sin = Math.sin(pose.yaw);
     const layers = height > 0.012 ? clamp(Math.round(height / SLAB_THICK), 1, STACK_MOST) : 0;
+    if (layers > 0 && floor + height > creekLevel(site, cz) + 0.004) inTheWay(cx, cz, 0.13); // de stapel komt boven water
     // onderin liggen de dikste: samen zijn ze precies zo hoog als de ruimte onder de goot
     let weights = 0;
     for (let layer = 0; layer < layers; layer++) weights += 1.25 - 0.5 * (layer / Math.max(1, layers - 1));
@@ -622,6 +565,7 @@ export function makeStream(shared) {
       }
       const i = base + 2;
       putSlab(i, x + ax * wide * 0.7, floor + lower * 0.94, z + az * wide * 0.7, wide * 0.92, tall - lower * 0.94, wide * 0.64, turn + (quirks[i][1] - 0.5) * 0.5, 0.05, -0.04);
+      if (floor + tall > creekLevel(site, z) + 0.004) inTheWay(x + ax * wide * 0.7, z + az * wide * 0.7, wide * 1.5); // het dammetje komt boven water
     }
   }
 
@@ -631,6 +575,7 @@ export function makeStream(shared) {
    * 0 (de steen ligt in de beek) tot 1 (hij ligt op de rand).
    */
   function place(pose, shown) {
+    obstacles.movedCount = 0;
     supportHeights(shown, site, heights);
     stack(0, pose, V.supportsAt[0], heights.up);
     stack(STACK_MOST, pose, V.supportsAt[1], heights.down);
@@ -659,5 +604,5 @@ export function makeStream(shared) {
     movers.instanceMatrix.needsUpdate = true;
   }
 
-  return { group, water, setSite, place, textures };
+  return { group, obstacles, setSite, place, textures };
 }

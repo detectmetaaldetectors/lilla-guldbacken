@@ -1,14 +1,18 @@
 // De goudwasgoot in 3D: de werkplek in de beek. Dit bestand regelt de maat, het licht, de camera en de volgorde;
 // wat er te zien is staat per onderwerp in de bestanden ernaast:
 //   view3d-box.js     de goot zelf en hoe hij ligt
-//   view3d-stream.js  de beek, de oevers, de keien en de stenen onder, voor en op de goot
+//   view3d-stream.js  de beekbodem, de oevers, de keien en de stenen onder, voor en op de goot
+//   view3d-water.js   het water: in de goot zoals het rekenmodel het geeft, de beek eromheen en wat er valt
 //   view3d-camera.js  waar de camera staat, per fase en per vorm van het beeld
-// Kijkt alleen: de sessie, het stromingsbeeld en `look` veranderen hier nooit. Water in de goot en zand zijn er nog niet.
+//   sense.js          leest de sessie en het stromingsbeeld uit in vaste rijen (dezelfde als voor de 2D-tekening)
+// Kijkt alleen: de sessie, het stromingsbeeld en `look` veranderen hier nooit. Zand is er nog niet.
 import * as THREE from 'three';
 import { SLUICE } from './config.js';
 import { makeRenderer, makeEnvironment, applyDayNight, makeSlowGuard, disposeScene } from '../three-kit.js';
 import { buildBox, boxPose, applyPose } from './view3d-box.js';
 import { makeStream, bankPose, creekLevel, PLAIN_SITE } from './view3d-stream.js';
+import { makeWater } from './view3d-water.js';
+import { makeSense, senseSlow, senseFrame, senseReset } from './sense.js';
 import { makeCameraRig } from './view3d-camera.js';
 
 const V = SLUICE.view3d;
@@ -33,6 +37,7 @@ const LAMPS = { stormlamp: { key: 'stormlamp' }, headlamp: { key: 'headlamp' }, 
 const UV_BY_DAY = { key: 'uvlamp', uvDay: true };
 const DARK_FROM = 0.3;
 const JUMP = 0.2; // s: een beeld dat langer op zich liet wachten is een sprong in de tijd en geen traag toestel
+const SENSE_EVERY = 0.18; // s tussen twee keer uitlezen van wat alleen het rekenmodel weet
 
 const clamp = (value, lo, hi) => Math.min(hi, Math.max(lo, value));
 
@@ -82,19 +87,8 @@ function build(canvas, renderer, scene) {
     uDrop: { value: 0 }, uTime: { value: 0 }, uNight: { value: 0 },
     uFog: { value: new THREE.Vector2(FOG[0], FOG[1]) }, uFogColor: { value: scene.fog.color },
   };
-  const stream = makeStream(shared);
-  const box = buildBox();
-  // voorbij de rand van de beek: een vlak in de kleur van de verte, zodat er nergens een gat valt
-  const beyond = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshBasicMaterial({ color: 0x000000 }));
-  beyond.rotation.x = -Math.PI / 2;
-  beyond.position.y = -1.5;
-  scene.add(stream.group, box.group, beyond);
-  const water = stream.water.material.uniforms;
-  water.uSun.value.copy(SUN_FROM).normalize();
-  water.uBoxOn.value = 1;
-
   let w = 1, h = 1;
-  let time = 0;
+  let time = 0, sinceSense = 0;
   let phase = '';
   let posed = false; // de goot heeft al een stand: daarna schuift hij zacht
   let tier = 'high';
@@ -105,6 +99,19 @@ function build(canvas, renderer, scene) {
   const goal = { x: 0, y: 0, z: 0, pitch: 0, roll: 0, yaw: 0 }; // waar de goot heen moet
   const now = { x: 0, y: 0, z: 0, pitch: 0, roll: 0, yaw: 0 }; // waar hij is
   const cost = { sum: 0, frames: 0, mean: 0, last: 0 };
+  const sense = makeSense(); // wat de tekening van het water en het zand weet
+
+  const stream = makeStream(shared);
+  const box = buildBox();
+  // voorbij de rand van de beek: een vlak in de kleur van de verte, zodat er nergens een gat valt
+  const beyond = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+  beyond.rotation.x = -Math.PI / 2;
+  beyond.position.y = -1.5;
+  scene.add(stream.group, box.group, beyond);
+  // het water beweegt elk beeld en werpt geen schaduw: de schaduw van de zon hoeft er dus niet voor opnieuw getekend
+  const water = makeWater(scene, { shared, box: box.group, pose: now });
+  const wet = water.uniforms;
+  wet.uSun.value.copy(SUN_FROM).normalize();
 
   function resize() {
     const r = canvas.getBoundingClientRect();
@@ -137,6 +144,7 @@ function build(canvas, renderer, scene) {
       if (next) { site.depth = next.depth; site.speed = next.speed; site.drop = next.drop; }
       else Object.assign(site, PLAIN_SITE); // nog nergens neergezet: een gewone beek, met de goot op de oever
       stream.setSite(site);
+      water.setSite(site, stream.obstacles);
       posed = false;
       moved = true;
     }
@@ -149,7 +157,10 @@ function build(canvas, renderer, scene) {
       if (left > 0) moved = true;
     }
     boxPose(shown, site, inStream);
-    if (moved) stream.place(inStream, shown);
+    if (moved) {
+      stream.place(inStream, shown);
+      water.place(stream.obstacles);
+    }
 
     // waar de goot zelf is: in de beek, in de handen, of op de oever
     if (working) Object.assign(goal, inStream);
@@ -169,7 +180,7 @@ function build(canvas, renderer, scene) {
     if (slide(now, goal, POSE_KEYS, ease) > 0) moved = true;
     applyPose(box.group, now);
     box.group.updateMatrixWorld(true);
-    water.uBoxInv.value.copy(box.group.matrixWorld).invert(); // de beek weet zo waar de goot het water verdringt
+    wet.uBoxInv.value.copy(box.group.matrixWorld).invert(); // de beek weet zo waar de goot het water verdringt
     posed = true;
     return moved;
   }
@@ -193,8 +204,8 @@ function build(canvas, renderer, scene) {
     headlamp.position.copy(camera.position);
     headlamp.position.y += 0.12;
     headlamp.target.position.set(now.x, now.y, now.z);
-    water.uLampCol.value.copy(color).multiplyScalar(strength * (storm ? 2.2 : 1.6));
-    if (storm) water.uLampPos.value.copy(lantern.position); else water.uLampPos.value.copy(headlamp.position);
+    wet.uLampCol.value.copy(color).multiplyScalar(strength * (storm ? 2.2 : 1.6));
+    if (storm) wet.uLampPos.value.copy(lantern.position); else wet.uLampPos.value.copy(headlamp.position);
     shared.uNight.value = night;
     scene.fog.color.copy(DAY).lerp(NIGHT, night);
     scene.background.copy(scene.fog.color);
@@ -202,6 +213,28 @@ function build(canvas, renderer, scene) {
     // de schaduw van de zon blijft bij de goot, ook als die op de oever ligt
     sun.target.position.set(now.x * 0.9, 0, now.z * 0.9);
     sun.position.copy(sun.target.position).add(SUN_FROM);
+  }
+
+  /**
+   * Het water: ligt de goot in de beek, dan leest de tekening het rekenmodel uit zoals de 2D-tekening dat doet. Op ware
+   * grootte is "waterpas" de helling van de goot zelf: een plas loopt daarmee nooit bergop.
+   */
+  function flow(session, field, look, dt) {
+    if (!session?.site || !IN_STREAM.includes(session.phase)) {
+      sense.known = null; // terug in de beek begint het uitlezen opnieuw
+      water.update(null, session, look, dt);
+      return;
+    }
+    sinceSense += dt;
+    if (sense.known !== session) {
+      senseReset(sense, session, field);
+      sinceSense = 0;
+    } else if (sinceSense >= SENSE_EVERY) {
+      senseSlow(sense, session, field);
+      sinceSense = 0;
+    }
+    senseFrame(sense, session, field, dt, Math.tan(now.pitch));
+    water.update(sense, session, look, dt);
   }
 
   /** Tekent één beeld. `look` = wat de 2D-tekening ook krijgt, met `lamp`: de lamp die aan is, of null. */
@@ -217,6 +250,7 @@ function build(canvas, renderer, scene) {
     rig.aim(w / h, phase, first, shown.zUp, shown.zDown - site.drop, shown.yaw);
     rig.update(step);
     light(look);
+    flow(session, field, look, step);
     if (moved) renderer.shadowMap.needsUpdate = true;
     renderer.render(scene, camera);
     if (dt <= JUMP) tier = slowGuard.frame(dt);
@@ -231,6 +265,7 @@ function build(canvas, renderer, scene) {
   function dispose() {
     for (const texture of box.textures) texture.dispose();
     for (const texture of stream.textures) texture.dispose();
+    water.dispose();
     sun.shadow.dispose();
     disposeScene(scene, renderer);
     // alleen bij het ontwikkelen: wat er na het opruimen nog in het geheugen van de grafische kaart stond
@@ -250,6 +285,6 @@ function build(canvas, renderer, scene) {
       lost: renderer.getContext().isContextLost(),
     }),
   };
-  if (import.meta.env?.DEV) view.debug = { scene, camera, renderer, lock(name) { lockedPhase = name ?? null; } };
+  if (import.meta.env?.DEV) view.debug = { scene, camera, renderer, water, sense, lock(name) { lockedPhase = name ?? null; } };
   return view;
 }
