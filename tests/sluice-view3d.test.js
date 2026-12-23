@@ -339,7 +339,7 @@ test('bij het afstellen kijkt de camera lager en van opzij', () => {
 
 const { createSession, apply, tick, peekFlow, serialize } = await import('../src/sluice/session.js');
 const { makeSense, senseReset, senseFrame, senseSlow, CELLS, LANES, POCKETS } = await import('../src/sluice/sense.js');
-const { EDGES, ROW_S, makeSurface, surfaceHeights, makeTravel, settleTravel, stepTravel, makeWater } = await import('../src/sluice/view3d-water.js');
+const { EDGES, ROW_S, makeSurface, surfaceHeights, makeTravel, settleTravel, stepTravel, wakeOf, makeWater } = await import('../src/sluice/view3d-water.js');
 
 const WALL = G.wall;
 const CELL = G.cellLength;
@@ -634,4 +634,24 @@ test('het water kijkt alleen: een droge goot heeft geen water, een volle wel, en
   water.dispose();
   assert.equal(scene.children.length, 0);
   assert.equal(box.children.length, 0);
+});
+
+test('achter een steen die boven water uitkomt ligt het kielzog stroomafwaarts, en het loopt uit elkaar', () => {
+  const side = [0];
+  const at = (along, across, r = 0.1) => wakeOf(0.3 + across * FLOW[1] + along * FLOW[0], -0.2 + along * FLOW[1] - across * FLOW[0], 0.3, -0.2, r, side);
+  // stroomafwaarts van de steen is er een kielzog, dat wegebt; stroomopwaarts alleen vlak voor de steen
+  assert.ok(at(0.15, 0) > 0.4 && at(0.3, 0) > 0.05 && at(0.3, 0) < at(0.15, 0), 'achter de steen ligt geen kielzog dat wegebt');
+  assert.equal(at(0.6, 0), 0, 'een halve meter verder is er nog kielzog');
+  assert.equal(at(-0.2, 0), 0, 'het kielzog ligt ook stroomopwaarts');
+  assert.ok(at(-0.1, 0) < at(0.1, 0));
+  // de randen: dwars gemeten -1 en 1, en verder van de steen liggen ze verder uit elkaar
+  at(0.05, 0.1);
+  const near = side[0];
+  at(0.3, 0.1);
+  assert.ok(near > 0.7 && near < 1.2 && side[0] > 0 && side[0] < near, `de rand ligt dichtbij op ${near} en verderop op ${side[0]}`);
+  at(0.1, -0.1);
+  assert.ok(side[0] < 0, 'de andere kant van het kielzog heeft niet het andere teken');
+  assert.equal(at(0.1, 0.4), 0, 'ver opzij is er nog kielzog');
+  // een grotere steen heeft een langer kielzog
+  assert.ok(at(0.5, 0, 0.2) > 0 && at(0.5, 0, 0.05) === 0);
 });

@@ -62,14 +62,14 @@ export const SLUICE = {
     shadowMap: 1024, // beeldpunten van de schaduw van de zon
     // Het water: helder en ondiep, je kijkt naar de bodem. De beek en het water in de goot delen hun kleur en hun licht.
     water: {
-      shallow: '#46989a', deep: '#17595f', // de kleur van het water zelf: aan de waterlijn, en waar het diep is
+      shallow: '#2f8d8c', deep: '#0f4f58', // de kleur van het water zelf: aan de waterlijn, en waar het diep is
       depthFade: 6, // per meter: zo snel gaat de ene kleur met de diepte over in de andere
-      veil: [0.06, 0.44], // zo sterk ligt die kleur over de bodem: aan de waterlijn, en waar het diep is
+      veil: [0.07, 0.5], // zo sterk ligt die kleur over de bodem: aan de waterlijn, en waar het diep is
       wetDark: 0.3, // zoveel donkerder is een natte steen vlak boven het water
-      underDark: 0.18, // en zoveel donkerder is alles wat onder water ligt
-      sky: '#bcd9e8', foam: '#f0f6f2', sand: '#7a6850', // de lucht die erin spiegelt, schuim, en opgewerveld zand
-      caustics: 1.6, // zoveel lichter zijn de lichtvlekken die door de rimpels op de bodem vallen
-      dapple: [0.64, 1.24], // de zon door de bomen: zo licht is de grond in de schaduw en in de zon
+      underDark: 0.32, // en zoveel donkerder is alles wat onder water ligt
+      sky: '#bcd9e8', foam: '#f0f6f2', sand: '#94744c', // de lucht die erin spiegelt, schuim, en opgewerveld zand
+      caustics: 2.2, // zoveel lichter zijn de lichtvlekken die door de rimpels op de bodem vallen
+      dapple: [0.56, 1.3], // de zon door de bomen: zo licht is de grond in de schaduw en in de zon
       waterline: 0.3, // zo licht is het randje waar het water tegen een steen staat
       // de beek: zo snel (m/s) drijven de rimpels en wat er op het water ligt: een vast deel, en wat erbij komt per
       // m/s stroming
@@ -80,13 +80,13 @@ export const SLUICE = {
       riffleWave: 0.0035, // m: zo diep is de deuk achter een riffle in een dun laagje snel water
       swirl: 0.018, // m: de straal van een draaikolk achter een riffle
       turn: [300, 14], // een draaikolk draait zoveel rad/s per m/s dat het water rolt, en hooguit zo snel (rad/s)
-      plumeFull: 14, // korrels onderweg in één cel waarbij het water daar bruin en ondoorzichtig is
+      plumeFull: 8, // korrels onderweg in één cel waarbij het water daar bruin en ondoorzichtig is
       plumeStep: 0.25, // s tussen twee metingen van wat er bij de uitloop de beek in gaat
       rise: [0.03, 0.25], // m/s stijgen waarbij een golf helemaal oplicht, en de tijd (s) waarin dat wegebt
     },
     // Het licht, ten opzichte van dat bij de goudpan: meer en warmere zon (schaduwen geven hier de diepte), en warm
     // licht van rondom dat 's nachts minder ver wegzakt, zodat de goot en de waterlijn te zien blijven
-    light: { sun: 2.2, sky: 0.8, around: 0.75, nightSky: 1.6, exposure: 1.06 },
+    light: { sun: 2.6, sky: 0.62, around: 0.6, nightSky: 1.6, exposure: 1.06 },
     camera: {
       fov: 38, // graden over de langste kant van het beeld
       ease: 3.2, // per seconde: zo snel gaat de camera naar een andere stand

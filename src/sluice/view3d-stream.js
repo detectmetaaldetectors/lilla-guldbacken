@@ -146,7 +146,7 @@ function wetMaterial(material, shared, moss = 0) {
         diffuseColor.rgb *= 1.0 - ${W.wetDark.toFixed(2)} * wetRim - ${W.underDark.toFixed(2)} * under;
         float day = 1.0 - uNight;
         float sunny = dapple(vWetWorld.xz, uTime);
-        diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(${W.dapple[0].toFixed(2)}) * vec3(0.93, 0.99, 1.08), vec3(${W.dapple[1].toFixed(2)}) * vec3(1.06, 1.0, 0.88), sunny), day);
+        diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(${W.dapple[0].toFixed(2)}) * vec3(0.93, 0.99, 1.08), vec3(${W.dapple[1].toFixed(2)}) * vec3(1.12, 1.02, 0.8), sunny), day);
         // lichtvlekken op alles wat onder water ligt: het sterkst in ondiep water en waar de zon erop staat
         float below = max(-aboveWater, 0.0);
         diffuseColor.rgb *= 1.0 + vec3(1.15, 1.0, 0.72) * ${W.caustics.toFixed(2)} * caustics(vWetWorld.xz, uTime) * smoothstep(0.004, 0.035, below) * exp(-below * 3.0) * (0.25 + 0.95 * sunny) * day;

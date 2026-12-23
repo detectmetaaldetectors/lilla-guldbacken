@@ -183,7 +183,7 @@ vec4 lit(vec3 N, vec3 col, float a, vec2 pc, float gleam) {
   // losse glinsteringen die aan en uit gaan, ook waar de zon niet recht in het water spiegelt
   glit += 0.3 * smoothstep(0.88, 0.97, glint) * (0.5 + 0.5 * sin(uTime * 5.0 + glint * 70.0)) * smoothstep(0.35, 0.8, canopy) * day;
   // ook recht van boven zie je iets van de lucht tussen de boomkruinen: zachte lichte plekken
-  float sheen = 0.07 * smoothstep(0.3, 0.85, canopy);
+  float sheen = 0.05 * smoothstep(0.3, 0.85, canopy);
   col = mix(col, refl, fres + sheen) + spec + (glit + gleam * (0.3 + 0.7 * day)) * uSky;
   a = clamp(mix(a, 1.0, fres + sheen * 0.6) + spec + glit + gleam * (0.5 + 0.5 * day), 0.0, 1.0);
   if (uNight > 0.0 || uLampCol.r + uLampCol.g + uLampCol.b > 0.0) { // overdag zonder lamp is hier niets te doen
@@ -273,9 +273,10 @@ void main() {
   // achter een steen die boven water uitkomt: twee lichte randen die uit elkaar lopen, en rustiger water ertussen
   float rim = vWake.x * smoothstep(0.5, 0.8, abs(vWake.y)) * (1.0 - smoothstep(0.95, 1.25, abs(vWake.y)));
   float lee = vWake.x * (1.0 - smoothstep(0.25, 0.7, abs(vWake.y)));
+  float chop = 0.3 + 1.4 * lines; // de randen zijn gebroken lijntjes die meedrijven
   d *= 1.0 - 0.6 * lee;
-  d += across * (rim * 0.22 * sign(vWake.y) * (0.6 + 0.4 * sin(afloat.y * 150.0)));
-  gleam += rim * 0.1;
+  d += across * (rim * 0.22 * sign(vWake.y) * chop);
+  gleam += rim * 0.24 * chop;
 
   // tegen de wand van de goot: een paar rimpels langs de wand
   float hug = against ? 1.0 - smoothstep(0.0, 0.035, beside) : 0.0;
@@ -294,7 +295,7 @@ void main() {
   float deep = 1.0 - exp(-vDepth * uDepthFade);
   // in de schaduw van de bomen is het water donkerder en dichter, in de zon lichter en helderder
   float shade = (1.0 - dapple(p, uTime)) * (1.0 - uNight);
-  vec3 col = mix(uShallow, uDeep, deep) * (1.0 - 0.3 * shade);
+  vec3 col = mix(uShallow, uDeep, deep) * (1.0 - 0.3 * shade) * (1.0 - 0.15 * lee);
   // 's nachts is water een donker vlak: daaraan zie je dan dat het er is
   float a = (mix(uVeil.x, uVeil.y, deep) * (0.8 + 0.5 * shade) + 0.3 * uNight * deep) * smoothstep(0.0, 0.012, vDepth);
 
@@ -313,14 +314,16 @@ void main() {
     foam += uFall.w * (here * smoothstep(0.3, 0.65, churn) + 0.8 * trail * smoothstep(0.6, 0.86, flecks));
     // een dichte uitloop: het water kan niet weg en duwt kringen de beek in
     float ring = length(rel);
-    d += uBlock * (rel / max(ring, 1e-3)) * 0.12 * sin(ring * 95.0 - t * 4.0) * exp(-ring / 0.22);
+    float swell = uBlock * sin(ring * 95.0 - t * 4.0) * exp(-ring / 0.22);
+    d += (rel / max(ring, 1e-3)) * 0.12 * swell;
+    gleam += 0.1 * max(swell, 0.0);
     float age = max(al, 0.0) / (uPlumePace * ${f(W.plumeStep)}) - uPlumeAt;
     float back = clamp(age, 0.0, ${f(PLUME - 1.001, 3)});
     int i = int(back);
     float load = mix(uPlume[i], uPlume[i + 1], back - float(i));
     float sand = load * smoothstep(-0.05, 0.04, al) * exp(-max(al, 0.0) / 0.5) * exp(-(ac * ac) / (wide * wide * 1.3)) * (0.5 + 0.7 * flecks);
-    col = mix(col, uSand, clamp(sand, 0.0, 1.0) * 0.8);
-    a = mix(a, 0.9, clamp(sand, 0.0, 1.0) * 0.75);
+    col = mix(col, uSand, clamp(sand, 0.0, 1.0));
+    a = mix(a, 0.9, clamp(sand, 0.0, 1.0) * 0.9);
   }
   col = mix(col, uFoam, clamp(foam, 0.0, 1.0) * 0.85);
   a = max(a, clamp(foam, 0.0, 1.0) * 0.8);
@@ -425,9 +428,10 @@ void main() {
   // lichtvlekken op de bodem van de goot, door het water gezien
   gleam += 0.14 * caustics(vW.xz * 1.5, uTime) * (1.0 - uNight) * smoothstep(0.004, 0.02, depth) * (1.0 - vFlow.w);
   // een wolk zand: bruin en ondoorzichtig waar er veel onderweg is, en hij gaat met het water mee
-  float sand = clamp(vFlow.w * (0.5 + 0.8 * broad), 0.0, 1.0);
-  col = mix(col, uSand, sand * 0.8);
-  a = mix(a, 0.9, sand * 0.8);
+  float sand = clamp(vFlow.w * (0.45 + 1.1 * broad), 0.0, 1.0);
+  col = mix(col, uSand, sand);
+  a = mix(a, 0.92, sand);
+  gleam *= 1.0 - 0.75 * sand; // troebel water glinstert niet
 
   d *= 1.0 - 0.7 * uNight; // in het donker tekent alleen de lamp het water: rustiger, anders gloeit de hele goot
   vec3 n = normalize(vec3(-d.x, 1.0, -d.y));
@@ -472,14 +476,14 @@ void main() {
  * Hoe sterk het kielzog van één steen op deze plek is (0..1), en in `out[0]` waar het punt dwars in dat kielzog ligt:
  * -1 en 1 zijn de twee randen, die stroomafwaarts uit elkaar lopen. De beek stroomt naar `FLOW`.
  */
-function wakeOf(x, z, ox, oz, r, out) {
+export function wakeOf(x, z, ox, oz, r, out) {
   const al = (x - ox) * FLOW[0] + (z - oz) * FLOW[1], ac = (x - ox) * FLOW[1] - (z - oz) * FLOW[0];
-  if (al < -1.6 * r || al > 8 * r) return 0;
+  if (al < -1.6 * r || al > 5 * r) return 0;
   const lateral = ac / (r * 1.05 + 0.2 * Math.max(0, al));
   if (Math.abs(lateral) > 1.5) return 0;
   out[0] = lateral;
   // voor de steen staat het water er even tegenop; erachter ebt het kielzog weg
-  return (al < 0 ? 1 + al / (1.6 * r) : Math.exp(-al / (3.5 * r))) * (1 - smooth((Math.abs(lateral) - 1.1) / 0.4));
+  return (al < 0 ? 1 + al / (1.6 * r) : Math.exp(-al / (2.2 * r))) * (1 - smooth((Math.abs(lateral) - 1.1) / 0.4));
 }
 
 // ---------- Alles bij elkaar ----------
