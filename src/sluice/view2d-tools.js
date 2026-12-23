@@ -8,7 +8,7 @@ import { bedAt } from './view2d-bed.js';
 import { streamLevel } from './view2d-water.js';
 
 const G = SLUICE.geometry;
-const BALLAST_AT = 0.21; // m vanaf de inloop: tussen de mat en de eerste riffle ligt hij niets in de weg
+const BALLAST_AT = 0.11; // m vanaf de inloop: naast waar het grind erin valt, en niet boven de riffles
 const POUR_TILT = [0.15, 0.65, 0.9, 1.15]; // rad: zo ver kantelt de schep per tempo; de arm komt van linksboven
 
 const SUPPORTS = [0.07, 0.81]; // m vanaf de inloop: daar liggen de stenen onder de goot
@@ -25,7 +25,7 @@ export function paintTools(lay, pal, dpr) {
   return {
     stones: [stone(13 * px, 9 * px, pal.stoneA), stone(12 * px, 9 * px, pal.stoneC), stone(13 * px, 8 * px, pal.stoneB)],
     ballast: stone(13 * px, 6.5 * px, pal.stoneD),
-    ballastTop: stone(9 * px, (G.width / 2) * lay.Y + 4 * px, pal.stoneD),
+    ballastTop: stone(12 * px, 5 * px, pal.stoneD),
     divert: stone(11 * px, 9 * px, pal.stoneB, 0.5),
     divertTop: stone(10 * px, 7 * px, pal.stoneB, 0),
     bucketSize: bucket,
@@ -175,8 +175,11 @@ export function drawBallast(ctx, tools, lay) {
   stamp(ctx, tools.ballast, BALLAST_AT * lay.X, -G.wall * lay.K - tools.ballast.height * 0.3);
 }
 
+/** Van boven ligt hij op de achterste wand, schuin mee met de toelopende inloop, en niet boven het water in de goot. */
 export function drawBallastTop(ctx, tools, lay) {
-  stamp(ctx, tools.ballastTop, BALLAST_AT * lay.X, 0);
+  const narrowing = (G.inletWidth - G.width) / 2 / G.inletTaper;
+  const half = G.inletWidth / 2 - narrowing * BALLAST_AT;
+  stamp(ctx, tools.ballastTop, BALLAST_AT * lay.X, -half * lay.Y - 2.5 * lay.px, Math.atan2(narrowing * lay.Y, lay.X));
 }
 
 /**

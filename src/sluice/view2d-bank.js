@@ -10,7 +10,7 @@ const G = SLUICE.geometry;
 const SPILL = SLUICE.tuning.cleanup.spill;
 const RAD = Math.PI / 180;
 const SLIDE_FROM = 3; // vanaf zoveel graden schuift het losse zand al, nog voor er iets valt
-const CATCH_FULL = 2200; // korrels waarbij de opvangemmer vol getekend wordt
+const CATCH_FULL = 2200; // korrels waarbij de opvangemmer vol getekend wordt; een goede emmer geeft er zo'n 300
 const LOOSE_FULL = 2500; // korrels los zand waarbij de goot vol ligt
 const SPLASH = 0.9; // s: zo lang is het spoelen van een kant te zien
 const STACK = ['riffles', 'mesh', 'mat', 'channel']; // van boven naar beneden, zoals ze in de goot liggen
@@ -21,6 +21,11 @@ const BUCKET_SCALE = 1.7;
 const clamp = (value, lo, hi) => Math.min(hi, Math.max(lo, value));
 const lerp = (a, b, t) => a + (b - a) * t;
 const grainsOf = (bulk) => bulk.light + bulk.heavy + bulk.gravel + bulk.clay;
+/** De opvangemmer. Een beetje zand is ook te zien: de hoogte loopt eerst snel op en dan steeds langzamer. */
+function drawCatch(ctx, tools, pal, x, y, bulk) {
+  const total = grainsOf(bulk);
+  drawBucket(ctx, tools, pal, x, y, Math.sqrt(total / CATCH_FULL), total > 0 ? bulk.heavy / total : 0, BUCKET_SCALE);
+}
 /** De kanten die al gespoeld zijn, als twee bits. */
 const rinsedBits = (rinsed) => (rinsed.includes('top') ? SIDE_BIT.top : 0) | (rinsed.includes('bottom') ? SIDE_BIT.bottom : 0);
 
@@ -297,7 +302,7 @@ export function drawBank(ctx, lay, pal, layer, sprites, tools, bank, session, lo
   const showBucket = phase === 'lifting' || phase === 'cleanup' || phase === 'concentrateReady';
 
   if (phase === 'cleanup') {
-    drawBucket(ctx, tools, pal, bucketX, bucketY, grainsOf(caught) / CATCH_FULL, grainsOf(caught) > 0 ? caught.heavy / grainsOf(caught) : 0, BUCKET_SCALE);
+    drawCatch(ctx, tools, pal, bucketX, bucketY, caught);
     drawStack(ctx, lay, pal, sprites, bank, session, time, bucketX, bucketTop);
     return;
   }
@@ -305,7 +310,7 @@ export function drawBank(ctx, lay, pal, layer, sprites, tools, bank, session, lo
     // op de oever: de goot ligt naast de emmer
     const x = showBucket ? lay.w * 0.36 : lay.w * 0.5;
     drawWholeBox(ctx, lay, pal, sprites, bank, session, x, lay.ground + (lay.h - lay.ground) * 0.55, -2);
-    if (showBucket) drawBucket(ctx, tools, pal, lay.w * 0.8, bucketY, grainsOf(caught) / CATCH_FULL, grainsOf(caught) > 0 ? caught.heavy / grainsOf(caught) : 0, BUCKET_SCALE);
+    if (showBucket) drawCatch(ctx, tools, pal, lay.w * 0.8, bucketY, caught);
     return;
   }
 
@@ -316,7 +321,7 @@ export function drawBank(ctx, lay, pal, layer, sprites, tools, bank, session, lo
   const x = lerp(lay.w * 0.36, bucketX, glide);
   // boven de emmer hangt hij hoog genoeg om scheef te kunnen hangen zonder de emmer te raken
   const y = lerp(lay.ground - 4 * lay.px, Math.max(lay.h * 0.2, bucketTop - lay.Lp * 0.3 - 8 * lay.px), glide) - Math.sin(Math.PI * carry) * lay.h * 0.05;
-  drawBucket(ctx, tools, pal, bucketX, bucketY, grainsOf(caught) / CATCH_FULL, grainsOf(caught) > 0 ? caught.heavy / grainsOf(caught) : 0, BUCKET_SCALE);
+  drawCatch(ctx, tools, pal, bucketX, bucketY, caught);
   drawWholeBox(ctx, lay, pal, sprites, bank, session, x, y, tilt);
   // wat er te scheef afvalt: boven de emmer erin, anders ernaast
   const loose = grainsOf(session.parts.channel.bulk);
