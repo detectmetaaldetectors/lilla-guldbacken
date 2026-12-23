@@ -64,6 +64,9 @@ PAN_ORDER.forEach((k, i) => {
   PANS[k].upgrade = next ? Math.round(next.price / 2) : 5000;
 });
 
+/** De goudwasgoot kost evenveel als alle pannen samen. */
+export const sluicePrice = () => Object.values(PANS).reduce((sum, pan) => sum + pan.price, 0);
+
 export const TOOLS = {
   sieve: { sv: 'stort såll', price: 150 },
   loupe: { sv: 'lupp', price: 300 },

@@ -882,3 +882,8 @@ body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none
 .seg button { min-width: 0; flex: 1 1 auto; }
 @media (max-width: 400px) { .seg { gap: 2px; padding: 8px 4px; } .seg button { font-size: 12px; padding: 9px 1px; letter-spacing: -.1px; } }
 @media (max-width: 345px) { .seg button { font-size: 10.5px; letter-spacing: -.3px; } }
+
+/* ---- goudwasgoot in de rugzak ---- */
+.batch-btns { display: grid; gap: 6px; flex-shrink: 0; }
+.batch-btns .btn, #sluice-row .btn { min-height: 44px; }
+.not-saved { margin: 0; padding: 10px 12px; border-radius: var(--radius); background: #f1d4cf; color: #8a1f17; font-size: 14px; font-weight: 800; }

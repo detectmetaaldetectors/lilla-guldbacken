@@ -162,6 +162,7 @@ test('een lege lading eindigt meteen en netjes', (t) => {
     const { pan, called } = newPan({ pan: PANS[key], light: 'headlamp', night: 1 });
     assert.equal(pan.loadConcentrate({ finds, bulk: NO_BULK }), true, name);
     assert.equal(pan.panLight.key, 'headlamp');
+    assert.deepEqual(called('onPhase'), [['reveal']], 'het scherm hoort dat de pan bezig is');
     assert.equal(pan.loadConcentrate({ finds: FINDS, bulk: BULK }), false, 'hij is nog bezig');
     t.mock.timers.tick(5000);
     assert.deepEqual(called('onDone'), [[{ fixed: true, empty: true, washedOut: false, collected: 0, lost: 0, large: false, zones: 0 }]], name);
@@ -252,6 +253,42 @@ test('het stof komt uit de partij', () => {
   pan.zoneOrder = ['smooth', 'snake', 'fine', 'coarse'];
   pan.startDust();
   assert.equal(pan.dustPend.n, 15);
+});
+
+test('bij gewoon scheppen is het stof niet veranderd', () => {
+  const PERFECT = ['coarse', 'fine', 'snake', 'smooth'];
+  const WRONG = ['smooth', 'snake', 'fine', 'coarse'];
+  const HEADLAMP = { key: 'headlamp', dust: 0.25 };
+  for (const [held, order, light, n] of [
+    [20, PERFECT, null, 20], [20, WRONG, null, 10], [20, [], null, 10], [20, PERFECT, HEADLAMP, 25], [20, WRONG, HEADLAMP, 13],
+    [2, PERFECT, null, 2], [1.4, PERFECT, null, 1], [2, WRONG, null, 1], [0, PERFECT, HEADLAMP, 0],
+  ]) {
+    const { pan, called } = newPan({ pan: PANS.xp });
+    pan.scoop();
+    pan.dust.held = held;
+    pan.zoneOrder = order;
+    pan.panLight = light;
+    pan.startDust();
+    const where = `${held}, ${order.join(' ')}, ${light?.key}`;
+    assert.equal(pan.dustResult.n, n, where);
+    // minder dan twee stofjes geeft geen gouden lijn
+    assert.equal(pan.dustPend?.n, n < 2 ? undefined : n, where);
+    assert.deepEqual(called('onDustFound'), n < 2 ? [] : [[n]], where);
+  }
+});
+
+test('één stofje glinstert niet als een volle pan', () => {
+  const glow = (pool, held, load) => {
+    const { pan } = newPan({ pan: PANS.xp });
+    if (load) pan.loadConcentrate({ finds: [{ id: 1, type: 'dust', count: pool }], bulk: BULK });
+    else { pan.scoop(); pan.dust.pool = pool; }
+    pan.dust.held = held;
+    return pan.dustGlow;
+  };
+  assert.equal(glow(1, 1, true), 1 / 30);
+  assert.equal(glow(60, 30, true), 0.5);
+  assert.equal(glow(60, 61, true), 1);
+  assert.equal(glow(26, 13, false), 0.5); // gewoon scheppen: zoals altijd
 });
 
 test('één stofje telt ook, en er komt nooit meer uit dan erin zat', () => {

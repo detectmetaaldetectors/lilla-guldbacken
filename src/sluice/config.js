@@ -26,6 +26,9 @@ export const SLUICE = {
   // samen kleiner dan een proefemmer: bij te weinig water pakt de goot helemaal dicht
   pockets: { count: 9, capacity: 220 },
 
+  // hoeveel van de dag elke stap kost; een ronde van zes pannen kost samen 0,16
+  time: { setup: 0.03, bucket: 0.03, feedPerPan: 0.01, cleanup: 0.04 },
+
   // grenzen van de opstelling; hoeken in graden
   setup: { rollMax: 6, yawMax: 60, pitchMin: 0, pitchMax: 12 },
 

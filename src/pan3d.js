@@ -1086,7 +1086,7 @@ export class Pan3DView {
     if (this.specks.parent !== this.spinG) this.spinG.add(this.specks);
     if (D) { const e = D.sep * D.sep * (3 - 2 * D.sep); for (const p of D.line) put(this.specks, p.x, bowlH(Math.hypot(p.x, p.y)) + 0.004 + 0.01 * e, p.y, 0.0062 * p.s * (0.5 + 0.5 * e)); }
     if (pan.dust && pan.dust.held > 0.5 && (st === 'pan' || st === 'ready')) {
-      const cnt = Math.ceil(pan.snakeSpecks.length * Math.min(1, pan.dust.held / pan.dust.pool));
+      const cnt = Math.ceil(pan.snakeSpecks.length * pan.dustGlow);
       for (let i = 0; i < cnt; i++) { const sp = pan.snakeSpecks[i]; put(this.specks, Math.sin(sp.a) * sp.r, bowlH(sp.r) + 0.01, -Math.cos(sp.a) * sp.r, 0.0062 * sp.s); }
     }
     this.specks.count = n; this.specks.instanceMatrix.needsUpdate = true;

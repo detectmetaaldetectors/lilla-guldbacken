@@ -2,7 +2,7 @@ import '@fontsource/nunito/latin-700.css';
 import '@fontsource/nunito/latin-800.css';
 import './style.css';
 import { helpHtml, helpLabel } from './help.js';
-import { FINDS, FIND_ORDER, LOCATIONS, LOCATION_ORDER, PANS, PAN_ORDER, TOOLS, LIGHTS, LIGHT_ORDER, SUPPLIES, CHARGE_PANS, UV_DAY_COST, FURNITURE, MORNING_NOTE_COUNT, goldRate, priceOf } from './data.js';
+import { FINDS, FIND_ORDER, LOCATIONS, LOCATION_ORDER, PANS, PAN_ORDER, TOOLS, LIGHTS, LIGHT_ORDER, SUPPLIES, CHARGE_PANS, UV_DAY_COST, FURNITURE, MORNING_NOTE_COUNT, goldRate, priceOf, sluicePrice } from './data.js';
 import { Pan } from './pan.js';
 import { rollQuality, qArr, valueOf, visit, LOPPIS_FINDS, STALL_SLOTS, MODES } from './loppis.js';
 import { PET_ITEMS, PET_SHOP, PETS, MYS_MAX, ensurePets, adopt, buy as buyPetItem, owns, petNow, giveSnack, nightly, mood, mysPoints, dogFindChance, rescueNugget } from './pets.js';
@@ -14,7 +14,8 @@ import { titleScene, preloadTitleScene, syncTitleFrame } from './titlescene.js';
 import { startTitleFx } from './titlefx.js';
 import * as audio from './audio.js';
 import { readSave, writeSave, keepCopy } from './savegame.js';
-import { freshSluice, saveForm } from './sluice/store.js';
+import { freshSluice, saveForm, startPanLoad, claimFind, claimDust, finishPanLoad, returnPanLoad, dropBatch, holdsFinds, discardSession } from './sluice/store.js';
+import { BULK, PAN_UNITS } from './sluice/config.js';
 import { t, LANGS, getLang, setLang, locale, onLangChange, applyDocument, hasSavedLang } from './i18n.js';
 
 const SAVE_KEY = 'lilla-guldbacken-v1';
@@ -196,6 +197,17 @@ function lampButton() {
   return `<button class="btn mini ${activeLight() ? 'on' : ''}" id="b-lamp">${label}</button>`;
 }
 let lastTapHint = 0;
+/** De dag gaat een stukje verder: 1 is de hele dag. */
+function advanceTime(dt) {
+  state.t = Math.min(1, state.t + dt);
+  if (state.t >= 0.84 && !state.eveningWarned) {
+    state.eveningWarned = true;
+    toast(t('toast.evening'));
+  } else if (state.t >= 1 && !state.lateWarned) {
+    state.lateWarned = true;
+    toast(t('toast.late'));
+  }
+}
 const pan = new Pan($('#pan'), {
   getOptions: () => {
     const loc = LOCATIONS[state.loc];
@@ -207,7 +219,7 @@ const pan = new Pan($('#pan'), {
   onPhase: (s) => {
     if (s !== 'reveal' || !$('#b-all')) renderControls();
     // de eerste paar keer uitleggen hoe je het zwarte zand wegtikt
-    if (s === 'reveal' && !pan.dustPend && (state.tapHints || 0) < 3 && Date.now() - lastTapHint > 4000) {
+    if (s === 'reveal' && !pan.emptyLoad && !pan.dustPend && (state.tapHints || 0) < 3 && Date.now() - lastTapHint > 4000) {
       lastTapHint = Date.now(); state.tapHints = (state.tapHints || 0) + 1; save();
       toast(state.motion && sensorSeen ? t('toast.blackSensor') : t('toast.blackButton'));
     }
@@ -220,7 +232,13 @@ const pan = new Pan($('#pan'), {
     if (Date.now() - lastCoveredToast > 2500) { lastCoveredToast = Date.now(); toast(t('toast.covered')); }
   },
   onEmptyTap: () => doScoop(),
-  onCollect: (type, n = 1) => {
+  onCollect: (type, count = 1, src) => {
+    let n = count;
+    if (pan.fixed) {
+      // uit de goot: alleen wat de boekhouding toekent telt, en elk pakketje maar één keer
+      n = type === 'dust' ? claimDust(state.sluice, count) : claimFind(state.sluice, src)?.count ?? 0;
+      if (!n) return;
+    }
     if (LOPPIS_FINDS.includes(type)) {
       // kwaliteit 1-5 sterren; onder UV-licht zie je mooiere edelstenen en erts
       const a = qArr(state, type);
@@ -247,25 +265,25 @@ const pan = new Pan($('#pan'), {
   onDogFind: () => { dogHop(); setTimeout(() => toast(t('toast.dogFind', { name: petName('dog') })), 400); },
   onViewFailed: (v) => { try { v?.dispose(); } catch { /* al weg */ } view3d = null; $('#pan-gl').hidden = true; },
   onDustFound: () => toast(state.motion && sensorSeen ? t('toast.dustSensor') : t('toast.dustButton')),
+  onDustMissed: () => toast(t('toast.dustMissed')),
   onDustLoose: () => { toast(t('toast.dustLoose')); renderControls(); },
-  onDone: ({ large, zones } = {}) => {
+  onDone: ({ large, zones, fixed, empty, washedOut, collected } = {}) => {
+    if (fixed) {
+      finishPanLoad(state.sluice);
+      if (empty) toast(t('toast.panLoadEmpty'));
+      else if (washedOut && collected === 0) toast(t('toast.panLoadGone'));
+    }
     state.stats.pans++;
     useLamp();
     // terwijl je werkt, komt er soms iemand langs je loppis
     if (state.stall.length && Math.random() < 0.4) loppisSale(visit(state));
     // XP-pan: elke extra zone die je echt gebruikt, kost wat dagtijd
-    state.t = Math.min(1, state.t + (large ? 0.08 : 0.065) + 0.02 * Math.max(0, (zones || 0) - 1));
-    if (state.t >= 0.84 && !state.eveningWarned) {
-      state.eveningWarned = true;
-      toast(t('toast.evening'));
-    } else if (state.t >= 1 && !state.lateWarned) {
-      state.lateWarned = true;
-      toast(t('toast.late'));
-    }
+    advanceTime((large ? 0.08 : 0.065) + 0.02 * Math.max(0, (zones || 0) - 1));
     save();
     renderTop();
     renderBeekScene();
     renderControls();
+    if (fixed && tab === 'rugzak') renderRugzak(); // de partij ligt niet meer in de pan
   },
 });
 if (import.meta.env.DEV) window.__pan = pan; // alleen bij het ontwikkelen: de pan bekijken vanuit de browserconsole
@@ -298,6 +316,26 @@ function doScoop() {
   audio.unlock();
   if (state.motion) enableMotion(true);
   pan.scoop();
+}
+
+// ---------- Goudwasgoot: gereedschap kiezen en concentraat in de pan ----------
+function setTool(tool) {
+  state.tool = tool === 'sluice' && state.sluice.owned ? 'sluice' : 'pan';
+  save();
+}
+function panConcentrate(batchId) {
+  if (pan.phase !== 'empty') { toast(t('toast.panBusy')); return; }
+  const capacity = Math.round(PAN_UNITS * (state.large.includes(state.pan) ? 1.5 : 1));
+  const { ok, load, reason } = startPanLoad(state.sluice, batchId, { capacity, zones: !!PANS[state.pan].zones });
+  if (!ok) {
+    if (reason === 'blacksand') toast(t('sluice.xpOnly'));
+    return;
+  }
+  if (state.motion) enableMotion(true);
+  state.tool = 'pan';
+  show('beek'); // eerst in beeld: de pan heeft zijn maat nodig om gevuld te worden
+  if (!pan.loadConcentrate(load)) returnPanLoad(state.sluice);
+  save();
 }
 
 function holdButton(b, prop) {
@@ -360,6 +398,8 @@ function renderControls() {
   } else if (st === 'ready') {
     c.innerHTML = `${steps}${zoneRow()}<button class="btn gold big" id="b-lift">${t('ctl.lift')}</button>`;
     $('#b-lift').onclick = () => pan.liftPan();
+  } else if (st === 'reveal' && pan.emptyLoad) {
+    c.innerHTML = steps; // niets te wassen en niets op te rapen: de pan is zo klaar
   } else if (st === 'reveal') {
     // goudstof: eerst met snelle tikjes los van het zwarte zand krijgen
     const D = pan.dustPend;
@@ -505,7 +545,39 @@ function renderBeekScene() {
 // Van plek wisselen doe je op het station in het dorp (daar koop je ook de kaartjes).
 
 function travel(k) {
-  if (k === state.loc) return;
+  if (k !== state.loc) packUp(() => arrive(k));
+}
+function buyTicket(k) {
+  packUp(() => {
+    if (!pay(LOCATIONS[k].cost)) return;
+    state.unlocked.push(k);
+    audio.chime();
+    arrive(k);
+  });
+}
+/** Voor vertrek: de pan en de goot inpakken. Ligt er nog iets in de goot, dan beslist de speler eerst. */
+function packUp(go) {
+  if (returnPanLoad(state.sluice)) { pan.abandon(); save(); renderControls(); }
+  if (!holdsFinds(state.sluice)) { state.sluice.session = null; go(); return; }
+  modal(`<h2>${t('pack.title')}</h2><p>${t('pack.text')}</p>
+    <button class="btn primary wide" id="b-tosluice" data-close>${t('pack.toSluice')}</button>
+    <button class="btn wide" data-close>${t('pack.back')}</button>
+    <button class="btn wide danger" id="b-dump">${t('pack.dump')}</button>`, () => {
+    $('#b-tosluice').onclick = () => { setTool('sluice'); show('beek'); };
+    $('#b-dump').onclick = () => modal(`<h2>${t('pack.sureTitle')}</h2><p>${t('pack.sureText')}</p>
+      <div class="two"><button class="btn wide" data-close>${t('pack.back')}</button><button class="btn wide danger" id="b-dump2" data-close>${t('pack.sureYes')}</button></div>`, () => {
+      $('#b-dump2').onclick = () => {
+        discardSession(state.sluice);
+        go();
+        save();
+        const top = $('.screens').scrollTop;
+        renderDorp();
+        $('.screens').scrollTop = top;
+      };
+    });
+  });
+}
+function arrive(k) {
   state.loc = k;
   save();
   renderTop();
@@ -598,7 +670,7 @@ function renderDorp() {
         const bonus = p.bonus ? ` (${p.bonus === 1 ? t('shop.bonus1') : t('shop.bonusN', { n: p.bonus })})` : '';
         const big = state.large.includes(k) ? ` <span class="tag">${t('shop.large')}</span>` : '';
         return `<li class="row"><img class="shop-ico" src="${art('pan-' + k)}" alt="" width="40" height="40"><div class="grow"><b>${t(`pan.${k}`)}</b>${big}<small>${t(`pdesc.${k}`)}${bonus}</small></div>${btn}</li>`;
-      }).join('') + `</ul>` + upgradeRows() + `<h3>${t('shop.tools')}</h3><ul class="list">` +
+      }).join('') + sluiceRow() + `</ul>` + upgradeRows() + `<h3>${t('shop.tools')}</h3><ul class="list">` +
       Object.entries(TOOLS).map(([k, tl]) => {
         const own = state.tools.includes(k);
         return `<li class="row"><img class="shop-ico" src="${art('tool-' + k)}" alt="" width="40" height="40"><div class="grow"><b>${t(`tool.${k}`)}</b>${svTag(tl.sv)}<small>${t(`tdesc.${k}`)}</small></div>${own ? `<span class="tag">${t('shop.have')}</span>`
@@ -665,6 +737,12 @@ function djurBody() {
   return html;
 }
 
+function sluiceRow() {
+  const price = sluicePrice();
+  return `<li class="row" id="sluice-row"><span class="emoji">🏞️</span><div class="grow"><b>${t('sluice.name')}</b>${svTag('vaskränna')}<small>${t('sluice.desc')}</small></div>${state.sluice.owned ? `<span class="tag">${t('sluice.owned')}</span>`
+    : `<button class="btn small ${state.kr >= price ? 'primary' : ''}" data-buysluice ${state.kr < price ? 'disabled' : ''}>${kr(price)}</button>`}</li>`;
+}
+
 // 'Blikken pan' -> 'blikken pan', maar 'XP goudpan' blijft 'XP goudpan'
 const lowerFirst = (name) => name.replace(/^([A-ZÅÄÖ])(?![A-ZÅÄÖ])/, (c) => c.toLowerCase());
 
@@ -703,6 +781,12 @@ $('#s-dorp').addEventListener('click', (e) => {
       state.pans.push(d.buypan); state.pan = d.buypan; toast(t('toast.boughtPan', { name: t(`pan.${d.buypan}`) })); audio.chime();
       // bij de XP-pan hoort de XP-classifier
       if (d.buypan === 'xp' && !state.tools.includes('xpsieve')) { state.tools.push('xpsieve'); setTimeout(() => toast(t('toast.xpSieve')), 900); }
+    }
+  } else if ('buysluice' in d) {
+    if (!state.sluice.owned && pay(sluicePrice())) {
+      state.sluice.owned = true;
+      toast(t('toast.boughtTool', { name: t('sluice.name') }));
+      audio.chime();
     }
   } else if (d.buylight) {
     if (!state.tools.includes(d.buylight) && pay(LIGHTS[d.buylight].price)) {
@@ -753,10 +837,8 @@ $('#s-dorp').addEventListener('click', (e) => {
       audio.buzz([10, 40, 20]);
       toast(t('toast.adopted', { name: petName('dog') }));
     }
-  } else if (d.ticket) {
-    const l = LOCATIONS[d.ticket];
-    if (pay(l.cost)) { state.unlocked.push(d.ticket); audio.chime(); travel(d.ticket); }
-  } else if (d.go) { travel(d.go); }
+  } else if (d.ticket) { buyTicket(d.ticket); }
+  else if (d.go) { travel(d.go); }
   save();
   renderTop();
   renderDorp();
@@ -999,14 +1081,56 @@ function bindLangPicker(root) {
   });
 }
 
+// Het gereedschap voor bij de beek en de partijen concentraat. Wat er in een partij zit, blijft een verrassing.
+function sluiceBag() {
+  const { owned, batches, panLoad } = state.sluice;
+  if (!owned) return '';
+  const tools = [['pan', t('sluice.pan')], ['sluice', t('sluice.name')]].map(([k, name]) =>
+    `<button class="btn wide ${state.tool === k ? 'gold' : ''}" data-tool="${k}" aria-pressed="${state.tool === k}">${name}</button>`).join('');
+  // het laatste uit een partij kan in de pan liggen: dan staat hij zelf niet meer in de rugzak
+  const gone = panLoad && !batches.some((b) => b.id === panLoad.batchId);
+  const listed = gone ? [...batches, { id: panLoad.batchId, loc: panLoad.loc, status: panLoad.from === 'blacksand' ? 'blacksand' : 'ready' }] : batches;
+  return `<h3>${t('sluice.tools')}</h3><div class="two">${tools}</div>
+    <h3>${t('sluice.concentrate')}</h3>
+    ${listed.length ? `<ul class="list">${listed.map((b) => batchRow(b, b.id === panLoad?.batchId)).join('')}</ul>` : `<p class="muted">${t('sluice.none')}</p>`}`;
+}
+function batchRow(batch, inPan) {
+  const black = batch.status === 'blacksand';
+  const name = `<b>${t(black ? 'sluice.blacksand' : 'sluice.concentrate')}</b>`;
+  if (inPan) return `<li class="row"><div class="grow">${name}<small>${locName(batch.loc)}</small><small class="lamp-st">${t('sluice.inPan')}</small></div></li>`;
+  const units = black ? batch.blacksand : BULK.reduce((sum, k) => sum + batch.bulk[k], 0);
+  const n = Math.max(1, Math.ceil(units / PAN_UNITS));
+  return `<li class="row"><div class="grow">${name}<small>${locName(batch.loc)} · ${t(n === 1 ? 'sluice.size1' : 'sluice.size', { n })}</small>${black ? `<small>${t('sluice.xpOnly')}</small>` : ''}</div>
+    <div class="batch-btns"><button class="btn small primary" data-topan="${esc(batch.id)}">${t('sluice.toPan')}</button><button class="btn small" data-drop="${esc(batch.id)}">${t('sluice.drop')}</button></div></li>`;
+}
+function bagClick(e) {
+  const d = e.target.closest('button')?.dataset;
+  if (!d) return;
+  if (d.tool) { audio.unlock(); setTool(d.tool); renderRugzak(); }
+  else if (d.topan) { audio.unlock(); panConcentrate(d.topan); }
+  else if (d.drop) askDrop(d.drop);
+}
+function askDrop(batchId) {
+  modal(`<h2>${t('drop.title')}</h2><p>${t('drop.text')}</p>
+    <div class="two"><button class="btn wide" data-close>${t('pack.back')}</button><button class="btn wide danger" id="b-drop2" data-close>${t('sluice.drop')}</button></div>`, () => {
+    $('#b-drop2').onclick = () => {
+      if (!dropBatch(state.sluice, batchId)) return; // hij ligt in de pan
+      save();
+      renderRugzak();
+    };
+  });
+}
+
 function renderRugzak() {
   const items = FIND_ORDER.filter((k) => state.inv[k]);
   const found = FIND_ORDER.filter((k) => state.seen[k]).length;
   $('#s-rugzak').innerHTML = `
     <div class="panel">
+      ${storageBroken ? `<p class="not-saved">${t('bag.notSaved')}</p>` : ''}
       <h3>${t('bag.pouch')}</h3>
       ${items.length ? `<ul class="grid">${items.map((k) => { const best = LOPPIS_FINDS.includes(k) ? qArr(state, k).reduce((m, n, i) => (n > 0 ? i : m), 0) : 0; return `<li>${findIcon(k, FINDS[k], 38)}<b>${state.inv[k]}×</b><small>${findName(k)}</small>${best ? `<span class="stars small">${stars(best)}</span>` : ''}</li>`; }).join('')}</ul>
         <p class="muted">${t('bag.value', { amount: kr(invValue()) })}</p>` : `<p class="muted">${t('bag.empty')}</p>`}
+      <div id="bag-sluice">${sluiceBag()}</div>
       <h3>${t('bag.collection')} <small>${found}/${FIND_ORDER.length}</small></h3>
       <ul class="grid coll">${FIND_ORDER.map((k) => state.seen[k]
         ? `<li>${findIcon(k, FINDS[k], 38)}<small>${findName(k)}</small>${getLang() === 'sv' ? '' : `<i lang="sv">${FINDS[k].sv}</i>`}</li>`
@@ -1031,6 +1155,7 @@ function renderRugzak() {
       <p class="version">Lilla Guldbäcken · v2.0</p>
     </div>`;
   bindLangPicker($('#lang-bag'));
+  $('#bag-sluice').onclick = bagClick;
   $('#b-3d').onclick = () => { state.view3d = state.view3d === false; save(); apply3d(); renderRugzak(); };
   $('#b-sound').onclick = () => { state.sound = !state.sound; audio.setMuted(!state.sound); save(); renderRugzak(); };
   const ts = $('#b-tapsens');

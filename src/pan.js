@@ -20,6 +20,7 @@ const SMALL_RATIO = 170 / 278; // kleine pan t.o.v. de grote
 // Grote pan: meer grind per pan, dus meer van alles; zeven en wassen duren wat langer.
 const LARGE = { volume: 1.5, sieveSpeed: 0.75, washSpeed: 0.85, shakeSpeed: 0.8 };
 const RAW_SAND = 330; // korrels licht zand in een gewone schep
+const RAW_DUST = 30; // stof in een gewone schep, ongeveer
 // Concentraat uit de goot: zoveel zie je in de pan per korrel uit de goot. Een gewone pan toont 330 korrels licht
 // zand voor de ongeveer 800 die de goot in een pan-inhoud telt. `most` = hooguit; meer zwart zand past niet in het 3D-beeld.
 const CONCENTRATE = {
@@ -363,9 +364,9 @@ export class Pan {
     this.addLumps(shown('lumps', bulk.clay));
     this.addRoots(bulk.clay > 0 ? randInt(1, 2) : 0);
     if (this.emptyLoad) {
-      // niets te wassen: meteen naar het einde, zonder de knoppen en uitleg van de laatste stap te tonen
+      // niets te wassen: meteen naar het einde
       this.resetWash();
-      this.stage = 'reveal';
+      this.setStage('reveal');
       this.checkDone();
     } else this.startSieving();
     return true;
@@ -760,6 +761,11 @@ export class Pan {
       D.loose -= mv; D.held += mv;
     }
     if (zk === 'smooth') D.held *= Math.exp(-(f > 0.8 ? 0.1 : 0.01) * f * dt);
+  }
+  /** Hoe vol snakeskin glinstert, van 0 tot 1. Een vaste lading met één stofje glinstert niet als een volle pan. */
+  get dustGlow() {
+    const { held, pool } = this.dust;
+    return Math.min(1, held / (this.fixed ? Math.max(pool, RAW_DUST) : pool));
   }
   startDust() {
     const D = this.dust;
@@ -1604,7 +1610,7 @@ export class Pan {
     }
     // stof dat snakeskin vasthoudt, glinstert tussen de schubben
     if (this.dust && this.dust.held > 0.5 && (st === 'pan' || st === 'ready')) {
-      const cnt = Math.ceil(this.snakeSpecks.length * Math.min(1, this.dust.held / this.dust.pool));
+      const cnt = Math.ceil(this.snakeSpecks.length * this.dustGlow);
       for (let i = 0; i < cnt; i++) {
         const sp = this.snakeSpecks[i];
         const [px, py] = this.toScreen(Math.sin(sp.a) * sp.r, -Math.cos(sp.a) * sp.r);
