@@ -374,10 +374,13 @@ export function apply(session, command) {
   if (session.txDone.includes(tx)) return { ok: true, repeated: true, events: [] };
   const { phases, run } = COMMANDS[type];
   if (!phases.includes(session.phase)) return refuse('Dat kan nu niet.');
+  const { phase } = session;
   const outcome = run(session, command);
   if (typeof outcome === 'string') return refuse(outcome);
   session.seq++;
   if (tx !== undefined) session.txDone = [...session.txDone, tx].slice(-TX_KEEP);
+  // gaat er hier iets mis, dan is dat een fout in het programma en niet in de opdracht
+  if (session.phase !== phase) assertConserved(inputOf(session), placesOf(session));
   return { ok: true, events: [], ...outcome };
 }
 

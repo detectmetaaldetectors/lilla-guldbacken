@@ -294,6 +294,16 @@ test('een fout in het programma heet geen verkeerde zeef', () => {
   assert.throws(() => apply(s, { type: 'classify', sieve: 'sieve' }), TypeError);
 });
 
+test('bij elke wisseling van fase wordt nagerekend of er geen vondst kwijt is', () => {
+  const s = play(fresh(), [...TO_FEEDING, { type: 'scoop' }, { type: 'pour', rate: 300 }, 90]);
+  const pocket = s.bed.pockets.find((p) => p.finds.length > 0);
+  const id = pocket.finds.pop();
+  s.parcels = s.parcels.filter((p) => p.id !== id);
+  assert.equal(apply(s, { type: 'setRoll', roll: 1 }).ok, true); // zonder andere fase wordt er niet gerekend
+  assert.equal(apply(s, { type: 'scoop' }).ok, true);
+  assert.throws(() => apply(s, { type: 'stopFeeding' }), /Boekhouding/);
+});
+
 test('opdrachten in de verkeerde fase worden geweigerd en veranderen niets', () => {
   const s = fresh();
   for (const type of ['confirmSetup', 'collect', 'startFeeding', 'scoop', 'pour', 'stopFeeding', 'resumeFeeding', 'clearOutlet', 'beginLift']) {
