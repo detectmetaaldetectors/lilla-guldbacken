@@ -247,14 +247,10 @@ class Game {
     }
   }
 
-  /** Wrijft de modder van elk klompje en raapt op wat er in de zeef ligt. */
+  /** Raapt op wat er in de zeef ligt. */
   searchSieve(pan) {
     for (const find of pan.sieveFinds) {
       if (find.taken || find.discarded) continue;
-      const [x, y] = pan.toScreen(find.x, find.y);
-      pan.canvas.fire('pointerdown', x, y);
-      for (let i = 0; i < 40; i++) pan.canvas.fire('pointermove', x + (i % 2 ? 9 : -9), y);
-      pan.canvas.fire('pointerup', x, y);
       if (!this.pick(() => pan.take(find))) return;
       pan.checkStones();
     }

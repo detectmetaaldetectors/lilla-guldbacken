@@ -268,6 +268,7 @@ const pan = new Pan($('#pan'), {
   onDogFind: () => { dogHop(); setTimeout(() => toast(t('toast.dogFind', { name: petName('dog') })), 400); },
   onViewFailed: (v) => { try { v?.dispose(); } catch { /* al weg */ } view3d = null; $('#pan-gl').hidden = true; },
   onDustFound: () => toast(state.motion && sensorSeen ? t('toast.dustSensor') : t('toast.dustButton')),
+  onSieve: () => renderControls(), // er ligt nog iets in de zeef, maar niet meer hetzelfde
   // uit de goot: wat verdwijnt is meteen geboekt, ook als je de pan niet afmaakt
   onLost: (src) => { if (loseFind(state.sluice, src)) save(); },
   onDustLost: (n) => {
@@ -401,8 +402,11 @@ function renderControls() {
     c.innerHTML = `${steps}<button class="btn big swirl" id="b-h">${t('ctl.sieve')}</button>`;
     holdButton($('#b-h'), 'holdSieve');
   } else if (st === 'stones') {
-    c.innerHTML = `${steps}<button class="btn big" id="b-stones">${t('ctl.stones')}</button>`;
-    $('#b-stones').onclick = () => pan.tossAllStones();
+    // wat er uit de goot in de zeef ligt, raap je zelf op; zijn er dan geen stenen meer, dan is er ook geen knop
+    const { stones, finds } = pan.sieveLeft;
+    const pickFirst = pan.fixed && finds;
+    c.innerHTML = `${steps}${pickFirst ? `<p class="sieve-note">${t('ctl.sievePick')}</p>` : ''}${stones || !pickFirst ? `<button class="btn big" id="b-stones">${t('ctl.stones')}</button>` : ''}`;
+    const sb = $('#b-stones'); if (sb) sb.onclick = () => pan.tossAllStones();
   } else if (st === 'soak') {
     c.innerHTML = `${steps}<button class="btn big swirl" id="b-h">${t('ctl.knead')}</button>`;
     holdButton($('#b-h'), 'holdKnead');

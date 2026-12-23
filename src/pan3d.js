@@ -1097,7 +1097,7 @@ export class Pan3DView {
       mesh.scale.set(r, r * 0.66, r * 0.86);
       if (it.out) this.fly(mesh, it, R); else { mesh.position.set(it.x, 0.03 + r * 0.42, it.y); mesh.rotation.set(0, it.rot, 0); mesh.visible = true; }
     });
-    this.pool('mud', this.sieveG, pan.sieveFinds || [], (f) => sieve && !f.taken && !f.discarded, (f) => {
+    this.pool('mud', this.sieveG, pan.sieveFinds || [], (f) => sieve && !f.clean && !f.taken && !f.discarded, (f) => {
       const g = new THREE.Group(); const mud = this.rock('#86705a', 2); g.add(mud); g.userData.mud = mud;
       if (f.type === 'nugget') { const nug = new THREE.Mesh(this.geo.gold[0], this.goldMat); nug.castShadow = true; g.add(nug); g.userData.nug = nug; }
       return g;
@@ -1108,6 +1108,13 @@ export class Pan3DView {
       g.userData.mud.scale.set(r, r * 0.66, r * 0.86).multiplyScalar(1 - a * 0.55);
       g.userData.mud.position.y = -a * r * 0.45;
       if (g.userData.nug) { const rn = (f.s * 1.15) / (pan.Rl || 1); g.userData.nug.scale.set(rn, rn * 0.75, rn * 0.9).multiplyScalar(0.3 + 0.7 * a); g.userData.nug.visible = a > 0.02; }
+    });
+
+    // een vondst uit de goot is al schoon
+    this.pool('cleanFinds', this.sieveG, pan.sieveFinds || [], (f) => sieve && f.clean && !f.taken, (f) => this.findMesh(f), (mesh, f) => {
+      const sh = mesh.userData.shape; const r = (f.s * 1.25) / (pan.Rl || 1);
+      mesh.scale.set(r * sh[0], r * sh[1], r * sh[2]);
+      mesh.position.set(f.x, 0.03 + r * sh[1] * 0.6, f.y); mesh.rotation.y = f.rot;
     });
 
     // kiezels, klei en wortels in de pan

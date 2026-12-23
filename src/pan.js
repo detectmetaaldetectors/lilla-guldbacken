@@ -359,7 +359,8 @@ export class Pan {
     this.addStones(shown('stones', bulk.gravel));
     this.addPebbles(shown('pebbles', bulk.gravel));
     this.finds = []; this.sieveFinds = [];
-    for (const f of single) this.addFind(f.type).src = f.id;
+    // de goot heeft de vondsten al schoon gespoeld: in de zeef zie je meteen wat het is
+    for (const f of single) Object.assign(this.addFind(f.type), { src: f.id, clean: true, dirt: 0 });
     this.panLight = this.lightNow(o);
     this.addLumps(shown('lumps', bulk.clay));
     this.addRoots(bulk.clay > 0 ? randInt(1, 2) : 0);
@@ -525,7 +526,7 @@ export class Pan {
       if (f) {
         // een klompje dat nog onder de modder zit, lijkt een steen: dan gooi je het weg
         if (f.type === 'nugget' && f.dirt > 0.6) this.discardNugget(f);
-        else this.take(f, t('pan.notStone'));
+        else this.take(f, f.clean ? '' : t('pan.notStone'));
         this.checkStones();
         return;
       }
@@ -566,9 +567,14 @@ export class Pan {
     audio.buzz(8);
   }
 
+  /** Ligt er nog iets in de zeef: stenen, vondsten? */
+  get sieveLeft() {
+    return { stones: this.stones.some((s) => !s.out), finds: (this.sieveFinds || []).some((f) => !f.taken && !f.discarded) };
+  }
+
   tossAllStones() {
     for (const f of this.sieveFinds) {
-      if (f.taken || f.discarded) continue;
+      if (f.taken || f.discarded || f.clean) continue; // een schone vondst raap je zelf op
       if (f.type === 'nugget' && f.dirt > 0.6) this.discardNugget(f); else this.take(f);
     }
     for (const s of this.stones) if (!s.out) this.toss(s);
@@ -593,10 +599,12 @@ export class Pan {
   }
 
   checkStones() {
-    if (this.stage === 'stones' && this.stones.every((s) => s.out) && this.sieveFinds.every((f) => f.taken || f.discarded)) {
+    if (this.stage !== 'stones') return;
+    const left = this.sieveLeft;
+    if (!left.stones && !left.finds) {
       clearTimeout(this._st);
       this._st = setTimeout(() => this.fillPan(), 500);
-    }
+    } else if (this.fixed) this.hooks.onSieve?.(left);
   }
 
   fillPan() {
@@ -1475,6 +1483,11 @@ export class Pan {
     // een bijzondere vondst in de zeef zit onder de modder en lijkt op een steen
     for (const fd of this.sieveFinds || []) {
       if (fd.taken || fd.discarded) continue;
+      if (fd.clean) {
+        const [x, y] = this.toScreen(fd.x, fd.y);
+        this.drawFind(fd, x, y, 1.25);
+        continue;
+      }
       if (!fd.mud) fd.mud = { pts: shapePoints(10, 0.15), rot: Math.random() * TAU, s: fd.mudS || fd.s * 1.5, c: '#86705a' };
       const [fx, fy] = this.toScreen(fd.x, fd.y);
       this.drawStone(fd.mud, fx, fy);

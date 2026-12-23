@@ -85,7 +85,11 @@ export function playTo(pan, timers, stages, step) {
     pan.holdTilt = pan.stage === 'pan' && pan.water.frac > 0.5;
     step?.(pan);
     const inSieve = pan.stones.some((stone) => !stone.out) || pan.sieveFinds.some((find) => !find.taken && !find.discarded);
-    if (pan.stage === 'stones' && inSieve) pan.tossAllStones();
+    if (pan.stage === 'stones' && inSieve) {
+      // een vondst uit de goot raap je zelf uit de zeef
+      if (pan.fixed) for (const find of pan.sieveFinds) if (!find.taken && !find.discarded) pan.take(find);
+      pan.tossAllStones();
+    }
     if (pan.stage === 'pan') {
       for (const pebble of pan.pebbles) if (!pebble.out) pan.toss(pebble);
       if (!pan.holdTilt) pan.scoopWater();

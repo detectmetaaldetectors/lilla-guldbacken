@@ -9,7 +9,7 @@ const { Pan } = await import('../src/pan.js');
 const SEEDS = 50;
 const HOOKS = [
   'onPhase', 'onMeter', 'onLoss', 'onWashedOut', 'onDry', 'onCovered', 'onEmptyTap', 'onCollect', 'onNuggetLost',
-  'onDogFind', 'onDustFound', 'onLost', 'onDustLost', 'onDustLoose', 'onDone',
+  'onDogFind', 'onDustFound', 'onLost', 'onDustLost', 'onSieve', 'onDustLoose', 'onDone',
 ];
 const NO_BULK = { light: 0, heavy: 0, gravel: 0, clay: 0 };
 const BULK = { light: 200, heavy: 300, gravel: 40, clay: 20 };
@@ -133,8 +133,54 @@ test('grote vondsten liggen in de zeef, zoals bij gewoon scheppen', () => {
   pan.loadConcentrate({ finds: [...FINDS, ...BIG_FINDS], bulk: BULK });
   assert.deepEqual(pan.finds.map(({ src }) => src), FINDS.map(({ id }) => id));
   assert.deepEqual(pan.sieveFinds.map(({ src, type }) => [src, type]), parcels(BIG_FINDS));
-  assert.equal(pan.sieveFinds[0].dirt, 1);
-  assert.ok(pan.sieveFinds.every(({ mudS }) => mudS > 0));
+  assert.ok(pan.sieveFinds.every(({ clean, dirt }) => clean && !dirt)); // uit de goot zijn ze al schoon gespoeld
+  const raw = newPan().pan;
+  const nugget = (raw.scoop(), raw.addFind('nugget'));
+  assert.deepEqual([nugget.clean, nugget.dirt], [undefined, 1]);
+});
+
+/** Een vaste lading bij de stap van de stenen. */
+function atStones(bulk, finds = [BIG_FINDS[0]]) {
+  const made = newPan();
+  made.pan.loadConcentrate({ finds, bulk });
+  made.pan.stage = 'stones';
+  return made;
+}
+
+test('de stenen weggooien laat de vondsten uit een vaste lading liggen', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const gravel of [0, 40]) {
+    const { pan, canvas, called } = atStones({ ...NO_BULK, light: 100, gravel });
+    assert.deepEqual(pan.sieveLeft, { stones: gravel > 0, finds: true });
+    pan.tossAllStones();
+    t.mock.timers.tick(5000);
+    assert.equal(pan.stage, 'stones'); // eerst oprapen
+    assert.deepEqual(pan.sieveLeft, { stones: false, finds: true });
+    assert.equal(called('onSieve').length, 1); // het scherm hoort dat er iets blijft liggen
+    assert.deepEqual([...called('onLost'), ...called('onNuggetLost'), ...called('onCollect')], []);
+
+    const [x, y] = pan.toScreen(pan.sieveFinds[0].x, pan.sieveFinds[0].y);
+    canvas.fire('pointerdown', x, y);
+    canvas.fire('pointerup', x, y);
+    assert.deepEqual(called('onCollect'), [['nugget', 1, 40]]);
+    t.mock.timers.tick(5000);
+    assert.equal(pan.stage, 'soak');
+    assert.deepEqual(called('onLost'), []);
+  }
+});
+
+test('bij gewoon scheppen gaat een modderig klompje nog steeds met de stenen mee', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { pan, called } = newPan();
+  pan.scoop();
+  pan.sieveFinds = [];
+  pan.addFind('nugget');
+  pan.stage = 'stones';
+  pan.tossAllStones();
+  assert.equal(called('onNuggetLost').length, 1);
+  assert.deepEqual([called('onSieve'), called('onCollect')], [[], []]);
+  t.mock.timers.tick(5000);
+  assert.equal(pan.stage, 'soak');
 });
 
 test('een lege lading eindigt meteen en netjes', (t) => {
@@ -399,12 +445,11 @@ test('oprapen meldt het nummer van het pakketje', (t) => {
   assert.equal(pan.fixed, false);
 });
 
-test('ook uit de zeef en via de hond komt het nummer mee', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('ook uit de zeef en via de hond komt het nummer mee', () => {
   const { pan, called } = newPan({}, { onNuggetLost: true });
   pan.loadConcentrate({ finds: BIG_FINDS, bulk: BULK });
-  pan.stage = 'stones';
-  pan.tossAllStones(); // het klompje zit nog onder de modder: de hond brengt het terug
+  pan.discardNugget(pan.sieveFinds[0]); // de hond brengt het terug
+  for (const find of pan.sieveFinds.slice(1)) pan.take(find);
   assert.deepEqual(called('onCollect'), [['nugget', 1, 40], ['fossil', 1, 41], ['meteorite', 1, 42]]);
 });
 
@@ -447,9 +492,9 @@ test('een vaste lading heeft één einde, ook als er niets in de pan overbleef',
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { pan, called } = newPan();
   pan.loadConcentrate({ finds: [BIG_FINDS[0]], bulk: BULK });
-  pan.sieveFinds[0].dirt = 0;
   pan.stage = 'stones';
-  pan.tossAllStones();
+  pan.take(pan.sieveFinds[0]);
+  pan.checkStones();
   playTo(pan, t.mock.timers, ['reveal']);
   t.mock.timers.tick(5000);
   assert.deepEqual(called('onCollect'), [['nugget', 1, 40]]);
