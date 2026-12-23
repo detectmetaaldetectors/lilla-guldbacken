@@ -2,7 +2,8 @@
 // omleidstenen en de stenen waar de goot op ligt. De plaatjes worden één keer gemaakt; per beeld wordt er alleen
 // geplakt en een paar vormen getekend.
 import { SLUICE } from './config.js';
-import { makeRandom, hash, makeSprite, stamp, verticalFade, paintStone } from './view2d-paint.js';
+import { makeRandom, hash, makeSprite, stamp, stampCentered, verticalFade, paintStone } from './view2d-paint.js';
+import { LIGHT, HEAVY, GRAVEL } from './view2d-sense.js';
 import { bedAt } from './view2d-bed.js';
 import { streamLevel } from './view2d-water.js';
 
@@ -180,9 +181,9 @@ export function drawBallastTop(ctx, tools, lay) {
 
 /**
  * De emmer op de oever, de schep en wat eruit valt. `look` zegt wat de handen doen; `share` is hoe vol de emmer
- * nog is, `inScoop` hoe vol de schep (0 = geen schep in de hand).
+ * nog is, `inScoop` hoe vol de schep (0 = geen schep in de hand), `sprites` de plaatjes van de korrels.
  */
-export function drawFeeding(ctx, tools, lay, pal, look, share, inScoop, budget, time) {
+export function drawFeeding(ctx, tools, lay, pal, look, share, inScoop, budget, time, sprites) {
   const px = lay.px;
   const { bucketX, bankTop } = lay;
   drawBucket(ctx, tools, pal, bucketX, bankTop, share);
@@ -215,10 +216,9 @@ export function drawFeeding(ctx, tools, lay, pal, look, share, inScoop, budget, 
   const count = Math.min(budget.plume, 3 + 3 * look.pour);
   for (let n = 0; n < count; n++) {
     const t = (time * 2.4 + n / count + hash(n) * 0.2) % 1;
-    const kind = hash(n + 11);
-    const size = (kind > 0.86 ? 3 : 1.8) * px;
-    ctx.fillStyle = kind > 0.86 ? pal.gravel : kind > 0.72 ? pal.black : pal.sand;
-    ctx.fillRect(lerp(mouthX, landX, t) + (hash(n + 5) - 0.5) * 5 * px, lerp(mouthY, landY, t * t) - size / 2, size, size);
+    const pick = hash(n + 11);
+    const kind = pick > 0.86 ? GRAVEL : pick > 0.72 ? HEAVY : LIGHT;
+    stampCentered(ctx, sprites[kind][n % sprites[kind].length], lerp(mouthX, landX, t) + (hash(n + 5) - 0.5) * 5 * px, lerp(mouthY, landY, t * t));
   }
   // en de wolk in het water waar het neerkomt
   ctx.globalAlpha = 0.25 + 0.15 * look.pour;

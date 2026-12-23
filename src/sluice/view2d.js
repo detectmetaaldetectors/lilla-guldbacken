@@ -13,7 +13,7 @@ import { makePalette, makeRandom, verticalFade, stamp, freeLayers } from './view
 import { makeSense, senseSlow, senseFrame, senseReset } from './view2d-sense.js';
 import { paintBackdrop, paintStreamBed, paintBoxSide, paintBoxTop, bedAt, drawPockets, drawSheet, drawPile, drawTopSand } from './view2d-bed.js';
 import { makeWater, stepWater, drawStream, drawTopStream, drawBoxWater, drawBoxSurface, drawStreaks, drawEddies, drawOutfall, drawTopWater, drawTopStreaks } from './view2d-water.js';
-import { makeGrains, resetGrains, stepGrains, drawGrainsSide, drawGrainsTop } from './view2d-grains.js';
+import { makeGrains, resetGrains, stepGrains, grainCounts, paintGrains, drawGrainsSide, drawGrainsTop } from './view2d-grains.js';
 import { paintTools, drawSupports, drawDivert, drawDivertTop, drawBallast, drawBallastTop, drawFeeding, drawCloudTop } from './view2d-tools.js';
 import { makeBank, paintBank, paintParts, drawBank } from './view2d-bank.js';
 
@@ -31,7 +31,12 @@ const FAST_DRAW = 1.5; // ms: blijven bijna alle beelden hieronder, dan kan een 
 const MEASURE = 120; // beelden per meting
 const WARM_UP = 10; // beelden na nieuwe vellen die niet meetellen
 
-const PITCH_GAIN = 1.25; // de helling is zoveel keer steiler getekend
+const PITCH_GAIN = 1.25; // de helling is hooguit zoveel keer steiler getekend; op een breed, laag vlak op ware grootte
+const BOX_SHARE = 0.66; // deel van de breedte dat de goot beslaat
+const BOX_SHARE_WIDE = 0.78; // en op een breed, laag vlak
+const WIDE_FROM = 2.6; // vanaf zoveel keer zo breed als de doorsnede hoog is, wordt de goot breder
+const FIT_PITCH = 9; // graden: een goot die zo steil ligt moet nog in beeld passen
+const FIT_INLET = 0.03; // m: met de inloop zo diep onder water
 const PITCH_MOST = 15; // graden op het scherm
 const DEEP_FROM = 0.05; // m: tot hier is diepte op ware schaal, daaronder steeds verder in elkaar gedrukt
 const DEEP_ROOM = 0.035; // m: zoveel komt er voor heel diep water hooguit nog bij
@@ -97,16 +102,23 @@ export function createView2d(canvas) {
     lay.topH = Math.round(Math.min(0.4 * h, clamp(h * 0.31, 50, 150)));
     lay.secH = h - lay.topH;
     lay.px = clamp(lay.secH / 150, 0.75, 2.4);
-    lay.Lp = Math.min(0.66 * w, 1.9 * lay.secH);
-    lay.X = lay.Lp / G.length;
-    lay.K = clamp((0.28 * lay.secH) / G.wall, 1.3 * lay.X, 3.2 * lay.X);
     lay.floor = Math.max(2.5, 3 * lay.px);
-    lay.x0 = Math.max(0.24 * w, (w - lay.Lp) / 2);
     lay.waterUp = Math.round(lay.secH * 0.34);
+    // Op een breed, laag vlak mag de goot breder: tot ruim driekwart. Hoe lang hij kan zijn hangt af van de hoogte
+    // die een steile stand nodig heeft; past dat niet met de overdreven helling, dan wordt de helling op ware
+    // grootte getekend en de goot zo lang als dan nog past.
+    const wide = clamp(BOX_SHARE + (w / lay.secH - WIDE_FROM) * 0.15, BOX_SHARE, BOX_SHARE_WIDE) * w;
+    const inner = (0.28 * lay.secH) / G.wall; // de schaal van de hoogten in de goot, voor de lengte bekend is
+    const room = lay.secH - lay.floor - 8 * lay.px - (lay.waterUp + FIT_INLET * inner);
+    lay.gain = clamp(Math.asin(clamp(room / wide, 0, 1)) / (FIT_PITCH * RAD), 1, PITCH_GAIN);
+    lay.Lp = Math.min(wide, room / Math.sin(FIT_PITCH * lay.gain * RAD));
+    lay.X = lay.Lp / G.length;
+    lay.K = clamp(inner, 1.3 * lay.X, 3.2 * lay.X);
+    lay.x0 = Math.min(Math.max(0.24 * w, (w - lay.Lp) / 2), 0.71 * (w - lay.Lp));
     lay.bucketX = Math.max(23 * lay.px, lay.x0 * 0.3); // de emmer staat op een kei aan de kant
     lay.bankTop = lay.waterUp - 7 * lay.px;
     lay.bedUp = lay.waterUp + depthPx(site.depth);
-    lay.dropPx = site.drop * PITCH_GAIN * lay.X;
+    lay.dropPx = site.drop * lay.gain * lay.X;
     lay.bedDown = Math.min(lay.bedUp + lay.dropPx, lay.secH - 5 * lay.px);
     lay.streamSpeed = site.speed;
     lay.topMid = lay.secH + lay.topH / 2;
@@ -144,6 +156,7 @@ export function createView2d(canvas) {
         boxSide: paintBoxSide(lay, pal, dpr),
         boxTop: paintBoxTop(lay, pal, dpr),
         tools: paintTools(lay, pal, dpr),
+        grains: paintGrains(lay, pal, dpr),
       };
       lay.streamFade = verticalFade(ctx, lay.waterUp - 4, lay.secH, [[0, pal.waterTop], [0.35, pal.waterMid], [1, pal.waterDeep]]);
       lay.boxWaterFade = verticalFade(ctx, -G.wall * lay.K, 0, [[0, pal.boxWaterTop], [1, pal.boxWaterLow]]);
@@ -155,6 +168,7 @@ export function createView2d(canvas) {
         boxBare: paintBoxSide(lay, pal, dpr, true),
         parts: paintParts(lay, pal, dpr),
         tools: paintTools(lay, pal, dpr),
+        grains: paintGrains(lay, pal, dpr),
       };
     }
   }
@@ -162,7 +176,7 @@ export function createView2d(canvas) {
   /** Waar de goot nu ligt: de inloop op zijn diepte onder het beekwater, de helling uit het stromingsbeeld. */
   function pose(setup, field, dt) {
     const y0 = lay.waterUp + (setup.zUp < 0 ? depthPx(-setup.zUp) : -setup.zUp * lay.K);
-    const theta = Math.min(PITCH_MOST, (field ? field.pitch : 0) * PITCH_GAIN) * RAD;
+    const theta = Math.min(PITCH_MOST, (field ? field.pitch : 0) * lay.gain) * RAD;
     const yaw = setup.yaw === 0 ? 0 : Math.min(lay.yawMost, (2.5 + setup.yaw * 1.5) * RAD); // iets overdreven: een paar graden zie je anders niet
     if (!posed) { lay.y0 = y0; lay.theta = theta; lay.yaw = yaw; }
     posed = true;
@@ -179,6 +193,8 @@ export function createView2d(canvas) {
     lay.waterDown = clamp(level, lay.waterUp + 3 * lay.px, lay.bedDown - 10 * lay.px);
     lay.heap = setup.divert * 0.3 * Math.max(0, -setup.zUp) * lay.K; // de omleidstenen stuwen het water op
     lay.headIn = clamp((lay.y0 - lay.waterUp + lay.heap) / lay.K, 0, G.wall);
+    // ligt de goot zo steil dat de uitloop onder de rand zou zakken, dan schuift de hele doorsnede zoveel omhoog
+    lay.shift = clamp(lay.y1 + lay.floor + 8 * lay.px - lay.secH, 0, lay.waterUp - 12 * lay.px);
   }
 
   // ---- tekenen ----
@@ -210,10 +226,15 @@ export function createView2d(canvas) {
 
     // de doorsnede
     const scale = layers.backdrop.canvas.width / lay.w;
+    ctx.save();
+    if (lay.shift > 0) { // onder de opgeschoven doorsnede blijft de diepe beekbodem staan
+      ctx.drawImage(layers.bed.canvas, 0, 0, lay.w, lay.secH);
+      ctx.translate(0, -lay.shift);
+    }
     ctx.drawImage(layers.backdrop.canvas, 0, 0, lay.w * scale, lay.secH * scale, 0, 0, lay.w, lay.secH);
     drawStream(ctx, lay, pal, budget, time);
     ctx.drawImage(layers.bed.canvas, 0, 0, lay.w, lay.secH);
-    drawPile(ctx, lay, pal, sense);
+    drawPile(ctx, lay, pal, sense, layers.grains);
     drawSupports(ctx, tools, lay);
     drawDivert(ctx, tools, lay, setup.divert, time);
     ctx.save();
@@ -224,7 +245,7 @@ export function createView2d(canvas) {
     drawPockets(ctx, lay, pal, sense);
     drawSheet(ctx, lay, pal, sense);
     const gap = bedAt(lay, lay.x1 + 12 * lay.px) - lay.y1;
-    drawGrainsSide(ctx, lay, pal, grains, sense, budget, time, Math.max(3, gap * (1 - Math.sqrt(sense.blockShown))));
+    drawGrainsSide(ctx, lay, layers.grains, grains, sense, budget, time, Math.max(3, gap * (1 - Math.sqrt(sense.blockShown))));
     drawEddies(ctx, lay, pal, water, sense);
     drawStreaks(ctx, lay, pal, water, sense, budget);
     drawBoxSurface(ctx, lay, pal, sense, time);
@@ -234,8 +255,9 @@ export function createView2d(canvas) {
     if (session.batch) {
       const share = grainsOf(session.batch.bulk) / grainsOf(session.batch.full);
       const inScoop = session.scoop ? grainsOf(session.scoop.bulk) / grainsOf(session.scoop.full) : 0;
-      drawFeeding(ctx, tools, lay, pal, session.phase === 'feeding' ? look : NO_HANDS, share, inScoop, budget, time);
+      drawFeeding(ctx, tools, lay, pal, session.phase === 'feeding' ? look : NO_HANDS, share, inScoop, budget, time, layers.grains);
     }
+    ctx.restore();
 
     // van boven
     ctx.drawImage(layers.backdrop.canvas, 0, lay.secH * scale, lay.w * scale, lay.topH * scale, 0, lay.secH, lay.w, lay.topH);
@@ -254,7 +276,7 @@ export function createView2d(canvas) {
     drawTopWater(ctx, lay, pal, sense);
     drawTopSand(ctx, lay, pal, sense);
     if (session.phase === 'feeding') drawCloudTop(ctx, tools, lay, look);
-    drawGrainsTop(ctx, lay, pal, grains, budget);
+    drawGrainsTop(ctx, lay, layers.grains, grains, budget);
     drawTopStreaks(ctx, lay, pal, water, sense, budget);
     if (setup.ballast) drawBallastTop(ctx, tools, lay);
     ctx.restore();
@@ -319,6 +341,6 @@ export function createView2d(canvas) {
       ctx.clearRect(0, 0, w, h);
     },
     /** Voor wie wil weten wat het tekenen kost: het gemiddelde van de laatste meting en het aantal deeltjes. */
-    stats: () => ({ meanMs: cost.mean, lastMs: cost.last, frames: cost.frames, strong: budget === STRONG, particles: budget, lost: ctx.isContextLost?.() ?? false }),
+    stats: () => ({ meanMs: cost.mean, lastMs: cost.last, frames: cost.frames, strong: budget === STRONG, particles: budget, lost: ctx.isContextLost?.() ?? false, grains: grainCounts(grains, budget) }),
   };
 }

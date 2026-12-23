@@ -1,10 +1,10 @@
 // De goot op de oever: voor en na het werk, bij het optillen boven de opvangemmer en bij het uitspoelen van de
 // vier onderdelen. Goud wordt hier nooit getekend: aan de onderdelen is alleen zand en water te zien.
 import { SLUICE } from './config.js';
-import { makeRandom, hash, makeLayer, makeSprite, stamp, verticalFade, blobPath, paintStone } from './view2d-paint.js';
+import { makeRandom, hash, makeLayer, makeSprite, stamp, stampCentered, verticalFade, blobPath, paintStone } from './view2d-paint.js';
 import { drawPockets } from './view2d-bed.js';
 import { drawBucket } from './view2d-tools.js';
-import { POCKETS } from './view2d-sense.js';
+import { POCKETS, LIGHT, HEAVY, GRAVEL } from './view2d-sense.js';
 
 const G = SLUICE.geometry;
 const SPILL = SLUICE.tuning.cleanup.spill;
@@ -163,13 +163,17 @@ function drawLoose(ctx, lay, pal, bulk, slide) {
   }
 }
 
-/** Korrels die van (x0, y0) naar (x1, y1) vallen. */
-function drawFalling(ctx, lay, pal, x0, y0, x1, y1, count, time, water) {
+/** Wat van (x0, y0) naar (x1, y1) valt: korrels uit `grains` (de plaatjes per soort), of druppels water als die er niet zijn. */
+function drawFalling(ctx, lay, pal, x0, y0, x1, y1, count, time, grains) {
+  ctx.fillStyle = pal.drop;
   for (let n = 0; n < count; n++) {
     const t = (time * 1.6 + hash(n + 60) + n / count) % 1;
-    const size = (water ? 1.6 : hash(n + 61) > 0.8 ? 2.8 : 1.8) * lay.px;
-    ctx.fillStyle = water ? pal.drop : hash(n + 62) > 0.75 ? pal.black : pal.sand;
-    ctx.fillRect(lerp(x0, x1, t) + (hash(n + 63) - 0.5) * 8 * lay.px, lerp(y0, y1, t * t), size, water ? size * 2.2 : size);
+    const x = lerp(x0, x1, t) + (hash(n + 63) - 0.5) * 8 * lay.px, y = lerp(y0, y1, t * t);
+    if (!grains) ctx.fillRect(x, y, 1.6 * lay.px, 3.5 * lay.px); // een druppel water
+    else {
+      const kind = hash(n + 61) > 0.8 ? GRAVEL : hash(n + 62) > 0.75 ? HEAVY : LIGHT;
+      stampCentered(ctx, grains[kind][n % grains[kind].length], x, y);
+    }
   }
 }
 
@@ -265,14 +269,14 @@ function drawStack(ctx, lay, pal, sprites, bank, session, time, bucketX, bucketT
         ctx.lineTo(x - 5 * lay.px, from + 5 * lay.px);
       }
       ctx.stroke();
-      drawFalling(ctx, lay, pal, bucketX, from + 6 * lay.px, bucketX, bucketTop, 9, time, true);
+      drawFalling(ctx, lay, pal, bucketX, from + 6 * lay.px, bucketX, bucketTop, 9, time, null);
       ctx.globalAlpha = 1;
     }
   }
 }
 
 /**
- * Eén beeld van de oever. `look.lift` = { tilt, carry } tijdens het tillen. `sprites` = { boxSide, boxBare, parts },
+ * Eén beeld van de oever. `look.lift` = { tilt, carry } tijdens het tillen. `sprites` = { boxSide, boxBare, parts, grains },
  * `tools` zoals `paintTools` ze geeft.
  */
 export function drawBank(ctx, lay, pal, layer, sprites, tools, bank, session, look, time, dt) {
@@ -324,6 +328,6 @@ export function drawBank(ctx, lay, pal, layer, sprites, tools, bank, session, lo
     const fromX = x + side * Math.cos(tilt * RAD) * lay.Lp * 0.5, fromY = y + Math.abs(Math.sin(tilt * RAD)) * lay.Lp * 0.5;
     const over = carry >= 1;
     const count = Math.round(clamp((tipped - SPILL.channel.angle) / 4, 1, 4) * 5);
-    drawFalling(ctx, lay, pal, fromX, fromY, over ? bucketX : fromX + side * 6 * lay.px, over ? bucketTop + 6 * lay.px : lay.h, count, time, false);
+    drawFalling(ctx, lay, pal, fromX, fromY, over ? bucketX : fromX + side * 6 * lay.px, over ? bucketTop + 6 * lay.px : lay.h, count, time, sprites.grains);
   }
 }

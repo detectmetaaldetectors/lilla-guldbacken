@@ -2,21 +2,23 @@
 // het model korrels toevoegt (de schep, een vak dat loslaat) komt er een getekende korrel bij, waar het er weghaalt
 // (een vak dat vangt) zakt er een weg. Daartussen reist elke korrel met dezelfde snelheid als in het model:
 // licht zand snel en hoog, zwart zand traag en laag, grind en klei rollend over de bodem.
-// De rijen liggen vast; per beeld wordt er niets nieuws aangemaakt.
+// De rijen liggen vast en elke korrel is één vooraf getekend plaatje; per beeld wordt er niets nieuws aangemaakt.
 import { SLUICE, BULK } from './config.js';
+import { makeRandom, makeLayer, paintStone, stampCentered } from './view2d-paint.js';
 import { floorAt, widthAt } from './view2d-bed.js';
 import { CELLS, KINDS, LANES, LIGHT, HEAVY, GRAVEL } from './view2d-sense.js';
 
 const G = SLUICE.geometry;
 const CARRY = BULK.map((key) => SLUICE.tuning.sediment.carry[key]); // deel van de watersnelheid, zoals in het rekenmodel
 const [FREE, RIDING, SINKING, FALLING] = [0, 1, 2, 3];
+const RIDING_SHARE = 0.6; // deel van de korrels dat onderweg mag zijn: de rest is ruimte voor wat wegzakt of valt
 const GENTLE = 0.8; // per seconde: zo snel trekt een verschil met de echte lading bij
 const SETTLE = 0.2; // s: over zo lang wordt de lading uitgesmeerd, anders springt elke korrel van het model van cel naar cel
 const DEBT_MOST = 3;
 const BORN_MOST = 24; // per stap
 const SINK = 0.25; // s waarin een korrel in het zand wegzakt
 const RISE = 0.2; // s waarin een korrel opkomt of uit de schep naar zijn hoogte zakt
-const FALL = 0.5; // s die een korrel na de uitloop hooguit nog valt
+const FALL = 0.25; // s die een korrel na de uitloop hooguit nog valt: daarna ligt hij op de hoop
 const FALL_PULL = 2.4; // m/s²: trager dan echt, anders is het vallen niet te zien
 const LIFT_AT = 0.9; // m/s: bij deze snelheid danst het zand op volle hoogte
 
@@ -83,7 +85,7 @@ export function resetGrains(grains, sense, budget, random) {
   grains.before.set(sense.load);
   let total = 0;
   for (let at = 0; at < CELLS * KINDS; at++) total += sense.mobile[at] ? sense.load[at] : 0;
-  grains.per = Math.max(1, total / budget.grains);
+  grains.per = Math.max(1, total / (RIDING_SHARE * budget.grains));
   for (let at = 0; at < CELLS * KINDS; at++) {
     if (!sense.mobile[at]) continue;
     const want = load[at] / grains.per;
@@ -100,7 +102,8 @@ export function stepGrains(grains, sense, budget, dt, pouring, random) {
     load[at] += (sense.load[at] - load[at]) * settle;
     total += sense.mobile[at] ? load[at] : 0;
   }
-  grains.per = Math.max(1, total / budget.grains);
+  // zijn alle plaatsen bezet, dan krijgen alleen de voorste cellen nog nieuwe korrels: houd dus ruimte over
+  grains.per = Math.max(1, total / (RIDING_SHARE * budget.grains));
   const { per } = grains;
 
   count.fill(0);
@@ -160,6 +163,13 @@ export function stepGrains(grains, sense, budget, dt, pouring, random) {
   }
 }
 
+/** Hoeveel korrels er vrij zijn, onderweg, aan het wegzakken en aan het vallen: voor wie de tekening wil nakijken. */
+export function grainCounts(grains, budget) {
+  const counts = [0, 0, 0, 0];
+  for (let n = 0; n < budget.grains; n++) counts[grains.state[n]]++;
+  return { free: counts[FREE], riding: counts[RIDING], sinking: counts[SINKING], falling: counts[FALLING], per: grains.per };
+}
+
 /** De diepte van het water op plek s. */
 function depthAt(sense, s) {
   const at = clamp(s / G.cellLength - 0.5, 0, CELLS - 1);
@@ -194,56 +204,81 @@ function sizeOf(grains, n) {
   return grains.high[n] ? 1 : Math.min(1, 0.4 + (0.6 * grains.age[n]) / RISE);
 }
 
-const COLOR_OF = ['sand', 'black', 'gravel', 'clay'];
-const SHADE_OF = ['sandShade', 'blackLight', 'gravelDark', 'clayDark'];
+const VARIANTS = 3;
+// per soort drie korrels: [maat in punten, kleur, kleur van de rand]
+const LOOKS = [
+  [[2.7, 'sand', 'sandShade'], [3.2, 'sandLight', 'sandShade'], [2.3, 'sandShade', 'sandShade']],
+  [[2.1, 'black', 'blackLight'], [2.5, 'blackLight', 'black'], [1.8, 'black', 'black']],
+  [[4.6, 'gravel'], [5.6, 'stoneB'], [4, 'gravelDark']],
+  [[4.8, 'clay'], [5.6, 'clayDark'], [4.2, 'clay']],
+];
 
 /**
- * De korrels van opzij, in het vlak van de goot. `room` is hoe ver een korrel na de uitloop kan vallen (in punten).
- * Zand is een stipje; grind en klei zijn rondjes met een vlekje dat meedraait, zodat je ze ziet rollen.
+ * De korrels als kleine plaatjes, één keer getekend en allemaal op hetzelfde vel, zodat het plakken van honderden
+ * korrels één plaatje blijft gebruiken. Zand is een zacht rond stipje, zwart zand een kleiner donker stipje, grind en
+ * klei zijn grotere, onregelmatige steentjes. Geeft per soort drie uitsnedes voor `stampCentered`.
  */
-export function drawGrainsSide(ctx, lay, pal, grains, sense, budget, time, room) {
-  for (let kind = 0; kind < KINDS; kind++) {
-    const coarse = kind >= GRAVEL;
-    const base = (coarse ? 1.7 : 2) * lay.px;
-    for (let pass = 0; pass < 2; pass++) {
-      // zand: eerst een schaduwrandje, dan de korrel; grof: eerst het rondje, dan het vlekje dat meedraait
-      ctx.fillStyle = pal[(pass === 0) === coarse ? COLOR_OF[kind] : SHADE_OF[kind]];
-      if (coarse) ctx.beginPath();
-      for (let n = 0; n < budget.grains; n++) {
-        if (grains.state[n] === FREE || grains.kind[n] !== kind) continue;
-        const size = base * sizeOf(grains, n) * (0.85 + 0.3 * grains.seed[n]);
-        let x = grains.s[n] * lay.X;
-        let y = -heightOf(grains, sense, n, time) * lay.K;
-        if (grains.state[n] === FALLING) {
-          const t = grains.clock[n];
-          x = lay.Lp + grains.pace[n] * t * lay.X;
-          y = Math.min(room, y + 0.5 * FALL_PULL * t * t * lay.K);
-          if (y >= room) continue;
-        }
-        if (!coarse) ctx.fillRect(x - size / 2 + (pass === 0 ? 0.7 : 0), y - size / 2 + (pass === 0 ? 0.7 : 0), size, size);
-        else if (pass === 0) { ctx.moveTo(x + size, y - size); ctx.arc(x, y - size, size, 0, Math.PI * 2); }
-        else {
-          const turn = x / Math.max(1, size);
-          ctx.moveTo(x + Math.cos(turn) * size * 0.4 + size * 0.42, y - size + Math.sin(turn) * size * 0.4);
-          ctx.arc(x + Math.cos(turn) * size * 0.4, y - size + Math.sin(turn) * size * 0.4, size * 0.42, 0, Math.PI * 2);
-        }
-      }
-      if (coarse) ctx.fill();
+export function paintGrains(lay, pal, dpr) {
+  const random = makeRandom(77);
+  const cell = (2 * Math.ceil(4 * lay.px * dpr)) / dpr; // een heel, even aantal beeldpunten: het midden valt op een punt
+  const sheet = makeLayer(cell * VARIANTS, cell * KINDS, dpr);
+  const { ctx } = sheet;
+  return LOOKS.map((looks, kind) => looks.map(([points, color, edge], variant) => {
+    const size = points * lay.px;
+    const x = (variant + 0.5) * cell, y = (kind + 0.5) * cell;
+    if (edge) {
+      ctx.globalAlpha = 0.38; // een wazige rand om de kern
+      ctx.fillStyle = pal[edge];
+      ctx.beginPath();
+      ctx.arc(x, y, size * 0.56, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = pal[color];
+      ctx.beginPath();
+      ctx.arc(x - size * 0.04, y - size * 0.05, size * 0.37, 0, Math.PI * 2);
+      ctx.fill();
+    } else paintStone(ctx, pal, x, y, size * 0.56, size * 0.42, random, { color: pal[color] });
+    // de uitsnede: net ruim genoeg om de korrel, op hele beeldpunten
+    const half = Math.min((cell * dpr) / 2, Math.ceil(size * 0.66 * dpr));
+    return { canvas: sheet.canvas, sx: x * dpr - half, sy: y * dpr - half, sw: 2 * half, sh: 2 * half, width: (2 * half) / dpr, height: (2 * half) / dpr };
+  }));
+}
+
+const TUMBLE = 0.012; // m: na zoveel rollen laat een steentje een andere kant zien
+
+/** Welk plaatje bij korrel n hoort; grind en klei wisselen terwijl ze rollen. */
+function spriteOf(sprites, grains, n, s) {
+  const kind = grains.kind[n];
+  const turn = kind >= GRAVEL ? Math.floor(s / TUMBLE) : 0;
+  return sprites[kind][(Math.floor(grains.seed[n] * VARIANTS) + turn) % VARIANTS];
+}
+
+/**
+ * De korrels van opzij, in het vlak van de goot: één plaatje per korrel. `room` is hoe ver een korrel na de uitloop
+ * kan vallen (in punten).
+ */
+export function drawGrainsSide(ctx, lay, sprites, grains, sense, budget, time, room) {
+  for (let n = 0; n < budget.grains; n++) {
+    if (grains.state[n] === FREE) continue;
+    let x = grains.s[n] * lay.X;
+    let y = -heightOf(grains, sense, n, time) * lay.K;
+    if (grains.state[n] === FALLING) {
+      const t = grains.clock[n];
+      x = lay.Lp + grains.pace[n] * t * lay.X;
+      y += 0.5 * FALL_PULL * t * t * lay.K;
+      if (y >= room) continue;
     }
+    const sprite = spriteOf(sprites, grains, n, grains.s[n]);
+    // grind en klei liggen met hun onderkant op de bodem
+    stampCentered(ctx, sprite, x, grains.kind[n] >= GRAVEL ? y - sprite.height * 0.12 : y, sizeOf(grains, n));
   }
 }
 
 /** Dezelfde korrels van boven, in het vlak van de goot. */
-export function drawGrainsTop(ctx, lay, pal, grains, budget) {
-  for (let kind = 0; kind < KINDS; kind++) {
-    const base = (kind >= GRAVEL ? 2.5 : 1.7) * lay.px;
-    ctx.fillStyle = pal[COLOR_OF[kind]];
-    for (let n = 0; n < budget.grains; n++) {
-      if (grains.state[n] === FREE || grains.kind[n] !== kind) continue;
-      const falling = grains.state[n] === FALLING;
-      const s = falling ? G.length + grains.pace[n] * grains.clock[n] : grains.s[n];
-      const size = base * sizeOf(grains, n) * (0.85 + 0.3 * grains.seed[n]);
-      ctx.fillRect(s * lay.X - size / 2, grains.across[n] * 0.88 * widthAt(s) * lay.Y - size / 2, size, size);
-    }
+export function drawGrainsTop(ctx, lay, sprites, grains, budget) {
+  for (let n = 0; n < budget.grains; n++) {
+    if (grains.state[n] === FREE) continue;
+    const s = grains.state[n] === FALLING ? G.length + grains.pace[n] * grains.clock[n] : grains.s[n];
+    stampCentered(ctx, spriteOf(sprites, grains, n, s), s * lay.X, grains.across[n] * 0.88 * widthAt(s) * lay.Y, sizeOf(grains, n));
   }
 }

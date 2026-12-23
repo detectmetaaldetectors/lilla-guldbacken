@@ -22,7 +22,7 @@ const COLORS = {
   // water in de goot
   boxWaterTop: [140, 212, 214], boxWaterLow: [58, 150, 168],
   // zand, zwart zand, grind en klei
-  sand: [222, 198, 146], sandShade: [186, 158, 110], black: [46, 44, 50], blackLight: [84, 80, 88],
+  sand: [222, 198, 146], sandLight: [238, 220, 176], sandShade: [186, 158, 110], black: [46, 44, 50], blackLight: [84, 80, 88],
   gravel: [150, 140, 124], gravelDark: [104, 98, 90], clay: [154, 124, 104], clayDark: [112, 86, 70],
   // gereedschap
   zinc: [172, 182, 186], zincDark: [112, 124, 130], zincLight: [214, 222, 222],
@@ -136,6 +136,15 @@ export function makeSprite(left, top, right, bottom, dpr, paint) {
   layer.ctx.translate(-left, -top);
   paint(layer.ctx);
   return { canvas: layer.canvas, left, top, width: right - left, height: bottom - top };
+}
+
+/**
+ * Plakt een uitsnede van een vel met zijn midden op (x, y), `scale` keer zo groot. Een uitsnede is
+ * { canvas, sx, sy, sw, sh } in beeldpunten van het vel, met `width` en `height` in punten.
+ */
+export function stampCentered(ctx, cut, x, y, scale = 1) {
+  const width = cut.width * scale, height = cut.height * scale;
+  ctx.drawImage(cut.canvas, cut.sx, cut.sy, cut.sw, cut.sh, x - width / 2, y - height / 2, width, height);
 }
 
 export function stamp(ctx, sprite, x, y, angle = 0, scale = 1) {

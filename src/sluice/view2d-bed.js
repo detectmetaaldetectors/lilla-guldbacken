@@ -2,7 +2,7 @@
 // boven), het zand in de vakken, het zand dat op de bodem ligt, de hoop bij de uitloop en het zand per baan.
 // De vaste delen worden één keer op een los vel getekend; wat hier per beeld loopt maakt niets nieuws aan.
 import { SLUICE } from './config.js';
-import { makeRandom, hash, makeLayer, makeSprite, verticalFade, blobPath, paintStone } from './view2d-paint.js';
+import { makeRandom, hash, makeLayer, makeSprite, stampCentered, verticalFade, blobPath, paintStone } from './view2d-paint.js';
 import { CELLS, POCKETS, LANES, KINDS, LIGHT, HEAVY, GRAVEL, CLAY } from './view2d-sense.js';
 
 const G = SLUICE.geometry;
@@ -448,8 +448,8 @@ export function drawSheet(ctx, lay, pal, sense) {
   }
 }
 
-/** De hoop onder de uitloop: hij groeit met wat er uit de goot komt, tot hij de uitloop dichtzet. */
-export function drawPile(ctx, lay, pal, sense) {
+/** De hoop onder de uitloop: hij groeit met wat er uit de goot komt, tot hij de uitloop dichtzet. `sprites` = de korrels. */
+export function drawPile(ctx, lay, pal, sense, sprites) {
   const block = sense.blockShown;
   if (block < 0.002) return;
   const foot = bedAt(lay, lay.x1 + 12 * lay.px);
@@ -468,14 +468,14 @@ export function drawPile(ctx, lay, pal, sense) {
     ctx.lineTo(middle + reach + 2 * lay.px, foot + 3);
     ctx.fill();
   }
-  // donkere korrels in de hoop: meer naarmate er meer zwart zand in ligt
-  ctx.fillStyle = pal.blackLight;
-  const specks = Math.min(16, 3 + Math.round(sense.tailHeavy * 120));
-  for (let n = 0; n < specks; n++) {
+  // korrels in de hoop, dezelfde als die erop vallen: wat licht zand en meer donkere naarmate er meer zwart zand in ligt
+  const dark = Math.min(12, 2 + Math.round(sense.tailHeavy * 120));
+  for (let n = 0; n < dark + 8; n++) {
     const t = hash(n * 3.3) * 1.6 - 0.8;
     const top = height * Math.exp(-3.2 * t * t);
     if (top < 3 * lay.px) continue;
-    ctx.fillRect(middle + t * reach, foot + 1 - top * (0.15 + 0.7 * hash(n * 9.1)), 1.3 * lay.px, 1.3 * lay.px);
+    const kind = n < dark ? HEAVY : LIGHT;
+    stampCentered(ctx, sprites[kind][n % sprites[kind].length], middle + t * reach, foot + 1 - top * (0.15 + 0.7 * hash(n * 9.1)), 0.8);
   }
 }
 
