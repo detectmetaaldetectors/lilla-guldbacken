@@ -6,6 +6,7 @@ import { assertConserved } from '../src/sluice/ledger.js';
 import { makeRng } from '../src/sluice/rng.js';
 import { computeFlow } from '../src/sluice/flow.js';
 import { bedState, stepSediment } from '../src/sluice/sediment.js';
+import { siteFor, Z_DOWN } from '../tools/sluice-report.mjs';
 import {
   PHASES, createSession, apply, tick, serialize, restore, placesOf, inputOf,
 } from '../src/sluice/session.js';
@@ -695,6 +696,27 @@ test('zonder ballast schuift een scheve goot weg, met ballast blijft hij liggen'
   assert.ok(moved >= 1 && moved <= 30, `${moved} keer verschoven`); // hooguit 0,2 keer per seconde verwacht
   assert.deepEqual([heavy.setup.roll, heavy.setup.yaw], [6, 1]);
   assert.equal(heavy.rng, rng); // en er is niets getrokken
+});
+
+test('ook een goed afgestelde goot verschuift zonder ballast tijdens een ronde, en met ballast nooit', (t) => {
+  // zoals "goed afgesteld" in het rapport: 5 graden helling, in 120 s een hele emmer erdoor
+  const site = siteFor({ pitch: 5, zUp: -0.03 });
+  const shifted = (ballast) => Array.from({ length: 20 }, (_, i) => {
+    const s = play(createSession({ id: 'ballast', loc: 'adelfors', seed: i + 1, site }), [
+      { type: 'place', site }, { type: 'setHeights', zUp: -0.03, zDown: Z_DOWN }, { type: 'setBallast', on: ballast }, { type: 'confirmSetup' },
+      { type: 'collect', pans: BUCKET_PANS }, { type: 'classify', sieve: 'sieve' }, { type: 'startFeeding' },
+    ]);
+    for (let step = 0; step < 120 * SECOND; step++) {
+      if (!s.scoop && sum(s.batch.bulk) > 0) play(s, [{ type: 'scoop' }, { type: 'pour', rate: 60 }]);
+      tick(s);
+    }
+    check(s);
+    return s.setup.roll !== 0 || s.setup.yaw !== 0;
+  }).filter(Boolean).length;
+  const loose = shifted(false);
+  t.diagnostic(`zonder ballast ${loose} van de 20 verschoven`);
+  assert.ok(loose >= 10, `maar ${loose} van de 20`);
+  assert.equal(shifted(true), 0);
 });
 
 test('na 10 minuten voeren past de sessie in 60 kB', (t) => {

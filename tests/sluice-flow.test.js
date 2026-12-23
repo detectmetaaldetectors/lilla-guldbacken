@@ -317,7 +317,8 @@ test('zonder ballast kan een scheve of te snel doorstroomde goot verschuiven, me
     return driftRisk(run(setup, makeBed(), 5, newFlowState(), siteAt(slope, { speed })), setup);
   };
   assert.equal(risk({ ballast: true, roll: 6 }, 12, 2), 0);
-  assert.equal(risk({ ballast: false }), 0);
+  assert.equal(risk({ ballast: false, zUp: -0.015 }), 0); // rustig water
+  assert.ok(risk({ ballast: false }) > 0); // ook een goed afgestelde goot heeft ballast nodig
   assert.ok(risk({ ballast: false, roll: 5 }) > 0);
   assert.ok(risk({ ballast: false, roll: -5 }) > 0);
   assert.ok(risk({ ballast: false, roll: 6 }) > risk({ ballast: false, roll: 5 }));

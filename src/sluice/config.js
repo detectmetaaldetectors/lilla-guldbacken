@@ -81,7 +81,8 @@ export const SLUICE = {
       manning: 0.035, minSlope: 0.004,
       outletBlockGain: 2.5,
       bedBase: 0.2, bedFill: 0.02, bedDeep: 0.6, bedDeepRiffles: 3.4,
-      driftSpeed: 1.2, driftRoll: 4, // zonder ballast schuift de goot hierboven weg
+      // zonder ballast schuift de goot hierboven weg; goed afgesteld stroomt het water 0,93 m/s
+      driftSpeed: 0.8, driftRoll: 4,
       // proefpunten in het water
       profile: 0.2, // macht van het snelheidsprofiel van bodem naar oppervlak
       eddy: 0.25, // terugstroming achter een riffle, als deel van de snelheid ter plaatse
