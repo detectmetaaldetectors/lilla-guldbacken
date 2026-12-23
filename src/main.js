@@ -13,12 +13,12 @@ import { startPetRoom } from './petroom.js';
 import { titleScene, preloadTitleScene, syncTitleFrame } from './titlescene.js';
 import { startTitleFx } from './titlefx.js';
 import * as audio from './audio.js';
-import { readSave, writeSave } from './savegame.js';
+import { readSave, writeSave, keepCopy } from './savegame.js';
 import { freshSluice, saveForm } from './sluice/store.js';
 import { t, LANGS, getLang, setLang, locale, onLangChange, applyDocument, hasSavedLang } from './i18n.js';
 
 const SAVE_KEY = 'lilla-guldbacken-v1';
-const BROKEN_KEY = `${SAVE_KEY}-kapot`; // hier blijft een onleesbare spelstand bewaard
+const BROKEN_KEY = `${SAVE_KEY}-kapot`; // hier blijft de oude tekst bewaard als er iets hersteld is
 
 const START_KR = 100000; // beginsaldo van een nieuw spel
 const fresh = () => ensurePets({
@@ -33,6 +33,7 @@ const fresh = () => ensurePets({
 // Bij 'opnieuw beginnen' mag er niets meer worden opgeslagen: anders schrijft het verlaten van de pagina de oude stand terug
 let resetting = false;
 let storageBroken = false; // opslaan is mislukt
+let keepOld = false; // van een kapotte spelstand lukte geen kopie: overschrijf hem niet
 // Meldingen over de spelstand wachten tot je ze kunt zien: niet achter het beginscherm of een venster
 let playing = false;
 const notices = [];
@@ -51,27 +52,31 @@ let state = load();
 }
 function load() {
   let raw = null;
-  try { raw = localStorage.getItem(SAVE_KEY); } catch { /* geen opslag beschikbaar */ }
+  const storage = getStorage();
+  try { raw = storage.getItem(SAVE_KEY); } catch { /* geen opslag beschikbaar */ }
   const { state: loaded, problems } = readSave(raw, fresh);
-  if (raw && problems.includes('unreadable')) {
-    try { localStorage.setItem(BROKEN_KEY, raw); } catch { /* geen plek voor een kopie */ }
-    notify('toast.saveUnreadable');
-  }
+  if (raw && problems.includes('unreadable')) notify('toast.saveUnreadable');
   if (problems.some((p) => p !== 'unreadable')) notify('toast.sluiceRepaired');
+  keepOld = !keepCopy(storage, BROKEN_KEY, raw, problems);
+  if (keepOld) saveFailed();
   return loaded;
 }
 function save() {
-  if (resetting) return;
-  let storage = null;
-  try { storage = localStorage; } catch { /* geblokkeerd; writeSave meldt het */ }
-  const { ok } = writeSave(storage, SAVE_KEY, { ...state, sluice: saveForm(state.sluice) });
-  if (ok || storageBroken) return;
+  if (resetting || keepOld) return;
+  if (!writeSave(getStorage(), SAVE_KEY, { ...state, sluice: saveForm(state.sluice) }).ok) saveFailed();
+}
+/** De opslag van de browser, of null als die geblokkeerd is. */
+function getStorage() {
+  try { return localStorage; } catch { return null; }
+}
+function saveFailed() {
+  if (storageBroken) return; // één keer melden is genoeg
   storageBroken = true;
   notify('toast.saveFailed');
 }
 function notify(key) {
   notices.push(key);
-  showNotices();
+  setTimeout(showNotices, 0); // wie nu opslaat, opent soms meteen daarna een venster
 }
 function showNotices() {
   if (playing && $('#modal').hidden) for (const key of notices.splice(0)) toast(t(key));

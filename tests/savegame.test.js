@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { ensurePets } from '../src/pets.js';
 import { LIGHTS } from '../src/data.js';
 import { freshSluice } from '../src/sluice/store.js';
-import { readSave, writeSave } from '../src/savegame.js';
+import { readSave, writeSave, keepCopy } from '../src/savegame.js';
 
 const fresh = () => ensurePets({
   kr: 100, day: 1, loc: 'adelfors', pan: 'tin', pans: ['tin'], tools: [], inv: {}, owned: [],
@@ -69,4 +69,31 @@ test('writeSave meldt een volle opslag', () => {
   const stored = {};
   assert.deepEqual(writeSave({ setItem(key, text) { stored[key] = text; } }, 'sleutel', { kr: 1 }), { ok: true });
   assert.deepEqual(JSON.parse(stored.sleutel), { kr: 1 });
+});
+
+/** Een opslag in het geheugen; schrijven naar `fullFor` mislukt. */
+function memory(fullFor) {
+  const stored = {};
+  return { stored, setItem(key, text) { if (key === fullFor) throw new Error('vol'); stored[key] = text; } };
+}
+
+test('bij elke reparatie blijft de oude tekst bewaard', () => {
+  for (const problem of ['unreadable', 'shape', 'session', 'batch', 'panLoad']) {
+    const storage = memory();
+    assert.equal(keepCopy(storage, 'kapot', '{oud', [problem]), true);
+    assert.deepEqual(storage.stored, { kapot: '{oud' }, problem);
+  }
+});
+
+test('zonder problemen of zonder tekst is er niets te bewaren', () => {
+  for (const [raw, problems] of [['{}', []], [null, []], ['', ['unreadable']]]) {
+    const storage = memory('kapot');
+    assert.equal(keepCopy(storage, 'kapot', raw, problems), true);
+    assert.deepEqual(storage.stored, {});
+  }
+});
+
+test('lukt de kopie niet, dan mag de spelstand niet overschreven worden', () => {
+  assert.equal(keepCopy(memory('kapot'), 'kapot', '{oud', ['unreadable']), false);
+  assert.equal(keepCopy(null, 'kapot', '{oud', ['shape']), false); // geblokkeerde opslag
 });

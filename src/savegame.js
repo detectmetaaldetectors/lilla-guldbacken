@@ -41,6 +41,20 @@ export function readSave(text, fresh) {
   return { state, problems: [...problems, ...sluiceProblems] };
 }
 
+/**
+ * Bewaart de oude tekst onder `key` als er bij het lezen iets hersteld is. Geeft of de spelstand daarna
+ * overschreven mag worden: niet als er een kopie nodig was en die niet lukte.
+ */
+export function keepCopy(storage, key, text, problems) {
+  if (!text || problems.length === 0) return true;
+  try {
+    storage.setItem(key, text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Schrijft de stand weg: { ok: true } of { ok: false, error } als de opslag vol of geblokkeerd is. Gooit nooit. */
 export function writeSave(storage, key, state) {
   try {
