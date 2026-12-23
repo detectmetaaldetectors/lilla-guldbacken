@@ -143,9 +143,10 @@ function washedShare(lanes, fill, kind, uStarPocket, exposure, dt) {
   }, 0);
 }
 
-/** Losgespoelde korrels komen onderweg in de laatste cel van hun vak. */
+/** Losgespoelde korrels komen onderweg in de laatste cel van hun vak. Geeft of er iets losspoelde. */
 function releaseGrains(bed, field, lanes, lastCell, dt) {
   const exposure = { light: S.lightExposure, heavy: S.heavyExposure, gravel: S.lightExposure };
+  let moved = false;
   bed.pockets.forEach((pocket, k) => {
     const fill = inPocket(pocket) / CAPACITY;
     for (const key of CAUGHT) {
@@ -153,8 +154,10 @@ function releaseGrains(bed, field, lanes, lastCell, dt) {
       const n = whole(bed.restReleased[k], key, pocket[key] * share);
       pocket[key] -= n;
       bed.cells[lastCell[k]][key] += n;
+      moved ||= n > 0;
     }
   });
+  return moved;
 }
 
 /** Zet n korrels in een vak zolang er plaats is. Zwart zand verdringt daarna licht zand. Geeft hoeveel er bleef. */
@@ -167,8 +170,12 @@ function settleInto(pocket, cell, key, n) {
   return free + swapped;
 }
 
-/** Schuift de korrels door en laat er een deel in de vakken zakken. Van achter naar voren: niets gaat twee keer. */
+/**
+ * Schuift de korrels door en laat er een deel in de vakken zakken. Van achter naar voren: niets gaat twee keer.
+ * Geeft of er een korrel van zijn plaats kwam.
+ */
 function moveGrains(bed, field, lanes, dt) {
+  let moved = false;
   for (let i = G.cells - 1; i >= 0; i--) {
     const cell = bed.cells[i];
     const load = inCell(cell);
@@ -190,8 +197,10 @@ function moveGrains(bed, field, lanes, dt) {
       const onward = move > 0 ? passing - caught : 0;
       cell[key] -= caught + onward;
       next[key] += onward;
+      moved ||= caught + onward > 0;
     }
   }
+  return moved;
 }
 
 /** Een trekking die in stukken opgebruikt kan worden: na elke vraag is de rest weer gelijk verdeeld. */
@@ -224,6 +233,7 @@ function moveFind(bed, parcel, field, lanes, lastCell, draw, dt, steps, events) 
     finds.splice(finds.indexOf(parcel.id), 1);
     Object.assign(parcel, { where: 'transit', cell: lastCell[k], pocket: -1 });
     events.released.push(parcel.id);
+    events.moved = true;
     return;
   }
 
@@ -243,9 +253,13 @@ function moveFind(bed, parcel, field, lanes, lastCell, draw, dt, steps, events) 
       pocket.finds.push(parcel.id);
       Object.assign(parcel, { where: 'pocket', pocket: k });
       events.captured.push(parcel.id);
+      events.moved = true;
       return;
     }
-    if (move > 0) parcel.cell++;
+    if (move > 0) {
+      parcel.cell++;
+      events.moved = true;
+    }
     if (parcel.cell === G.cells) {
       Object.assign(parcel, { where: 'tailings', cell: -1 });
       events.lost.push(parcel.id);
@@ -256,7 +270,7 @@ function moveFind(bed, parcel, field, lanes, lastCell, draw, dt, steps, events) 
 
 /**
  * Eén tijdstap van het sediment. Werkt `bed` en `parcels` bij en geeft de nummers van de vondsten
- * die in deze stap gevangen, losgeraakt of verloren zijn.
+ * die in deze stap gevangen, losgeraakt of verloren zijn, en in `moved` of er een korrel of vondst van zijn plaats kwam.
  */
 export function stepSediment(bed, parcels, field, rng, dt) {
   const lastCell = [];
@@ -267,10 +281,11 @@ export function stepSediment(bed, parcels, field, rng, dt) {
   const steps = Math.max(1, Math.ceil((fastest * dt) / G.cellLength));
 
   const lanes = tiltedLanes(field);
-  releaseGrains(bed, field, lanes, lastCell, dt);
-  for (let n = 0; n < steps; n++) moveGrains(bed, field, lanes, dt / steps);
+  const events = { captured: [], released: [], lost: [], moved: releaseGrains(bed, field, lanes, lastCell, dt) };
+  for (let n = 0; n < steps; n++) {
+    if (moveGrains(bed, field, lanes, dt / steps)) events.moved = true;
+  }
 
-  const events = { captured: [], released: [], lost: [] };
   const inOrder = parcels.filter((p) => p.where !== 'tailings').sort((a, b) => a.id - b.id);
   for (const parcel of inOrder) moveFind(bed, parcel, field, lanes, lastCell, makeDraw(rng.next()), dt, steps, events);
   return events;

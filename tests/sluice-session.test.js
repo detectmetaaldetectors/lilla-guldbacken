@@ -576,7 +576,7 @@ test('verloren vondsten opgeteld bewaren verandert niets aan wat er nog in de go
   assert.deepEqual(s.lost.tailings, tally);
 });
 
-test('de tijd vertelt wat er gebeurde: gevangen, losgeraakt, verloren en of er iets onderweg was', () => {
+test('de tijd vertelt wat er gebeurde: gevangen, losgeraakt, verloren en of er iets bewoog', () => {
   const nothing = { captured: 0, released: 0, lost: 0, moved: false };
   const s = fresh();
   assert.deepEqual(tick(s, 50), nothing);
@@ -610,6 +610,45 @@ test('de tijd vertelt wat er gebeurde: gevangen, losgeraakt, verloren en of er i
     total.moved ||= now.moved;
   }
   assert.deepEqual(tick(once, 200), total);
+});
+
+test('er beweegt alleen iets als er echt iets van zijn plaats komt', () => {
+  /** Een pan grind door een goot met de inloop op deze hoogte, tot alles gegoten is. */
+  const fed = (zUp) => {
+    const s = play(fresh(), [
+      { type: 'place', site: { depth: 0.12, speed: 0.6, drop: 0.07 } }, { type: 'setHeights', zUp, zDown: -0.008 }, { type: 'setBallast', on: true },
+      { type: 'confirmSetup' }, { type: 'collect', pans: 1 }, { type: 'classify', sieve: 'sieve' }, { type: 'startFeeding' },
+    ]);
+    while (sum(s.batch.bulk) > 0) {
+      play(s, [{ type: 'scoop' }, { type: 'pour', rate: 120 }]);
+      while (s.scoop) assert.equal(run(s, SECOND).moved, true); // zolang er grind bij komt beweegt er wat
+    }
+    return s;
+  };
+  const onTheWay = (s) => s.bed.cells.reduce((total, cell) => total + sum(cell), 0);
+  const still = (s) => {
+    const before = structuredClone([s.bed.cells, s.bed.pockets, s.bed.tailings, s.parcels]);
+    assert.equal(tick(s, 300).moved, false);
+    assert.deepEqual([s.bed.cells, s.bed.pockets, s.bed.tailings, s.parcels], before);
+  };
+
+  const good = fed(-0.03);
+  assert.equal(tick(good).moved, true);
+  run(good, 200 * SECOND);
+  assert.equal(onTheWay(good), 0);
+  still(good); // alles is de goot uit of ligt vast
+
+  const choked = fed(-0.004);
+  run(choked, 60 * SECOND);
+  assert.ok(onTheWay(choked) > 0 && choked.flow.Q > 0);
+  still(choked);
+
+  // uit het water getild terwijl er nog grind in de inloop ligt
+  const dry = play(fresh(), [...TO_FEEDING, { type: 'setHeights', zUp: 0.02, zDown: 0.02 }, 300, { type: 'scoop' }, { type: 'pour', rate: 600 }, SECOND]);
+  assert.equal(dry.flow.Q, 0);
+  assert.equal(dry.scoop, null);
+  assert.equal(onTheWay(dry), 250);
+  still(dry);
 });
 
 test('buiten de fasen met stromend water doet de tijd niets', () => {

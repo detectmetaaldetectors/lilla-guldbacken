@@ -403,7 +403,8 @@ function tallyLost(session) {
 
 /**
  * Laat de tijd `steps` vaste stappen lopen. Doet niets in een fase zonder stromend water.
- * Geeft hoeveel pakketjes er gevangen, losgeraakt en verloren zijn, en of er iets onderweg was.
+ * Geeft hoeveel pakketjes er gevangen, losgeraakt en verloren zijn, en of er een korrel of vondst van zijn
+ * plaats kwam. Wat onderweg stil bleef liggen telt daarvoor niet mee.
  */
 export function tick(session, steps = 1) {
   const summary = { captured: 0, released: 0, lost: 0, moved: false };
@@ -415,9 +416,9 @@ export function tick(session, steps = 1) {
     const field = computeFlow(session.flow, session.setup, session.site, { ...bedState(bed), scoopBlock }, SLUICE.TICK);
     drift(session, field, rng);
     pourStep(session);
-    summary.moved ||= bed.cells.some((c) => grainsOf(c) > 0) || session.parcels.some((p) => p.where === 'transit');
     const events = stepSediment(bed, session.parcels, field, rng, SLUICE.TICK);
     for (const key of ['captured', 'released', 'lost']) summary[key] += events[key].length;
+    summary.moved ||= events.moved;
     if (events.lost.length > 0) tallyLost(session);
     session.ticks++;
   }
