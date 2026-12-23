@@ -348,6 +348,7 @@ const sluice = mountSluice({
   root: $('#sluice'), controls: $('#controls'), getState: () => state, save, toast, modal, t, useLamp,
   advanceTime: (dt) => { advanceTime(dt); renderTop(); renderBeekScene(); },
   onLeave: () => { setTool('pan'); show('beek'); },
+  onPan: panConcentrate,
 });
 /** Zet het gekozen gereedschap in beeld en laat alleen de lus daarvan lopen, en alleen als je bij de beek bent. */
 function syncTool() {

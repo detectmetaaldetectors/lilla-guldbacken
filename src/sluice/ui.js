@@ -7,7 +7,7 @@ import { bedState } from './sediment.js';
 import { SITES, siteOf } from './sites.js';
 import { makeRunner } from './runner.js';
 import { observe } from './observe.js';
-import { nextId, storeConcentrate } from './store.js';
+import { nextId, storeConcentrate, holdsMaterial } from './store.js';
 import { createView2d } from './view2d.js';
 import { nightAmount } from '../scenes.js';
 
@@ -34,7 +34,7 @@ const grainsOf = (grains) => BULK.reduce((sum, key) => sum + grains[key], 0);
 const allEmpty = ({ scoop, batch }) => !scoop && !(batch && grainsOf(batch.bulk) > 0);
 const newLift = () => ({ slider: 0, count: 0, rest: 0 }); // `count` opdrachten gegeven, `rest` seconden over
 
-export function mountSluice({ root, controls, getState, save, toast, modal, t, advanceTime, useLamp, onLeave }) {
+export function mountSluice({ root, controls, getState, save, toast, modal, t, advanceTime, useLamp, onLeave, onPan }) {
   root.innerHTML = '<canvas class="sluice-canvas" role="img"></canvas>';
   const canvas = root.querySelector('canvas');
   const view = createView2d(canvas);
@@ -350,23 +350,31 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
 
   const leaveButton = (cls = '') => button('leave', t('sluice.usePan'), onLeave, { cls: `wide ${cls}` });
 
+  /** De goudpan pakken kan altijd zolang er niets in de goot ligt. */
+  const leaveIfEmpty = () => (holdsMaterial(sluice()) ? '' : leaveButton());
+
+  /** Het concentraat van deze goot dat nog in de rugzak zit: dat kan meteen de goudpan in. */
+  const freshBatch = (session) => sluice().batches.filter((batch) => batch.sessionId === session?.id && batch.status === 'ready').at(-1);
+
   const PAGES = {
     idle(session) {
+      const batch = freshBatch(session);
       const left = session && canApply(session, { type: 'resumeCleanup' }).ok;
       const again = session?.batches > 0;
       return `${left ? command('check', t('sluice.check'), { type: 'resumeCleanup' }, { cls: 'big primary' }) : ''}
+        ${batch ? button('topan', t('sluice.panNow'), () => onPan(batch.id), { cls: 'big gold' }) : ''}
         <div class="two">${button('again', t(again ? 'sluice.again' : 'sluice.put'), () => {
           if (!session) newSession();
           else choosing = true;
-        }, { cls: `wide ${left ? '' : 'primary'}` })}${leaveButton()}</div>`;
+        }, { cls: `wide ${left || batch ? '' : 'primary'}` })}${leaveButton()}</div>`;
     },
     placing: () => `<div class="sluice-list">${SITES[getState().loc].map(({ id }) => button(`site-${id}`, `${t(`sluice.site.${id}`)}<small>${t(`sluice.siteDesc.${id}`)}</small>`, () => {
       if (send({ type: 'place', site: siteOf(getState().loc, id) })) choosing = false;
-    }, { cls: 'site' })).join('')}${choosing ? button('back', t('pack.back'), () => { choosing = false; }, { cls: 'wide' }) : ''}</div>`,
+    }, { cls: 'site' })).join('')}${choosing ? button('back', t('pack.back'), () => { choosing = false; }, { cls: 'wide' }) : leaveIfEmpty()}</div>`,
     adjusting: (session) => `${adjustPanel(session)}<div class="sluice-end">${canApply(session, { type: 'place', site: session.site }).ok
       ? button('other', t('sluice.otherSpot'), () => { choosing = true; }) : ''}${command('confirm', t('sluice.confirm'), { type: 'confirmSetup' }, {
       cls: 'big primary', off: !canApply(session, { type: 'confirmSetup' }).ok,
-    })}</div>`,
+    })}</div>${leaveIfEmpty()}`,
     preparing(session) {
       const { bed, parcels } = session;
       const residue = parcels.length > 0 || [...bed.cells, ...bed.pockets].some((place) => BULK.some((key) => place[key] > 0));
