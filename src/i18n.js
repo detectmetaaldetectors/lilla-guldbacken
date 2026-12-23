@@ -64,6 +64,9 @@ const S = {
     'toast.furn': '🏡 <b>{name}</b> staat nu in je stuga.',
     'toast.sold': '🪙 Verkocht voor <b>{amount}</b>',
     'toast.allDone': '🎉 Alle meubels staan in je stuga. Wat een thuis!',
+    'toast.saveUnreadable': '⚠️ Je spelstand was niet te lezen, dus je begint een nieuw spel.',
+    'toast.sluiceRepaired': '🔧 Er klopte iets niet aan je goudwasgoot. Wat kapot was is weggehaald, de rest van je spel is er nog.',
+    'toast.saveFailed': '⚠️ Opslaan lukt niet. Je kunt doorspelen, maar je voortgang wordt niet bewaard.',
 
     'cat.1': 'Mjau! 🐾', 'cat.2': 'Kanelbulle spint tevreden.', 'cat.3': 'Kanelbulle kijkt naar een vlinder.', 'cat.4': 'Kanelbulle wil een stukje vis.', 'cat.5': 'Kanelbulle geeft kopjes.',
 
@@ -292,6 +295,9 @@ const S = {
     'toast.furn': '🏡 <b>{name}</b> står nu i din stuga.',
     'toast.sold': '🪙 Sålt för <b>{amount}</b>',
     'toast.allDone': '🎉 Alla möbler står i din stuga. Vilket hem!',
+    'toast.saveUnreadable': '⚠️ Ditt sparade spel gick inte att läsa, så du börjar ett nytt spel.',
+    'toast.sluiceRepaired': '🔧 Något var fel med din vaskränna. Det trasiga är borttaget, men resten av ditt spel finns kvar.',
+    'toast.saveFailed': '⚠️ Det går inte att spara. Du kan spela vidare, men dina framsteg sparas inte.',
 
     'cat.1': 'Mjau! 🐾', 'cat.2': 'Kanelbulle spinner nöjt.', 'cat.3': 'Kanelbulle tittar på en fjäril.', 'cat.4': 'Kanelbulle vill ha en bit fisk.', 'cat.5': 'Kanelbulle stångar dig kärleksfullt.',
 
@@ -520,6 +526,9 @@ const S = {
     'toast.furn': '🏡 <b>{name}</b> is now in your cabin.',
     'toast.sold': '🪙 Sold for <b>{amount}</b>',
     'toast.allDone': '🎉 All the furniture is in your cabin. What a home!',
+    'toast.saveUnreadable': '⚠️ Your saved game couldn’t be read, so you’re starting a new one.',
+    'toast.sluiceRepaired': '🔧 Something was wrong with your sluice box. The broken part was removed, but the rest of your game is still here.',
+    'toast.saveFailed': '⚠️ Saving isn’t working. You can keep playing, but your progress won’t be saved.',
 
     'cat.1': 'Meow! 🐾', 'cat.2': 'Kanelbulle purrs happily.', 'cat.3': 'Kanelbulle watches a butterfly.', 'cat.4': 'Kanelbulle wants a piece of fish.', 'cat.5': 'Kanelbulle gives you a head bump.',
 

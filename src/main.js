@@ -13,9 +13,12 @@ import { startPetRoom } from './petroom.js';
 import { titleScene, preloadTitleScene, syncTitleFrame } from './titlescene.js';
 import { startTitleFx } from './titlefx.js';
 import * as audio from './audio.js';
+import { readSave, writeSave } from './savegame.js';
+import { freshSluice, saveForm } from './sluice/store.js';
 import { t, LANGS, getLang, setLang, locale, onLangChange, applyDocument, hasSavedLang } from './i18n.js';
 
 const SAVE_KEY = 'lilla-guldbacken-v1';
+const BROKEN_KEY = `${SAVE_KEY}-kapot`; // hier blijft een onleesbare spelstand bewaard
 
 const START_KR = 100000; // beginsaldo van een nieuw spel
 const fresh = () => ensurePets({
@@ -24,10 +27,15 @@ const fresh = () => ensurePets({
   introDone: false, eveningWarned: false, lateWarned: false, motion: false, tapSens: 'mid',
   lampOn: null, lampFuel: {}, charging: {}, oil: 0, batteries: 0,
   q: {}, stall: [], loppisMode: 'fair', stallId: 0,
+  tool: 'pan', sluice: freshSluice(),
 });
 
 // Bij 'opnieuw beginnen' mag er niets meer worden opgeslagen: anders schrijft het verlaten van de pagina de oude stand terug
 let resetting = false;
+let storageBroken = false; // opslaan is mislukt
+// Meldingen over de spelstand wachten tot je ze kunt zien: niet achter het beginscherm of een venster
+let playing = false;
+const notices = [];
 let state = load();
 // Testgeld: open het spel met #testgeld=100000 om je geld eenmalig aan te vullen (om alles te kunnen testen).
 // Het stukje wordt daarna uit de adresbalk gehaald, zodat herladen het niet nog eens bijschrijft.
@@ -42,24 +50,31 @@ let state = load();
   }
 }
 function load() {
-  try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    if (raw) {
-      const s = { ...fresh(), ...JSON.parse(raw) };
-      s.stats = { ...fresh().stats, ...(s.stats || {}) };
-      if (!LOCATIONS[s.loc]) s.loc = 'adelfors';
-      if (!PANS[s.pan]) s.pan = 'tin';
-      for (const k of LIGHT_ORDER) if (s.tools.includes(k) && s.lampFuel[k] === undefined) s.lampFuel[k] = LIGHTS[k].pans;
-      // de XP-classifier hoort gratis bij de XP-pan (ook bij een oudere spelstand)
-      if (s.pans.includes('xp') && !s.tools.includes('xpsieve')) s.tools.push('xpsieve');
-      return ensurePets(s);
-    }
-  } catch { /* geen opslag beschikbaar */ }
-  return fresh();
+  let raw = null;
+  try { raw = localStorage.getItem(SAVE_KEY); } catch { /* geen opslag beschikbaar */ }
+  const { state: loaded, problems } = readSave(raw, fresh);
+  if (raw && problems.includes('unreadable')) {
+    try { localStorage.setItem(BROKEN_KEY, raw); } catch { /* geen plek voor een kopie */ }
+    notify('toast.saveUnreadable');
+  }
+  if (problems.some((p) => p !== 'unreadable')) notify('toast.sluiceRepaired');
+  return loaded;
 }
 function save() {
   if (resetting) return;
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch { /* ignore */ }
+  let storage = null;
+  try { storage = localStorage; } catch { /* geblokkeerd; writeSave meldt het */ }
+  const { ok } = writeSave(storage, SAVE_KEY, { ...state, sluice: saveForm(state.sluice) });
+  if (ok || storageBroken) return;
+  storageBroken = true;
+  notify('toast.saveFailed');
+}
+function notify(key) {
+  notices.push(key);
+  showNotices();
+}
+function showNotices() {
+  if (playing && $('#modal').hidden) for (const key of notices.splice(0)) toast(t(key));
 }
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -1022,7 +1037,7 @@ function renderRugzak() {
   if (ib) ib.onclick = installTip;
   $('#b-reset').onclick = () => modal(`<h2>${t('reset.title')}</h2><p>${t('reset.text')}</p>
     <div class="two"><button class="btn wide" data-close>${t('reset.no')}</button><button class="btn wide danger" id="b-reset2">${t('reset.yes')}</button></div>`, () => {
-    $('#b-reset2').onclick = () => { resetting = true; try { localStorage.removeItem(SAVE_KEY); } catch { /* */ } location.reload(); };
+    $('#b-reset2').onclick = () => { resetting = true; try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(BROKEN_KEY); } catch { /* */ } location.reload(); };
   });
 }
 
@@ -1073,6 +1088,9 @@ function modal(html, after) {
   m.querySelector('.btn')?.focus?.({ preventScroll: true });
 }
 
+// Na elke tik kan het beginscherm of een venster net dicht zijn
+app.addEventListener('click', showNotices);
+
 // ---------- Beginscherm ----------
 let titleOpen = true;
 let sceneReady = false;
@@ -1113,6 +1131,7 @@ function renderTitle() {
     audio.unlock();
     if (!hasSavedLang()) setLang(getLang());
     titleOpen = false;
+    playing = true;
     el.classList.add('gone');
     setTimeout(() => el.remove(), 500);
     if (!state.introDone) {
