@@ -1,6 +1,8 @@
-# Zet beide versies van het spel op GitHub Pages, elk in een eigen map:
-#   /3d/  = tak LillaGuldbacken_3d
-#   /2d/  = tak LillaGuldbacken_2d
+# Zet de versies van het spel op GitHub Pages, elk in een eigen map:
+#   /3d/    = tak LillaGuldbacken_3d
+#   /2d/    = tak LillaGuldbacken_2d
+#   /goot/  = tak LillaGuldbacken_sluicebox (proefversie met de goudwasgoot;
+#             staat niet op de keuzepagina, alleen bereikbaar via het adres)
 # met een keuzepagina ervoor. Draait bij elke push naar LillaGuldbacken_3d,
 # of met de hand via Actions > GitHub Pages > Run workflow.
 # (Netlify bouwt los hiervan via netlify.toml.)
@@ -32,6 +34,10 @@ jobs:
         with:
           ref: LillaGuldbacken_2d
           path: v2d
+      - uses: actions/checkout@v4
+        with:
+          ref: LillaGuldbacken_sluicebox
+          path: vgoot
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -58,11 +64,32 @@ jobs:
           ! grep -q "lilla-guldbacken-v1" assets/*.js
           grep -q "guldbacken2d-" sw.js
 
+      - name: Bouw de proefversie met de goot
+        working-directory: vgoot
+        run: npm ci && npm run build
+
+      # Ook de proefversie krijgt eigen namen. De naam van de offline-opslag begint
+      # bewust niet met "guldbacken-": zo ruimt geen versie de opslag van een andere op.
+      - name: Geef de proefversie met de goot een eigen spelstand en offline-opslag
+        working-directory: vgoot/dist
+        run: |
+          grep -q "lilla-guldbacken-v1" assets/*.js
+          grep -q "guldbacken-" sw.js
+          sed -i -E 's/lilla-guldbacken-(v1|lang)/lilla-guldbacken-goot-\1/g' assets/*.js
+          sed -i 's/guldbacken-/guldbackengoot-/g' sw.js
+          grep -q "lilla-guldbacken-goot-v1" assets/*.js
+          grep -q "lilla-guldbacken-goot-lang" assets/*.js
+          grep -q "guldbackengoot-" sw.js
+          if grep -q "lilla-guldbacken-v1" assets/*.js; then echo "oude naam van de spelstand staat er nog"; exit 1; fi
+          if grep -q "lilla-guldbacken-lang" assets/*.js; then echo "oude naam van de taalkeuze staat er nog"; exit 1; fi
+          if grep -q "guldbacken-" sw.js; then echo "oude naam van de offline-opslag staat er nog"; exit 1; fi
+
       - name: Zet de site in elkaar
         run: |
           mkdir site
           cp -r v3d/dist site/3d
           cp -r v2d/dist site/2d
+          cp -r vgoot/dist site/goot
           cp v3d/.github/pages/index.html site/index.html
 
       - uses: actions/upload-pages-artifact@v3
