@@ -53,6 +53,7 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
   let dip = false; // de schep in het water houden
   let choosing = false; // een plek kiezen voor een volgende emmer
   let adjusting = false; // de knoppen van het afstellen staan open tijdens het werk
+  let refilling = false; // een volgende emmer klaarmaken terwijl de goot blijft liggen
   let actions = {}; // per knop wat hij doet
   let shown = null; // welke knoppen er nu staan
   let quietUntil = 0; // tot dit moment (ms, zoals event.timeStamp) doen ze nog niets
@@ -116,6 +117,12 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     if (!batch) return;
     store();
     toast(t(batch.empty ? 'sluice.nothingStored' : 'sluice.stored'));
+  }
+
+  /** De volgende emmer staat klaar: het voeren gaat door. */
+  function carryOn() {
+    refilling = false;
+    if (sluice().session.phase === 'rinsing') send({ type: 'resumeFeeding' });
   }
 
   // ---- vasthouden ----
@@ -318,8 +325,7 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     refreshHint();
   }
 
-  /** In de weg tijdens het voeren; bij het naspoelen mag elk hoopje weg. */
-  const outletFull = ({ phase, bed }) => (phase === 'rinsing' ? grainsOf(bed.tailings) > 0 : bedState(bed).outletBlock > SLUICE.hints.outlet);
+  const outletFull = ({ bed }) => bedState(bed).outletBlock >= SLUICE.hints.outletButton;
 
   function refreshHint() {
     const next = sluice().hintsOff ? null : observed.hint;
@@ -362,35 +368,32 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
       cls: 'big primary', off: !canApply(session, { type: 'confirmSetup' }).ok,
     })}</div>`,
     preparing(session) {
-      const { batch, bed, parcels } = session;
-      const can = (order) => canApply(session, order).ok;
+      const { bed, parcels } = session;
       const residue = parcels.length > 0 || [...bed.cells, ...bed.pockets].some((place) => BULK.some((key) => place[key] > 0));
-      const sieve = ['xpsieve', 'sieve'].find((tool) => getState().tools.includes(tool));
-      const jobs = [
-        ['fill', 'sluice.fill', { type: 'collect', pans: BUCKET_PANS }, true],
-        ['wet', 'sluice.wet', { type: 'wet', amount: 1 }, batch?.moisture < 1],
-        ['clay', 'sluice.clay', { type: 'breakClay' }, batch?.broken < 1],
-        ['sieve', 'sluice.sieve', { type: 'classify', sieve }, Boolean(sieve) && batch?.bulk.gravel > 0],
-        ['empty', 'sluice.emptyFirst', { type: 'beginLift' }, residue],
-      ].filter(([, , order, useful]) => useful && can(order));
-      return `<div class="two">${jobs.map(([key, label, order]) => command(key, t(label), order, { cls: 'swirl' })).join('')}</div>
-        ${command('feed', t('sluice.feed'), { type: 'startFeeding' }, { cls: 'big primary gap', off: !can({ type: 'startFeeding' }) })}`;
+      const empty = residue && canApply(session, { type: 'beginLift' }).ok ? command('empty', t('sluice.emptyFirst'), { type: 'beginLift' }, { cls: 'swirl' }) : '';
+      return `<div class="two">${bucketJobs(session)}${empty}</div>
+        ${command('feed', t('sluice.feed'), { type: 'startFeeding' }, { cls: 'big primary gap', off: !canApply(session, { type: 'startFeeding' }).ok })}`;
     },
     feeding(session) {
       if (adjusting) return openAdjust(session);
-      const empty = allEmpty(session);
+      if (refilling) return refillPage(session);
       const adjust = button('adjust', t('sluice.adjust'), () => { adjusting = true; });
-      const feed = `<div class="paces" role="group" aria-label="${t('sluice.pace')}">${PACES.map((_, i) => (
+      if (allEmpty(session)) {
+        return `<p class="sluice-note">${t('sluice.bucketEmpty')}</p>
+          <div class="two">${nextBucket()}${command('stop', t('sluice.stop'), { type: 'stopFeeding' }, { cls: 'primary' })}</div>
+          ${straightButton(session)}${clearButton(session)}${adjust}`;
+      }
+      return `<div class="paces" role="group" aria-label="${t('sluice.pace')}">${PACES.map((_, i) => (
         `<button class="btn toggle ${i === pace ? 'on' : ''}" data-pace="${i}" aria-pressed="${i === pace}">${t(`sluice.pour${i + 1}`)}</button>`)).join('')}</div>
         <button class="btn big gold hold" id="sl-pour">${t('sluice.pour')}</button>
-        <div class="two"><button class="btn toggle ${dip ? 'on' : ''}" id="sl-dip" aria-pressed="${dip}">${t('sluice.dip')}</button>${adjust}</div>`;
-      return `${empty ? `<p class="sluice-note">${t('sluice.bucketEmpty')}</p>${adjust}` : feed}
+        <div class="two"><button class="btn toggle ${dip ? 'on' : ''}" id="sl-dip" aria-pressed="${dip}">${t('sluice.dip')}</button>${adjust}</div>
         ${straightButton(session)}${clearButton(session)}
-        ${command('stop', t('sluice.stop'), { type: 'stopFeeding' }, { cls: `wide ${empty ? 'primary' : ''}` })}`;
+        ${command('stop', t('sluice.stop'), { type: 'stopFeeding' }, { cls: 'wide' })}`;
     },
     rinsing(session) {
       if (adjusting) return openAdjust(session);
-      return `<div class="two">${command('more', t('sluice.more'), { type: 'resumeFeeding' }, { off: allEmpty(session) })}
+      if (refilling) return refillPage(session);
+      return `<div class="two">${allEmpty(session) ? nextBucket() : command('more', t('sluice.more'), { type: 'resumeFeeding' })}
           ${button('adjust', t('sluice.adjust'), () => { adjusting = true; })}</div>
         ${straightButton(session)}${clearButton(session)}
         ${command('lift', t('sluice.lift'), { type: 'beginLift' }, { cls: 'big primary gap' })}`;
@@ -412,6 +415,26 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     },
     concentrateReady: () => button('store', t('sluice.store'), takeHome, { cls: 'big gold' }),
   };
+
+  /** Wat er aan de emmer te doen is voor het voeren: vullen, natmaken, klei breken, zeven. */
+  function bucketJobs(session) {
+    const { batch } = session;
+    const sieve = ['xpsieve', 'sieve'].find((tool) => getState().tools.includes(tool));
+    return [
+      ['fill', { type: 'collect', pans: BUCKET_PANS }, true],
+      ['wet', { type: 'wet', amount: 1 }, batch?.moisture < 1],
+      ['clay', { type: 'breakClay' }, batch?.broken < 1],
+      ['sieve', { type: 'classify', sieve }, Boolean(sieve) && batch?.bulk.gravel > 0],
+    ].filter(([, order, useful]) => useful && canApply(session, order).ok).map(([key, order]) => button(key, t(`sluice.${key}`), () => {
+      if (send(order) && key === 'sieve' && refilling) carryOn();
+    }, { cls: 'swirl' })).join('');
+  }
+
+  /** De goot blijft liggen en het water loopt door: alleen de emmer wordt opnieuw gevuld. */
+  const nextBucket = () => button('bucket', t('sluice.again'), () => { refilling = send({ type: 'collect', pans: BUCKET_PANS }); }, { cls: 'swirl' });
+
+  const refillPage = (session) => `<div class="two">${bucketJobs(session)}</div>
+    ${straightButton(session)}${clearButton(session)}${button('carryon', t('sluice.more'), carryOn, { cls: 'big primary gap' })}`;
 
   const clearButton = (session) => command('clear', t('sluice.clear'), { type: 'clearOutlet' }, { cls: 'wide', hidden: !outletFull(session) });
 
@@ -449,15 +472,18 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
       field = session && peekFlow(session);
       hint = null;
       choosing = adjusting = false;
+      // herladen terwijl een volgende emmer nog niet gezeefd was
+      refilling = Boolean(session) && session.batches > 1 && session.batch?.bulk.gravel > 0 && canApply(session, { type: 'wet', amount: 1 }).ok;
       pace = 0;
     }
     const phase = session?.phase ?? 'idle';
     if (phase !== 'lifting') lift = newLift();
-    if (phase !== 'feeding' && phase !== 'rinsing') adjusting = false;
+    if (phase !== 'feeding' && phase !== 'rinsing') adjusting = refilling = false;
     if (phase !== 'idle' && phase !== 'adjusting') choosing = false;
     const page = choosing ? 'placing' : phase;
     const step = STEP_OF[page];
-    const next = adjusting ? `${page}-adjust` : page;
+    const part = adjusting ? '-adjust' : refilling ? '-refill' : page === 'feeding' && allEmpty(session) ? '-empty' : '';
+    const next = page + part;
     if (next !== shown) quietUntil = performance.now() + SETTLE;
     shown = next;
     const active = controls.contains(document.activeElement) ? document.activeElement : null;

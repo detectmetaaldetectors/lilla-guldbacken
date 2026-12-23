@@ -36,6 +36,7 @@ export const SLUICE = {
   hints: {
     flowFull: 0.014, // debiet (m³/s) waarbij de watermeter vol staat
     outlet: 0.5, // zo dicht zit de uitloop
+    outletButton: 0.2, // vanaf hier is de hoop goed te zien en kun je hem wegscheppen: na één emmer nog niet, na twee wel
     roll: 2.5, // graden scheef
     packing: 0.55, // gemiddelde vulling van de vakken; een goede diepe plek komt aan het eind van een emmer op 0,5
     blowing: 1.05, // beweeglijkheid van stof in het middelste vak; boven 1 raakt het los

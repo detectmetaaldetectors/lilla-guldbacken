@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LOCATIONS } from '../src/data.js';
 import { SLUICE, BUCKET_PANS } from '../src/sluice/config.js';
-import { mobility } from '../src/sluice/sediment.js';
-import { createSession, apply, tick, serialize, restore, peekFlow, canApply } from '../src/sluice/session.js';
+import { mobility, bedState } from '../src/sluice/sediment.js';
+import { COMPONENTS, SIDES } from '../src/sluice/cleanup.js';
+import { assertConserved } from '../src/sluice/ledger.js';
+import { createSession, apply, tick, serialize, restore, peekFlow, canApply, placesOf, inputOf } from '../src/sluice/session.js';
 import { SITES, siteOf } from '../src/sluice/sites.js';
 import { observe } from '../src/sluice/observe.js';
 import { GOOD, SCENARIOS, startRound, playRound } from '../tools/sluice-report.mjs';
@@ -262,5 +264,35 @@ test('de hoogtes van de middelste plek zijn te veel voor de ondiepe en te weinig
     const { good } = spotOf(loc, 'midden');
     assert.equal(after60(atSpot(loc, spotOf(loc, 'ondiep'), good)).seen.hint, 'blowing', loc);
     assert.equal(after60(atSpot(loc, spotOf(loc, 'diep'), good)).seen.hint, 'packing', loc);
+  }
+});
+
+test('vier emmers achter elkaar zonder optillen: eerst de hoop, dan de aanwijzingen, en één concentraat', () => {
+  for (const { loc, spot, name } of SPOTS) {
+    const s = startRound({ ...GOOD, ...atSpot(loc, spot, spot.good) }, 1, BUCKET_PANS);
+    const blocked = [];
+    const hints = new Set();
+    for (let bucket = 1; bucket <= 4; bucket++) {
+      if (bucket > 1) {
+        must(s, { type: 'collect', pans: BUCKET_PANS });
+        must(s, { type: 'wet', amount: 1 });
+        for (let i = 0; i < SLUICE.batch.breakTimes; i++) must(s, { type: 'breakClay' });
+        must(s, { type: 'classify', sieve: 'sieve' });
+      }
+      while (canScoop(s) || s.scoop) hints.add(observe(s, feedFor(s, 150, 1)).hint);
+      blocked.push(bedState(s.bed).outletBlock);
+    }
+    const { outletButton, outlet } = SLUICE.hints;
+    assert.ok(blocked[0] < outletButton && blocked[1] >= outletButton, `${name}: ${blocked}`);
+    assert.ok(blocked[2] < outlet && blocked[3] > outlet, `${name}: ${blocked}`);
+    assert.ok(hints.has('packing') && hints.has('outlet'), `${name}: ${[...hints]}`);
+    must(s, { type: 'clearOutlet' });
+    assert.equal(bedState(s.bed).outletBlock, 0);
+
+    for (const type of ['stopFeeding', 'beginLift', 'endLift']) must(s, { type });
+    for (const component of COMPONENTS) for (const side of SIDES) must(s, { type: 'rinse', component, side });
+    must(s, { type: 'finishCleanup', id: 'partij-1' });
+    assert.equal(s.batches, 4);
+    assertConserved(inputOf(s), placesOf(s));
   }
 });
