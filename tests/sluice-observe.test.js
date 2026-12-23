@@ -94,6 +94,15 @@ test('alleen bij stromend water en bij het tillen is er een aanwijzing', () => {
   }
 });
 
+test('een goot die gedraaid ligt, meldt dat zolang hij recht te leggen is', () => {
+  const { s, field } = after60({});
+  const turned = { ...s, setup: { ...s.setup, yaw: 3 } };
+  for (const phase of ['adjusting', 'feeding', 'rinsing']) assert.equal(observe({ ...turned, phase }, field).hint, 'shifted', phase);
+  assert.notEqual(observe({ ...turned, phase: 'preparing' }, field).hint, 'shifted'); // dan is de opstelling niet te veranderen
+  assert.equal(observe({ ...turned, phase: 'lifting' }, field).hint, 'lift');
+  assert.equal(observe(s, field).hint, null);
+});
+
 // ---- meters ----
 
 test('alle meters blijven tussen 0 en 1', () => {

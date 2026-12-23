@@ -87,8 +87,7 @@ export function createView2d(canvas) {
     for (let k = 0; k <= G.riffleCount; k++) ctx.fillRect(at(riffles + k * G.riffleSpacing) - 1.5, -G.riffleHeight * unit * 1.8, 3, G.riffleHeight * unit * 1.8);
   }
 
-  function drawBucket(x, y, share) {
-    const size = Math.min(w * 0.16, h * 0.28);
+  function drawBucket(x, y, share, size = Math.min(w * 0.16, h * 0.28)) {
     shape(COLOR.bucket, [[x - size / 2, y - size], [x + size / 2, y - size], [x + size * 0.38, y], [x - size * 0.38, y]]);
     const top = size * 0.85 * Math.min(1, share);
     if (top > 0) shape(COLOR.sand, [[x - size * 0.38 - top * 0.1, y - 3 - top], [x + size * 0.38 + top * 0.1, y - 3 - top], [x + size * 0.36, y - 3], [x - size * 0.36, y - 3]]);
@@ -108,7 +107,26 @@ export function createView2d(canvas) {
     }
   }
 
-  /** Tekent één beeld. `look` = { pour: 0..3, submerged, lift: { tilt, carry } | null }. */
+  /** Van boven gezien hoe de goot tegen de stroom in gedraaid ligt. */
+  function drawTurned(yaw) {
+    ctx.save();
+    ctx.translate(w - 46, 34);
+    ctx.fillStyle = COLOR.stream;
+    ctx.fillRect(-36, -24, 72, 48);
+    ctx.strokeStyle = 'rgba(255, 255, 255, .6)';
+    ctx.beginPath();
+    for (const y of [-16, 0, 16]) { ctx.moveTo(-32, y); ctx.lineTo(32, y); }
+    ctx.stroke();
+    ctx.rotate(((yaw + 8) * Math.PI) / 180); // iets overdreven, anders zie je een paar graden niet
+    ctx.fillStyle = COLOR.box;
+    ctx.fillRect(-26, -7, 52, 14);
+    ctx.restore();
+  }
+
+  /**
+   * Tekent één beeld. `look` = { pour: 0..3, submerged, fetch, lift: { tilt, carry } | null }; `fetch` loopt van 0 naar 1
+   * terwijl de schep naar de emmer gaat en terug, en is anders null.
+   */
   function draw(session, field, look, dt) {
     time += dt;
     ctx.fillStyle = COLOR.sky;
@@ -132,7 +150,15 @@ export function createView2d(canvas) {
       ctx.rotate(Math.atan2(y1 - y0, length));
       drawBox(session, field, Math.hypot(length, y1 - y0), 0);
       ctx.restore();
-      if (session.scoop) drawScoop(look, x0 + 8, y0);
+      if (session.phase === 'feeding') {
+        const size = w * 0.1;
+        const share = session.batch ? Object.values(session.batch.bulk).reduce((a, b) => a + b) / Object.values(session.batch.full).reduce((a, b) => a + b) : 0;
+        shape(COLOR.stone, [[2, surface() - 6], [size + 6, surface() - 6], [size + 12, ground], [0, ground]]);
+        drawBucket(size / 2 + 4, surface() - 6, share, size);
+        const away = look.fetch === null ? 0 : Math.sin(Math.PI * look.fetch); // 1 = bij de emmer
+        if (session.scoop) drawScoop(look, x0 + 8 - away * (x0 - size / 2), y0 - away * size * 0.6);
+      }
+      if (session.setup.yaw !== 0) drawTurned(session.setup.yaw);
       return;
     }
     const done = session?.concentrate?.bulk ?? session?.catchBucket.bulk;

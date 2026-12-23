@@ -17,7 +17,8 @@ const SAVE_EVERY = 5;
 const HINT_EVERY = 5; // hooguit één nieuwe aanwijzing per zoveel seconden
 const HEIGHT_STEP = 0.005; // m
 const DIVERT = [0, 0.5, 1]; // de standen van de omleidsteen
-const POUR = [{ after: 0, rate: 60 }, { after: 0.7, rate: 150 }, { after: 1.6, rate: 400 }]; // seconden vasthouden, korrels per seconde
+const PACES = [60, 150, 400]; // korrels per seconde: rustig, vlot, snel
+const SCOOP_TIME = 0.5; // zoveel seconden is de schep onderweg naar de emmer en terug
 // tillen: elke `dt` seconde één opdracht; na `carry` seconden hangt de goot boven de emmer. Hoeken in graden.
 const LIFT = { dt: 0.1, carry: 2, sway: 10, period: 3, slider: 30, arrow: 2, most: 90 };
 
@@ -28,6 +29,7 @@ const WATCHING = ['adjusting', 'preparing', 'feeding', 'rinsing']; // hier zijn 
 const clamp = (value, lo, hi) => Math.min(hi, Math.max(lo, value));
 const toMm = (height) => Math.round(height * 1000) / 1000;
 const grainsOf = (grains) => BULK.reduce((sum, key) => sum + grains[key], 0);
+const allEmpty = ({ scoop, batch }) => !scoop && !(batch && grainsOf(batch.bulk) > 0);
 const newLift = () => ({ slider: 0, count: 0, rest: 0 }); // `count` opdrachten gegeven, `rest` seconden over
 
 export function mountSluice({ root, controls, getState, save, toast, modal, t, advanceTime, useLamp, onLeave }) {
@@ -43,8 +45,9 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
   let runner = makeRunner();
   let field = null; // het laatste stromingsbeeld
   let observed = null;
-  let held = null; // de knop die nu vastgehouden wordt: { kind, button, pointer, time, step }
+  let held = null; // de knop die nu vastgehouden wordt: { kind, button, pointer, wait }, `wait` = seconden tot de schep terug is
   let lift = newLift();
+  let pace = 0; // welke van PACES; elke emmer begint rustig
   let dip = false; // de schep in het water houden
   let choosing = false; // een plek kiezen voor een volgende emmer
   let adjusting = false; // de knoppen van het afstellen staan open tijdens het werk
@@ -76,6 +79,7 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     if (!ok || repeated) return false;
     if (command.type === 'lift') return true; // tijdens het tillen wordt er niets opgeslagen
     charge(command.type, session);
+    if (command.type === 'collect') pace = 0;
     field = peekFlow(session);
     store();
     return true;
@@ -105,10 +109,17 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
 
   function hold(kind, button, pointer) {
     if (held) return;
-    held = { kind, button, pointer, time: 0, step: 0 };
-    if (kind === 'pour' && !pour(POUR[0].rate)) { held = null; return; }
+    held = { kind, button, pointer, wait: 0 };
     button.classList.add('down');
-    showPour();
+    if (kind !== 'pour') return;
+    if (sluice().session.scoop) pour(PACES[pace]);
+    else nextScoop();
+  }
+
+  /** De schep is leeg: haal vanzelf de volgende uit de emmer, tot die ook leeg is. */
+  function nextScoop() {
+    if (!allEmpty(sluice().session) && send({ type: 'scoop' })) held.wait = SCOOP_TIME;
+    else release();
   }
 
   /** Laat de vastgehouden knop los en slaat één keer op. Geeft of er iets vastgehouden werd. */
@@ -164,7 +175,22 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     const button = $('#sl-dip');
     button.classList.toggle('on', dip);
     button.setAttribute('aria-pressed', dip);
-    if (held?.kind === 'pour') pour(POUR[held.step].rate);
+    repour();
+  }
+
+  function setPace(next) {
+    pace = next;
+    controls.querySelectorAll('[data-pace]').forEach((chip, i) => {
+      chip.classList.toggle('on', i === pace);
+      chip.setAttribute('aria-pressed', i === pace);
+    });
+    repour();
+  }
+
+  const isPouring = () => held?.kind === 'pour' && held.wait === 0;
+  /** Een ander tempo of de schep in het water: dat telt meteen, ook tijdens het gieten. */
+  function repour() {
+    if (isPouring() && sluice().session.scoop) pour(PACES[pace]);
   }
 
   const carried = () => lift.count * LIFT.dt >= LIFT.carry - 1e-9;
@@ -172,13 +198,10 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
   const tiltNow = () => clamp(lift.slider + LIFT.sway * Math.sin((2 * Math.PI * lift.count * LIFT.dt) / LIFT.period), -LIFT.most, LIFT.most);
 
   function keepHolding(dt) {
-    held.time += dt;
     if (held.kind === 'pour') {
-      const step = POUR.findLastIndex(({ after }) => held.time >= after);
-      if (step === held.step) return;
-      held.step = step;
-      pour(POUR[step].rate);
-      showPour();
+      if (held.wait === 0) return;
+      held.wait = held.wait > dt + 1e-9 ? held.wait - dt : 0;
+      if (held.wait === 0) pour(PACES[pace]);
       return;
     }
     lift.rest += dt;
@@ -202,17 +225,18 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     if (session) {
       if (held) keepHolding(dt);
       field = runner.advance(session, dt).field ?? field;
-      if (held?.kind === 'pour' && !session.scoop) release(); // de schep is leeg
+      if (isPouring() && !session.scoop) nextScoop();
       if (sinceSave >= SAVE_EVERY && held?.kind !== 'lift') store();
     }
     if (sinceMeters >= METERS_EVERY) refresh();
   }
 
   function draw(dt) {
-    const pouring = held?.kind === 'pour' ? held.step + 1 : 0;
+    const fetching = held?.kind === 'pour' && held.wait > 0;
     const hanging = known?.phase === 'lifting';
     view.draw(known, field, {
-      pour: pouring, submerged: dip,
+      pour: isPouring() ? pace + 1 : 0, submerged: dip,
+      fetch: fetching ? 1 - held.wait / SCOOP_TIME : null,
       lift: hanging ? { tilt: tiltNow(), carry: Math.min(1, (lift.count * LIFT.dt) / LIFT.carry) } : null,
     }, dt);
   }
@@ -272,6 +296,8 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     }
     const clear = $('[data-key="clear"]');
     if (clear) clear.hidden = !outletFull(session);
+    const straight = $('[data-key="straight"]');
+    if (straight) straight.hidden = session.setup.yaw === 0; // de stroming draait de goot vanzelf
     refreshHint();
   }
 
@@ -288,10 +314,6 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     const line = $('#sl-hint');
     const text = hint ? t(`sluice.hint.${hint}`) : '';
     if (line && line.textContent !== text) line.textContent = text;
-  }
-
-  function showPour() {
-    controls.querySelectorAll('.pour-steps li').forEach((li, i) => li.classList.toggle('on', held?.kind === 'pour' && i === held.step));
   }
 
   // ---- knoppen ----
@@ -318,9 +340,10 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     placing: () => `<div class="sluice-list">${SITES[getState().loc].map(({ id }) => button(`site-${id}`, `${t(`sluice.site.${id}`)}<small>${t(`sluice.siteDesc.${id}`)}</small>`, () => {
       if (send({ type: 'place', site: siteOf(getState().loc, id) })) choosing = false;
     }, { cls: 'site' })).join('')}</div>`,
-    adjusting: (session) => `${adjustPanel(session)}${command('confirm', t('sluice.confirm'), { type: 'confirmSetup' }, {
-      cls: 'big primary gap', off: !canApply(session, { type: 'confirmSetup' }).ok,
-    })}`,
+    adjusting: (session) => `${adjustPanel(session)}<div class="sluice-end">${canApply(session, { type: 'place', site: session.site }).ok
+      ? button('other', t('sluice.otherSpot'), () => { choosing = true; }) : ''}${command('confirm', t('sluice.confirm'), { type: 'confirmSetup' }, {
+      cls: 'big primary', off: !canApply(session, { type: 'confirmSetup' }).ok,
+    })}</div>`,
     preparing(session) {
       const { batch, bed, parcels } = session;
       const can = (order) => canApply(session, order).ok;
@@ -338,21 +361,21 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
     },
     feeding(session) {
       if (adjusting) return openAdjust(session);
-      const empty = !session.scoop;
-      return `<ol class="pour-steps" aria-hidden="true">${[1, 2, 3].map((n) => `<li>${t(`sluice.pour${n}`)}</li>`).join('')}</ol>
-        <div class="two">${command('scoop', t('sluice.scoop'), { type: 'scoop' }, { cls: 'swirl', off: !canApply(session, { type: 'scoop' }).ok })}
-          <button class="btn gold hold" id="sl-pour" ${empty ? 'disabled' : ''}>${t('sluice.pour')}</button>
-          <button class="btn toggle ${dip ? 'on' : ''}" id="sl-dip" aria-pressed="${dip}">${t('sluice.dip')}</button>
-          ${button('adjust', t('sluice.adjust'), () => { adjusting = true; })}</div>
-        ${clearButton(session)}
-        ${command('stop', t('sluice.stop'), { type: 'stopFeeding' }, { cls: `wide ${empty && grainsOf(session.batch.bulk) === 0 ? 'primary' : ''}` })}`;
+      const empty = allEmpty(session);
+      const adjust = button('adjust', t('sluice.adjust'), () => { adjusting = true; });
+      const feed = `<div class="paces" role="group" aria-label="${t('sluice.pace')}">${PACES.map((_, i) => (
+        `<button class="btn toggle ${i === pace ? 'on' : ''}" data-pace="${i}" aria-pressed="${i === pace}">${t(`sluice.pour${i + 1}`)}</button>`)).join('')}</div>
+        <button class="btn big gold hold" id="sl-pour">${t('sluice.pour')}</button>
+        <div class="two"><button class="btn toggle ${dip ? 'on' : ''}" id="sl-dip" aria-pressed="${dip}">${t('sluice.dip')}</button>${adjust}</div>`;
+      return `${empty ? `<p class="sluice-note">${t('sluice.bucketEmpty')}</p>${adjust}` : feed}
+        ${straightButton(session)}${clearButton(session)}
+        ${command('stop', t('sluice.stop'), { type: 'stopFeeding' }, { cls: `wide ${empty ? 'primary' : ''}` })}`;
     },
     rinsing(session) {
       if (adjusting) return openAdjust(session);
-      const more = session.scoop || grainsOf(session.batch.bulk) > 0;
-      return `<div class="two">${command('more', t('sluice.more'), { type: 'resumeFeeding' }, { off: !more })}
+      return `<div class="two">${command('more', t('sluice.more'), { type: 'resumeFeeding' }, { off: allEmpty(session) })}
           ${button('adjust', t('sluice.adjust'), () => { adjusting = true; })}</div>
-        ${clearButton(session)}
+        ${straightButton(session)}${clearButton(session)}
         ${command('lift', t('sluice.lift'), { type: 'beginLift' }, { cls: 'big primary gap' })}`;
     },
     lifting: () => `<div class="tilt-row"><button class="btn" id="sl-tiltl" aria-label="${t('sluice.tiltLeft')}">◀</button>
@@ -376,6 +399,8 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
 
   const clearButton = (session) => command('clear', t('sluice.clear'), { type: 'clearOutlet' }, { cls: 'wide', hidden: !outletFull(session) });
 
+  const straightButton = ({ setup }) => command('straight', t('sluice.straight'), { type: 'setYaw', yaw: 0 }, { cls: 'gold', hidden: setup.yaw === 0 });
+
   const openAdjust = (session) => `${adjustPanel(session)}${button('adjusted', t('sluice.adjusted'), () => { adjusting = false; }, { cls: 'wide primary' })}`;
 
   function adjustPanel(session) {
@@ -392,7 +417,8 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
       <div class="sluice-row level-row">${button('roll-left', t('sluice.left'), roll(-1), { aria: t('sluice.rollLeft') })}
         <div class="level" id="sl-level" role="img"><i></i></div>${button('roll-right', t('sluice.right'), roll(1), { aria: t('sluice.rollRight') })}</div>
       <div class="two">${command('stone', t(`sluice.stone${Math.max(0, stone)}`), { type: 'setDivert', divert: DIVERT[(stone + 1) % DIVERT.length] })}
-        ${command('ballast', t(setup.ballast ? 'sluice.ballastOn' : 'sluice.ballastOff'), { type: 'setBallast', on: !setup.ballast }, { cls: `toggle ${setup.ballast ? 'on' : ''}` })}</div>`;
+        ${command('ballast', t(setup.ballast ? 'sluice.ballastOn' : 'sluice.ballastOff'), { type: 'setBallast', on: !setup.ballast }, { cls: `toggle ${setup.ballast ? 'on' : ''}` })}</div>
+      ${straightButton(session)}`;
   }
 
   const meters = () => `<div class="meters three">${[['flow', ''], ['load', 'sand'], ['bucket', 'sand']].map(([key, cls]) => (
@@ -407,18 +433,20 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
       field = session && peekFlow(session);
       hint = null;
       choosing = adjusting = false;
+      pace = 0;
     }
     const phase = session?.phase ?? 'idle';
     if (phase !== 'lifting') lift = newLift();
     if (phase !== 'feeding' && phase !== 'rinsing') adjusting = false;
-    const page = phase === 'idle' && choosing ? 'placing' : phase;
+    if (phase !== 'idle' && phase !== 'adjusting') choosing = false;
+    const page = choosing ? 'placing' : phase;
     const step = STEP_OF[page];
     const active = controls.contains(document.activeElement) ? document.activeElement : null;
     const focused = active?.id ? `#${active.id}` : active?.dataset.key && `[data-key="${active.dataset.key}"]`;
     actions = {};
     controls.innerHTML = `${step === undefined ? '' : `<ol class="steps">${STEPS.map((k, i) => `<li class="${i < step ? 'done' : i === step ? 'on' : ''}">${t(`sluice.step.${k}`)}</li>`).join('')}</ol>`}
-      ${WATCHING.includes(phase) ? meters() : ''}
-      ${WATCHING.includes(phase) || phase === 'lifting' ? '<p class="sluice-hint" id="sl-hint" aria-live="polite"></p>' : ''}
+      ${WATCHING.includes(page) ? meters() : ''}
+      ${WATCHING.includes(page) || page === 'lifting' ? '<p class="sluice-hint" id="sl-hint" aria-live="polite"></p>' : ''}
       <div class="sluice-ui">${PAGES[page](session)}</div>`;
     for (const el of controls.querySelectorAll('[data-key]')) {
       const { key } = el.dataset;
@@ -433,7 +461,11 @@ export function mountSluice({ root, controls, getState, save, toast, modal, t, a
 
   /** De knoppen die je vasthoudt, en wat je met een tweede vinger bedient. */
   function bindSpecial() {
-    if ($('#sl-pour')) { bindHold($('#sl-pour'), 'pour'); bindTouch($('#sl-dip'), toggleDip); }
+    if ($('#sl-pour')) {
+      bindHold($('#sl-pour'), 'pour');
+      bindTouch($('#sl-dip'), toggleDip);
+      controls.querySelectorAll('[data-pace]').forEach((chip, i) => bindTouch(chip, () => setPace(i)));
+    }
     if (!$('#sl-lift')) return;
     bindHold($('#sl-lift'), 'lift');
     bindTouch($('#sl-tiltl'), () => nudge(-1));
