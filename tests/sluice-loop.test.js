@@ -11,7 +11,7 @@ import { COMPONENTS, SIDES } from '../src/sluice/cleanup.js';
 import { assertConserved, countByType } from '../src/sluice/ledger.js';
 import { createSession, apply, tick, placesOf, inputOf } from '../src/sluice/session.js';
 import {
-  freshSluice, saveForm, nextId, storeConcentrate, startPanLoad, claimFind, claimDust, finishPanLoad, returnPanLoad,
+  freshSluice, saveForm, nextId, storeConcentrate, startPanLoad, claimFind, claimDust, loseFind, loseDust, finishPanLoad, returnPanLoad,
   dropBatch, discardSession, assertSluiceConserved,
 } from '../src/sluice/store.js';
 import { siteFor, GOOD, Z_DOWN } from '../tools/sluice-report.mjs';
@@ -111,6 +111,8 @@ class Game {
         this.picked.push({ type, id: src, stage });
         this.save();
       },
+      onLost: (src) => { this.repeat(() => loseFind(this.sluice, src)); this.save(); },
+      onDustLost: (n) => { loseDust(this.sluice, n); this.save(); },
       onDone: ({ fixed }) => {
         if (fixed) this.repeat(() => finishPanLoad(this.sluice));
         this.state.stats.pans++;
@@ -347,10 +349,14 @@ loop('M10 opslaan en herladen in elke fase verdubbelt niets', (play) => {
     const [plain, reloaded] = rounds.map(({ game }) => game);
     assert.deepEqual(rounds[1].stored, rounds[0].stored); // tot en met de rugzak is er geen enkel verschil
     assert.deepEqual([...reloaded.seenStages].sort(), ['pan', 'ready', 'reveal', 'sieve', 'soak', 'stones']);
-    // herladen geeft een nieuwe kans op wat nog in de pan lag: opgeraapt en verloren samen blijft gelijk
+    // opgeraapt en verloren samen is precies wat er uit de goot kwam, en herladen levert van geen enkele soort meer op
     const accounted = ({ state, sluice }) => countByType([state.inv, sluice.ledger.lost].flatMap(asList));
     assert.deepEqual(accounted(reloaded), accounted(plain));
     assert.deepEqual(accounted(plain), plain.sluice.ledger.taken);
+    for (const type of Object.keys(plain.sluice.ledger.taken)) {
+      assert.ok((reloaded.state.inv[type] ?? 0) <= (plain.state.inv[type] ?? 0), `zaadje ${seed}: meer ${type} na herladen`);
+    }
+    assert.ok(sum(reloaded.sluice.ledger.lost) >= sum(plain.sluice.ledger.lost));
     // en geen pakketje is twee keer opgeraapt
     const ids = reloaded.picked.filter(({ type }) => type !== 'dust').map(({ id }) => id);
     assert.ok(ids.length > 0);
@@ -371,6 +377,32 @@ loop('M10 wie na het herladen stopt, heeft precies zoveel minder als er teruggin
     assert.deepEqual(countByType([game.state.inv, game.uncollected()].flatMap(asList)), taken);
     assert.deepEqual(game.sluice.ledger.lost, {});
   });
+});
+
+loop('M10 wat al weggespoeld was, komt met herladen of teruggeven niet terug', (play) => {
+  const leave = {
+    herladen: (game) => game.reload(),
+    teruggeven: (game) => { assert.ok(returnPanLoad(game.sluice)); game.pan.abandon(); game.save(); },
+  };
+  for (const [name, go] of Object.entries(leave)) {
+    play(2, {}, (game) => {
+      game.playRound(2);
+      const { taken } = game.sluice.ledger;
+      game.loadPan(game.sluice.batches[0].id);
+      const [first, second] = game.sluice.panLoad.finds.filter(({ type }) => type !== 'dust');
+      game.pan.hooks.onCollect(first.type, 1, first.id);
+      game.pan.hooks.onLost(second.id);
+      game.pan.hooks.onDustLost(7);
+      const lost = countByType([second, { type: 'dust', count: 7 }]);
+      assert.deepEqual(game.sluice.ledger.lost, lost, name);
+      go(game);
+      assert.deepEqual(game.sluice.ledger.lost, lost, name);
+      assert.ok(!game.sluice.batches[0].finds.some(({ id }) => id === second.id), name);
+      assert.deepEqual(countByType([game.state.inv, game.uncollected(), lost].flatMap(asList)), taken, name);
+      game.washAll();
+      for (const [type, count] of Object.entries(lost)) assert.ok((game.state.inv[type] ?? 0) <= taken[type] - count, name);
+    });
+  }
 });
 
 loop('M11 dubbel tikken geeft één overdracht', (play) => {

@@ -9,7 +9,7 @@ const { Pan } = await import('../src/pan.js');
 const SEEDS = 50;
 const HOOKS = [
   'onPhase', 'onMeter', 'onLoss', 'onWashedOut', 'onDry', 'onCovered', 'onEmptyTap', 'onCollect', 'onNuggetLost',
-  'onDogFind', 'onDustFound', 'onDustMissed', 'onDustLoose', 'onDone',
+  'onDogFind', 'onDustFound', 'onLost', 'onDustLost', 'onDustLoose', 'onDone',
 ];
 const NO_BULK = { light: 0, heavy: 0, gravel: 0, clay: 0 };
 const BULK = { light: 200, heavy: 300, gravel: 40, clay: 20 };
@@ -280,14 +280,14 @@ test('één stofje telt ook, en er komt nooit meer uit dan erin zat', () => {
     pan.dust.held = held;
     pan.startDust();
     assert.equal(pan.dustPend?.n, n, `${held} van ${pool}`);
-    assert.deepEqual(called('onDustMissed'), []);
+    assert.deepEqual(called('onDustLost'), pool > n ? [[pool - n]] : [], `${held} van ${pool}`);
   }
 });
 
-test('gemist stof wordt gemeld', () => {
+test('stof dat bij het optillen niet gevangen was, wordt gemeld', () => {
   const made = newPan({ pan: PANS.xp });
   loadAndLift(made, { finds: [{ id: 1, type: 'dust', count: 5 }, FINDS[0]], bulk: BULK }, { held: 0.2 });
-  assert.deepEqual(made.called('onDustMissed'), [[5]]);
+  assert.deepEqual(made.called('onDustLost'), [[5]]);
   assert.deepEqual(made.called('onDustFound'), []);
   assert.equal(made.pan.dustPend, null);
 
@@ -297,7 +297,48 @@ test('gemist stof wordt gemeld', () => {
   const raw = newPan({ pan: PANS.xp });
   raw.pan.scoop();
   raw.pan.startDust();
-  assert.deepEqual([...none.called('onDustMissed'), ...raw.called('onDustMissed')], []);
+  assert.deepEqual([...none.called('onDustLost'), ...raw.called('onDustLost')], []);
+});
+
+test('een vondst die over de rand spoelt wordt één keer met zijn nummer gemeld', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const overboard = ({ pan }) => {
+    playTo(pan, t.mock.timers, ['pan']);
+    const [find] = pan.finds;
+    find.inLump = false;
+    for (let i = 0; i < 300 && !find.lost; i++) {
+      Object.assign(find, { x: 0, y: -1, z: 1 }); // vlak voor de voorrand
+      pan.holdTilt = true;
+      pan.update(1 / 30);
+    }
+    assert.ok(find.lost);
+    for (let i = 0; i < 5; i++) pan.update(1 / 30);
+  };
+  const made = newPan();
+  made.pan.loadConcentrate({ finds: FINDS, bulk: BULK });
+  overboard(made);
+  const gone = made.called('onLost').map(([src]) => src);
+  assert.equal(gone.filter((src) => src === FINDS[0].id).length, 1);
+  assert.deepEqual(gone.sort(), made.pan.finds.filter(({ lost }) => lost).map(({ src }) => src).sort());
+
+  const raw = newPan();
+  raw.pan.scoop();
+  overboard(raw);
+  assert.deepEqual(raw.called('onLost'), []); // gewoon scheppen heeft geen nummers
+});
+
+test('een weggegooid klompje is verloren, behalve als de hond het terugbrengt', () => {
+  for (const rescued of [false, true]) {
+    const { pan, called } = newPan({}, { onNuggetLost: rescued });
+    pan.loadConcentrate({ finds: [BIG_FINDS[0]], bulk: BULK });
+    pan.discardNugget(pan.sieveFinds[0]);
+    assert.deepEqual(called('onLost'), rescued ? [] : [[40]]);
+    assert.deepEqual(called('onCollect'), rescued ? [['nugget', 1, 40]] : []);
+  }
+  const raw = newPan();
+  raw.pan.scoop();
+  raw.pan.discardNugget(raw.pan.makeFind('nugget'));
+  assert.deepEqual(raw.called('onLost'), []);
 });
 
 test('een pan met zones begint altijd met licht zand, met of zonder stof', (t) => {

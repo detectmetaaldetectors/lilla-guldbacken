@@ -14,7 +14,7 @@ import { titleScene, preloadTitleScene, syncTitleFrame } from './titlescene.js';
 import { startTitleFx } from './titlefx.js';
 import * as audio from './audio.js';
 import { readSave, writeSave, keepCopy } from './savegame.js';
-import { freshSluice, saveForm, startPanLoad, claimFind, claimDust, finishPanLoad, returnPanLoad, dropBatch, holdsMaterial, discardSession } from './sluice/store.js';
+import { freshSluice, saveForm, startPanLoad, claimFind, claimDust, loseFind, loseDust, finishPanLoad, returnPanLoad, dropBatch, holdsMaterial, discardSession } from './sluice/store.js';
 import { mountSluice } from './sluice/ui.js';
 import { BULK, PAN_UNITS } from './sluice/config.js';
 import { t, LANGS, getLang, setLang, locale, onLangChange, applyDocument, hasSavedLang } from './i18n.js';
@@ -268,7 +268,12 @@ const pan = new Pan($('#pan'), {
   onDogFind: () => { dogHop(); setTimeout(() => toast(t('toast.dogFind', { name: petName('dog') })), 400); },
   onViewFailed: (v) => { try { v?.dispose(); } catch { /* al weg */ } view3d = null; $('#pan-gl').hidden = true; },
   onDustFound: () => toast(state.motion && sensorSeen ? t('toast.dustSensor') : t('toast.dustButton')),
-  onDustMissed: () => toast(t('toast.dustMissed')),
+  // uit de goot: wat verdwijnt is meteen geboekt, ook als je de pan niet afmaakt
+  onLost: (src) => { if (loseFind(state.sluice, src)) save(); },
+  onDustLost: (n) => {
+    if (loseDust(state.sluice, n)) save();
+    if (n === pan.dust.pool) toast(t('toast.dustMissed'));
+  },
   onDustLoose: () => { toast(t('toast.dustLoose')); renderControls(); },
   onDone: ({ large, zones, fixed, empty, washedOut, collected } = {}) => {
     if (fixed) {

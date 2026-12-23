@@ -150,18 +150,18 @@ export function startPanLoad(sluice, batchId, { capacity, zones }) {
   return { ok: true, load: sluice.panLoad };
 }
 
-/** Raapt een vondst uit de pan op: { type, count }, of null als hij er niet (meer) in ligt. */
-export function claimFind(sluice, findId) {
+/** Haalt een vondst uit de pan en boekt hem bij `tally` van de boekhouding: { type, count }, of null als hij er niet (meer) in ligt. */
+function moveFind(sluice, findId, tally) {
   const load = sluice.panLoad;
   const find = load?.finds.find(({ id }) => id === findId);
   if (!find) return null;
   load.finds = load.finds.filter((other) => other !== find);
-  addCounts(sluice.ledger.claimed, [find]);
+  addCounts(sluice.ledger[tally], [find]);
   return { type: find.type, count: find.count };
 }
 
-/** Raapt hooguit `n` stof uit de pan op, op nummer. Geeft hoeveel het er echt waren. */
-export function claimDust(sluice, n) {
+/** Haalt hooguit `n` stof uit de pan, op nummer, en boekt het bij `tally`. Geeft hoeveel het er echt waren. */
+function moveDust(sluice, n, tally) {
   const load = sluice.panLoad;
   if (!load || !isCount(n)) return 0;
   let left = n;
@@ -171,10 +171,19 @@ export function claimDust(sluice, n) {
     left -= part;
   }
   load.finds = load.finds.filter((find) => find.count > 0);
-  const granted = n - left;
-  if (granted > 0) addCounts(sluice.ledger.claimed, [{ type: 'dust', count: granted }]);
-  return granted;
+  const moved = n - left;
+  if (moved > 0) addCounts(sluice.ledger[tally], [{ type: 'dust', count: moved }]);
+  return moved;
 }
+
+/** Raapt een vondst uit de pan op: { type, count }, of null als hij er niet (meer) in ligt. */
+export const claimFind = (sluice, findId) => moveFind(sluice, findId, 'claimed');
+/** Raapt hooguit `n` stof uit de pan op. Geeft hoeveel het er echt waren. */
+export const claimDust = (sluice, n) => moveDust(sluice, n, 'claimed');
+/** Een vondst is uit de pan verdwenen: dat telt meteen, ook als de pan nooit afkomt. Uitkomst als `claimFind`. */
+export const loseFind = (sluice, findId) => moveFind(sluice, findId, 'lost');
+/** Er is `n` stof uit de pan verdwenen. Uitkomst als `claimDust`. */
+export const loseDust = (sluice, n) => moveDust(sluice, n, 'lost');
 
 /** De partij waar een portie uit kwam; is die intussen weg, dan komt hij leeg terug in de rugzak. */
 function batchFor(sluice, { batchId, loc, sessionId, washed }) {
@@ -185,7 +194,7 @@ function batchFor(sluice, { batchId, loc, sessionId, washed }) {
   return batch;
 }
 
-/** De pan is klaar: wat er nog in ligt is verloren, behalve het zwarte zand uit een gewone pan. */
+/** De pan is klaar: wat er nog in ligt is verloren (het meeste is dan al geboekt), behalve het zwarte zand uit een gewone pan. */
 export function finishPanLoad(sluice) {
   const load = sluice.panLoad;
   if (!load) return { lost: {} };
@@ -201,7 +210,7 @@ export function finishPanLoad(sluice) {
   return { lost: bookLost(sluice, load.finds) };
 }
 
-/** Legt alles wat nog niet is opgeraapt terug waar het vandaan kwam. Geeft of er een portie in de pan was. */
+/** Legt alles wat nog niet is opgeraapt of verloren terug waar het vandaan kwam. Geeft of er een portie in de pan was. */
 export function returnPanLoad(sluice) {
   const load = sluice.panLoad;
   if (!load) return false;

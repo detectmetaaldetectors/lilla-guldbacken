@@ -5,7 +5,7 @@ import { createSession, apply, tick, serialize } from '../src/sluice/session.js'
 import { COMPONENTS, SIDES } from '../src/sluice/cleanup.js';
 import { addCounts, countByType } from '../src/sluice/ledger.js';
 import {
-  SLUICE_VERSION, freshSluice, normalizeSluice, saveForm, nextId, storeConcentrate, startPanLoad, claimFind, claimDust,
+  SLUICE_VERSION, freshSluice, normalizeSluice, saveForm, nextId, storeConcentrate, startPanLoad, claimFind, claimDust, loseFind, loseDust,
   finishPanLoad, returnPanLoad, dropBatch, holdsFinds, holdsMaterial, discardSession, assertSluiceConserved,
 } from '../src/sluice/store.js';
 import { siteFor, Z_DOWN } from '../tools/sluice-report.mjs';
@@ -332,6 +332,41 @@ test('stof wordt per eenheid verdeeld', () => {
   assert.equal(claimDust(sluice, 99), 7);
   assert.equal(claimDust(sluice, 1), 0);
   assert.deepEqual(sluice.ledger.claimed, { dust: 20 });
+  assertSluiceConserved(sluice);
+});
+
+test('wat in de pan verloren gaat is meteen geboekt en komt niet terug', () => {
+  for (const zones of [false, true]) {
+    const grains = [1, 3, 4].map((id) => ({ id, type: 'grain', count: 1 }));
+    const sluice = sluiceWith(batch('partij-1', { finds: [grains[0], { id: 2, type: 'dust', count: 12 }, grains[1], grains[2]] }));
+    assert.equal(loseFind(sluice, 1), null); // er ligt nog niets in de pan
+    startPanLoad(sluice, 'partij-1', { capacity: PAN_UNITS, zones });
+    assert.deepEqual(loseFind(sluice, 1), { type: 'grain', count: 1 });
+    assert.equal(loseFind(sluice, 1), null); // twee keer melden boekt één keer
+    assert.equal(claimFind(sluice, 1), null);
+    assert.ok(claimFind(sluice, 3));
+    assert.equal(loseFind(sluice, 3), null); // opgeraapt is niet verloren
+    assert.deepEqual([sluice.ledger.lost, sluice.ledger.claimed], [{ grain: 1 }, { grain: 1 }]);
+    assertSluiceConserved(sluice);
+    const { sluice: back } = reload(sluice); // herladen doet hetzelfde als teruggeven
+    returnPanLoad(sluice);
+    for (const one of [sluice, back]) {
+      assert.deepEqual(one.batches[0].finds.map(({ id }) => id), [2, 4]);
+      assert.deepEqual(one.ledger.lost, { grain: 1 });
+      assertSluiceConserved(one);
+    }
+  }
+});
+
+test('verloren stof wordt per eenheid geboekt, nooit meer dan er lag', () => {
+  const sluice = sluiceWith(batch('partij-1', { finds: [{ id: 1, type: 'dust', count: 12 }, { id: 2, type: 'dust', count: 8 }] }));
+  assert.equal(loseDust(sluice, 5), 0);
+  startPanLoad(sluice, 'partij-1', XP_PAN);
+  for (const n of [-1, 1.5, NaN, undefined]) assert.equal(loseDust(sluice, n), 0);
+  assert.equal(loseDust(sluice, 15), 15);
+  assert.equal(claimDust(sluice, 20), 5);
+  assert.equal(loseDust(sluice, 15), 0);
+  assert.deepEqual([sluice.ledger.lost, sluice.ledger.claimed], [{ dust: 15 }, { dust: 5 }]);
   assertSluiceConserved(sluice);
 });
 

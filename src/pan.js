@@ -584,7 +584,12 @@ export class Pan {
     this.toss(stone);
     // de hond kan het klompje terugbrengen: dan is het niet verloren
     if (this.hooks.onNuggetLost?.() === true) this.collect('nugget', 1, f.src);
-    else this.lostThisPan++;
+    else { this.lostThisPan++; this.reportLost(f); }
+  }
+
+  /** Een vondst uit een vaste lading is voorgoed weg: dat wordt meteen gemeld, met het nummer van het pakketje. */
+  reportLost(f) {
+    if (this.fixed) this.hooks.onLost?.(f.src);
   }
 
   checkStones() {
@@ -775,7 +780,7 @@ export class Pan {
     // een vaste lading geeft wat er gevangen is, afgerond: geen straf, geen extra, en één stofje telt ook
     const n = this.fixed ? Math.min(D.pool, Math.round(D.held)) : Math.round(D.held * (perfect ? 1 : DUST.wrongOrder) * (1 + lamp));
     this.dustResult = { n, perfect, order: [...this.zoneOrder] };
-    if (this.fixed && n === 0) this.hooks.onDustMissed?.(D.pool);
+    if (this.fixed && n < D.pool) this.hooks.onDustLost?.(D.pool - n); // wat nu niet gevangen is, is weg
     if (n < (this.fixed ? 1 : 2)) return;
     const line = [];
     const cnt = Math.min(110, Math.max(36, Math.round(n * 3.6)));
@@ -1021,6 +1026,7 @@ export class Pan {
           const [x, y] = this.toScreen(fd.x, fd.y);
           fd.lost = { x, y, t: 0 };
           this.lostThisPan++;
+          this.reportLost(fd);
           this.floaters.push({ x, y: y + 10, text: t('pan.lost', { name: t(`find.${fd.type}`) }), t: 0, lost: true });
           if (!this.warnedLoss) { this.warnedLoss = true; this.hooks.onLoss?.(fd.type); }
           this.checkWashedOut();
