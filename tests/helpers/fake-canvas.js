@@ -39,8 +39,12 @@ export function installFakeDocument() {
   globalThis.document = { createElement: () => fakeCanvas() };
 }
 
-/** src/art.js gebruikt import.meta.glob, en dat bestaat alleen in Vite: hier zijn er geen plaatjes. */
+/**
+ * Wat alleen Vite kan, krijgt hier een leeg antwoord: src/art.js gebruikt import.meta.glob (geen plaatjes), en
+ * src/three-kit.js vraagt het adres van de handmodellen.
+ */
 function load(url, context, nextLoad) {
+  if (url.endsWith('.glb?url')) return { format: 'module', shortCircuit: true, source: "export default '';" };
   if (!url.endsWith('/src/art.js')) return nextLoad(url, context);
   return { format: 'module', shortCircuit: true, source: 'export const artImage = () => null;' };
 }

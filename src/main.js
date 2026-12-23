@@ -265,7 +265,7 @@ const pan = new Pan($('#pan'), {
     return false;
   },
   onDogFind: () => { dogHop(); setTimeout(() => toast(t('toast.dogFind', { name: petName('dog') })), 400); },
-  onViewFailed: (v) => { try { v?.dispose(); } catch { /* al weg */ } view3d = null; $('#pan-gl').hidden = true; },
+  onViewFailed: () => stopView3d?.(),
   onDustFound: () => toast(state.motion && sensorSeen ? t('toast.dustSensor') : t('toast.dustButton')),
   onSieve: () => renderControls(), // er ligt nog iets in de zeef, maar niet meer hetzelfde
   // uit de goot: wat verdwijnt is meteen geboekt, ook als je de pan niet afmaakt
@@ -299,25 +299,30 @@ if (import.meta.env.DEV) window.__pan = pan; // alleen bij het ontwikkelen: de p
 // De pan in 3D: wordt pas geladen als hij aan staat, zodat het spel zonder 3D even snel start.
 let view3d = null;
 let view3dLoading = false;
-function apply3d() {
+let stopView3d = null; // geeft het 3D-tekenen terug (claimContext in three-kit.js)
+/** Ruimt de 3D-tekening van de pan op: als 3D uit gaat, als het tekenen mislukt, of als de goot in 3D gaat tekenen. */
+function releasePan3d() {
+  stopView3d = null;
+  pan.setView(null);
+  try { view3d?.dispose(); } catch { /* al weg */ }
+  view3d = null;
+  // een canvas dat WebGL heeft gehad, kan niet opnieuw beginnen: vervang hem
   const gl = $('#pan-gl');
-  if (state.view3d === false) {
-    pan.setView(null);
-    if (view3d) { view3d.dispose(); view3d = null; }
-    // een canvas dat WebGL heeft gehad, kan niet opnieuw beginnen: vervang hem
-    const fresh = gl.cloneNode(false); fresh.hidden = true; gl.replaceWith(fresh);
-    return;
-  }
+  const fresh = gl.cloneNode(false); fresh.hidden = true; gl.replaceWith(fresh);
+}
+function apply3d() {
+  if (state.view3d === false) { stopView3d?.(); return; }
   if (view3d || view3dLoading) return;
   view3dLoading = true;
-  import('./pan3d.js').then((m) => {
+  Promise.all([import('./three-kit.js'), import('./pan3d.js')]).then(([kit, m]) => {
     view3dLoading = false;
     if (state.view3d === false) return;
+    stopView3d = kit.claimContext('pan', releasePan3d); // wie nu in 3D tekent, ruimt eerst op
     const c = $('#pan-gl');
     c.hidden = false;
     view3d = new m.Pan3DView(c);
     pan.setView(view3d);
-  }).catch((err) => { view3dLoading = false; console.warn('3D-pan niet beschikbaar:', err); $('#pan-gl').hidden = true; });
+  }).catch((err) => { view3dLoading = false; console.warn('3D-pan niet beschikbaar:', err); stopView3d?.(); });
 }
 
 function doScoop() {

@@ -2,12 +2,7 @@
 // de spelregels (wat zakt, wat wegspoelt, wat je vindt) blijven precies zoals ze waren.
 // Maten: 1 = de straal van de grote pan. x = rechts, y = omhoog, z = naar de speler toe.
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-// Handen: het open 'generic-hand'-model van WebXR Input Profiles (MIT, zie assets/models/LICENSE-hands.txt)
-import handLeftUrl from './assets/models/hand-left.glb?url';
-import handRightUrl from './assets/models/hand-right.glb?url';
+import { makeRenderer, makeEnvironment, GLSL_NOISE, rng, vnoise, lumpGeometry, canvasTex, buildHands, poseFingers, applyDayNight, makeSlowGuard, disposeScene } from './three-kit.js';
 import { FINDS } from './data.js';
 import { art } from './art.js';
 import { H, FLAT, RIM_Y, MAX_TILT, SIDE_TILT, DIP_TILT, bowlH } from './water.js';
@@ -38,71 +33,17 @@ const ARMS = {
   groot: { img: 'arms-groot', cx: 512, cy: 514, r: 278 },
 };
 
-const FINGERS = ['index-finger', 'middle-finger', 'ring-finger', 'pinky-finger'];
 // Hoe de handen de pan vasthouden. Waarden voor de linkerhand; rechts is gespiegeld.
 const HAND = {
-  scale: 4.2, // model in meters -> pan-eenheden
-  model: [Math.PI / 2, -Math.PI / 2, 0], // model rechtzetten: handpalm omhoog, vingers naar -z, onderarm naar +z
   ang: 0.8, out: 0.2, y: -0.09, // plek van de pols langs de rand (hoek vanaf opzij, afstand buiten de rand, hoogte)
   rig: [-0.55, 0.6, 0], // richting van de hele arm: vingers schuin omlaag onder de pan, mouw naar de speler
-  axis: 'x', curl: [0.25, 0.3, 0.2], // vier vingers licht gekromd tegen de onderkant
-  thumb: [[0, 1.1, 0], [-0.5, 0, 0], [-0.4, 0, 0]], thumbMirror: 1, // duim omhoog en over de rand
+  curl: [0.25, 0.3, 0.2], // vier vingers licht gekromd tegen de onderkant
+  thumb: [[0, 1.1, 0], [-0.5, 0, 0], [-0.4, 0, 0]], // duim omhoog en over de rand
 };
-
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
-function rng(seed) {
-  let a = seed >>> 0;
-  return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
-function hash3(x, y, z) { const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return s - Math.floor(s); }
-function vnoise(x, y, z) {
-  const xi = Math.floor(x); const yi = Math.floor(y); const zi = Math.floor(z);
-  let xf = x - xi; let yf = y - yi; let zf = z - zi;
-  xf = xf * xf * (3 - 2 * xf); yf = yf * yf * (3 - 2 * yf); zf = zf * zf * (3 - 2 * zf);
-  const l = (a, b, t) => a + (b - a) * t;
-  return l(
-    l(l(hash3(xi, yi, zi), hash3(xi + 1, yi, zi), xf), l(hash3(xi, yi + 1, zi), hash3(xi + 1, yi + 1, zi), xf), yf),
-    l(l(hash3(xi, yi, zi + 1), hash3(xi + 1, yi, zi + 1), xf), l(hash3(xi, yi + 1, zi + 1), hash3(xi + 1, yi + 1, zi + 1), xf), yf),
-    zf,
-  );
-}
-
-/** Een onregelmatige bol: riviersteen (glad) of goudklompje (bobbelig). */
-function lumpGeometry(seed, rough, freq, detail = 2) {
-  let g = new THREE.IcosahedronGeometry(1, detail);
-  g.deleteAttribute('uv'); g.deleteAttribute('normal');
-  g = mergeVertices(g, 1e-4);
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i); const y = p.getY(i); const z = p.getZ(i);
-    const k = 1 + rough * (vnoise(x * freq + seed, y * freq + seed * 1.7, z * freq - seed) - 0.5) * 2 + rough * 0.35 * (vnoise(x * freq * 2.7 - seed, y * freq * 2.7, z * freq * 2.7 + seed) - 0.5);
-    p.setXYZ(i, x * k, y * k, z * k);
-  }
-  g.computeVertexNormals();
-  return g;
-}
-
-function canvasTex(size, draw, color = true) {
-  const c = document.createElement('canvas'); c.width = c.height = size;
-  draw(c.getContext('2d'), size);
-  const tx = new THREE.CanvasTexture(c);
-  tx.wrapS = tx.wrapT = THREE.RepeatWrapping;
-  if (color) tx.colorSpace = THREE.SRGBColorSpace;
-  tx.anisotropy = 4;
-  return tx;
-}
-
-// Gedeelde stukjes voor de watershaders: ruis, en de spiegeling van lucht en boomkruinen.
-const GLSL_NOISE = /* glsl */`
-// hash zonder sinus: blijft ook op zwakke grafische chips overal even nauwkeurig
-float hash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
-float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-}`;
 const GLSL_BOWL = /* glsl */`
 const float H = ${H.toFixed(3)};
 const float FLAT = ${FLAT.toFixed(3)};
@@ -346,25 +287,17 @@ void main() {
 export class Pan3DView {
   constructor(canvas) {
     this.canvas = canvas;
-    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
-    r.outputColorSpace = THREE.SRGBColorSpace;
-    r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = 0.95;
-    r.shadowMap.enabled = true;
-    r.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    this.renderer = makeRenderer(canvas);
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#1d3b2f');
-    const pm = new THREE.PMREMGenerator(r);
-    this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-    pm.dispose();
+    this.scene.environment = makeEnvironment(this.renderer);
+    this.slowGuard = makeSlowGuard(this.renderer, this.scene);
     this.camera = new THREE.PerspectiveCamera(32, 1, 0.5, 60);
     this.pools = {};
     this.colors = new Map();
     this._v = new THREE.Vector3(); this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._s = new THREE.Vector3(); this._c = new THREE.Color();
-    this._ray = new THREE.Raycaster(); this._e = new THREE.Euler();
+    this._ray = new THREE.Raycaster();
     this.panY = BASE_Y;
-    this.frameMs = 16; this._slow = 0;
     this.buildLights();
     this.buildStream();
     this.buildSieve();
@@ -372,7 +305,10 @@ export class Pan3DView {
     this.buildBed();
     this.buildInstances();
     this.buildPanWater();
-    this.buildHands();
+    this.armsG = new THREE.Group();
+    this.scene.add(this.armsG);
+    this.hands = buildHands(() => { this.arms.visible = false; });
+    this.armsG.add(this.hands.left.rig, this.hands.right.rig);
     this.geo = {
       rocks: [1, 2, 3, 4].map((s) => lumpGeometry(s * 7.3, 0.22, 1.2)),
       gold: [1, 2, 3].map((s) => lumpGeometry(s * 3.1 + 40, 0.34, 2.1)),
@@ -500,84 +436,16 @@ export class Pan3DView {
     this.armTex = {};
   }
 
-  buildHands() {
-    this.armsG = new THREE.Group();
-    this.scene.add(this.armsG);
-    this.handCfg = JSON.parse(JSON.stringify(HAND));
-    this.hands = {};
-    const skin = this.skinMat = new THREE.MeshStandardMaterial({ color: 0xd8a27f, roughness: 0.58, metalness: 0, emissive: 0x2a0d06, emissiveIntensity: 0.35 });
-    const plaid = canvasTex(128, (c, S) => {
-      c.fillStyle = '#b3241c'; c.fillRect(0, 0, S, S);
-      c.fillStyle = 'rgba(12,8,8,0.5)';
-      for (let i = 0; i < 2; i++) { c.fillRect(i * 64, 0, 32, S); c.fillRect(0, i * 64, S, 32); }
-      const R = rng(31);
-      for (let i = 0; i < 1400; i++) { c.fillStyle = `rgba(${R() < 0.5 ? '0,0,0' : '255,220,200'},${R() * 0.09})`; c.fillRect(R() * S, R() * S, 1 + R() * 2, 1); }
-    });
-    plaid.repeat.set(4, 7);
-    const sleeveMat = new THREE.MeshStandardMaterial({ map: plaid, bumpMap: plaid, bumpScale: 0.4, roughness: 0.95 });
-    const part = (rig, r0, r1, z0, len, mat) => {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, len, 22, 1, false), mat);
-      m.rotation.x = Math.PI / 2; m.position.z = z0 + len / 2; m.scale.z = 0.78; m.castShadow = m.receiveShadow = true;
-      rig.add(m); return m;
-    };
-    const loader = new GLTFLoader();
-    for (const side of [-1, 1]) {
-      const rig = new THREE.Group(); rig.rotation.order = 'YXZ';
-      this.armsG.add(rig);
-      part(rig, 0.105, 0.135, -0.02, 0.5, skin); // pols en stukje onderarm
-      part(rig, 0.185, 0.2, 0.36, 0.16, sleeveMat); // omgeslagen manchet
-      part(rig, 0.17, 0.27, 0.46, 3.4, sleeveMat); // mouw
-      const entry = this.hands[side] = { rig, wrap: null, bones: {}, rest: {} };
-      loader.load(side < 0 ? handLeftUrl : handRightUrl, (g) => {
-        const holder = g.scene; const wrap = new THREE.Group();
-        holder.traverse((o) => { if (o.isMesh) { o.material = skin; o.castShadow = true; o.frustumCulled = false; } if (o.name) { entry.bones[o.name] = o; entry.rest[o.name] = o.quaternion.clone(); } });
-        wrap.add(holder); rig.add(wrap); wrap.updateMatrixWorld(true);
-        // in dit model hangen alle gewrichten los naast elkaar: maak er ketens van (pols > vinger > kootjes),
-        // zodat een vinger buigen ook de kootjes erna meeneemt
-        const B = entry.bones;
-        const chain = (names) => { for (let i = 1; i < names.length; i++) if (B[names[i - 1]] && B[names[i]]) B[names[i - 1]].attach(B[names[i]]); };
-        for (const f of FINGERS) chain(['wrist', f + '-metacarpal', f + '-phalanx-proximal', f + '-phalanx-intermediate', f + '-phalanx-distal', f + '-tip']);
-        chain(['wrist', 'thumb-metacarpal', 'thumb-phalanx-proximal', 'thumb-phalanx-distal', 'thumb-tip']);
-        for (const n of Object.keys(B)) entry.rest[n] = B[n].quaternion.clone();
-        // de pols precies op het draaipunt van de arm
-        if (entry.bones.wrist) holder.position.sub(wrap.worldToLocal(entry.bones.wrist.getWorldPosition(new THREE.Vector3())));
-        entry.wrap = wrap;
-        this.arms.visible = false;
-      }, undefined, (err) => console.warn('handmodel laadt niet:', err));
-    }
-  }
-
   /** Handen om de rand van de pan: positie, richting en gekromde vingers. */
-  poseHands(pan, k, sieve) {
-    const c = this.handCfg;
+  poseHands(k, sieve) {
     this.armsG.visible = !sieve;
     this.armsG.position.copy(this.panRoot.position); this.armsG.quaternion.copy(this.tiltG.quaternion);
-    const q = this._q; const ax = this._v;
-    const bend = (h, name, axis, angle, sign) => {
-      const b = h.bones[name]; if (!b) return;
-      ax.set(axis === 'x' ? 1 : 0, axis === 'y' ? 1 : 0, axis === 'z' ? 1 : 0);
-      b.quaternion.copy(h.rest[name]).multiply(q.setFromAxisAngle(ax, angle * sign));
-    };
-    for (const side of [-1, 1]) {
-      const h = this.hands[side]; const rad = k * 1.08 + c.out;
-      h.rig.position.set(side * Math.cos(c.ang) * rad, k * H + c.y, Math.sin(c.ang) * rad);
-      h.rig.rotation.set(c.rig[0], side * c.rig[1], side * c.rig[2]);
-      if (!h.wrap) continue;
-      h.wrap.scale.setScalar(c.scale);
-      h.wrap.rotation.set(c.model[0], side * c.model[1], side * c.model[2]);
-      const sg = c.mirrorCurl ? side : 1;
-      for (const f of FINGERS) {
-        bend(h, f + '-phalanx-proximal', c.axis, c.curl[0], sg);
-        bend(h, f + '-phalanx-intermediate', c.axis, c.curl[1], sg);
-        bend(h, f + '-phalanx-distal', c.axis, c.curl[2], sg);
-      }
-      // de duim draait om drie assen (opponeren): [x, y, z] per gewricht; y en z spiegelen mee met de hand
-      ['thumb-metacarpal', 'thumb-phalanx-proximal', 'thumb-phalanx-distal'].forEach((n, i) => {
-        const b = h.bones[n]; const e = c.thumb[i]; if (!b) return;
-        b.quaternion.copy(h.rest[n]).multiply(q.setFromEuler(this._e.set(e[0], e[1] * side * c.thumbMirror, e[2] * side * c.thumbMirror)));
-      });
+    const rad = k * 1.08 + HAND.out;
+    for (const h of [this.hands.left, this.hands.right]) {
+      h.rig.position.set(h.side * Math.cos(HAND.ang) * rad, k * H + HAND.y, Math.sin(HAND.ang) * rad);
+      h.rig.rotation.set(HAND.rig[0], h.side * HAND.rig[1], h.side * HAND.rig[2]);
+      poseFingers(h, HAND.curl, HAND.thumb);
     }
-    this._q.identity();
   }
 
   buildPan(pan) {
@@ -842,7 +710,6 @@ export class Pan3DView {
   resize(pan) {
     const r = this.canvas.getBoundingClientRect();
     this.w = Math.max(1, r.width); this.h = Math.max(1, r.height);
-    this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(this.w, this.h, false);
     this.camera.aspect = this.w / this.h;
     this.zoom = this.zoomFor(pan);
@@ -1035,7 +902,6 @@ export class Pan3DView {
   }
 
   render(pan) {
-    const t0 = performance.now();
     const o = pan.opts; const st = pan.stage; const R = pan.R || 1;
     const sieve = st === 'sieve' || st === 'stones';
     const dt = Math.min(0.05, Math.max(0, pan.time - (this._lastT ?? pan.time))); this._lastT = pan.time;
@@ -1148,8 +1014,8 @@ export class Pan3DView {
     });
 
     // armen: 3D-handen; de getekende armen alleen zolang het model nog laadt
-    this.poseHands(pan, (pan.Rp || 1) / (pan.Rl || 1), sieve);
-    const handsReady = !!(this.hands[-1].wrap && this.hands[1].wrap);
+    this.poseHands((pan.Rp || 1) / (pan.Rl || 1), sieve);
+    const handsReady = !!(this.hands.left.wrap && this.hands.right.wrap);
     const a = ARMS[pan.large ? 'groot' : 'klein'];
     let tx = this.armTex[a.img];
     if (!tx && art(a.img)) { tx = this.armTex[a.img] = new THREE.TextureLoader().load(art(a.img)); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 4; }
@@ -1161,16 +1027,14 @@ export class Pan3DView {
 
     // licht: dag, avond, lampen
     const night = o.night || 0; const L = pan.lightNow(o);
-    this.sun.intensity = 2.0 * (1 - 0.9 * night); this.sun.color.set(0xfff0d6).lerp(this._c.set(0x8fa8ff), night);
-    this.hemi.intensity = 0.55 * (1 - 0.72 * night);
-    this.scene.environmentIntensity = 0.5 * (1 - 0.78 * night);
-    this.renderer.toneMappingExposure = 0.95 - 0.15 * night;
-    const lampA = L ? (L.uvDay ? 0.45 : night) : 0;
-    this.lamp.intensity = L?.key === 'stormlamp' ? 9 * lampA : 0;
-    this.spot.intensity = L && L.key !== 'stormlamp' ? 60 * lampA : 0;
-    if (L) this.spot.color.set(L.key === 'uvlamp' ? 0x9a78ff : 0xfff6e0);
+    const { strength, color } = applyDayNight({ night, lamp: L }, this);
+    const storm = L?.key === 'stormlamp';
+    this.lamp.intensity = storm ? 9 * strength : 0;
+    this.spot.intensity = L && !storm ? 60 * strength : 0;
+    if (L && !storm) this.spot.color.copy(color);
     const U = this.waterU;
-    if (L?.key === 'stormlamp') { U.uLampCol.value.set(0xffa64a).multiplyScalar(lampA * 2.2); U.uLampPos.value.copy(this.lamp.position); } else if (L) { U.uLampCol.value.set(L.key === 'uvlamp' ? 0x9a78ff : 0xfff6e0).multiplyScalar(lampA * 1.6); U.uLampPos.value.set(0, 0.9, 0); } else U.uLampCol.value.set(0, 0, 0);
+    U.uLampCol.value.copy(color).multiplyScalar(strength * (storm ? 2.2 : 1.6));
+    if (storm) U.uLampPos.value.copy(this.lamp.position); else if (L) U.uLampPos.value.set(0, 0.9, 0);
 
     // water
     const wt = pan.time % 3600;
@@ -1188,20 +1052,10 @@ export class Pan3DView {
     this.updateWater(pan, dt, st, sieve);
 
     this.renderer.render(this.scene, this.camera);
-
-    // te traag? eerst minder beeldpunten, dan zonder schaduwen
-    this.frameMs += (performance.now() - t0 - this.frameMs) * 0.05;
-    if (dt > 0.034) this._slow++; else this._slow = Math.max(0, this._slow - 1);
-    if (this._slow > 90) {
-      this._slow = 0;
-      if (this.pixelRatio > 0.8) { this.pixelRatio = Math.max(0.75, this.pixelRatio - 0.25); this.renderer.setPixelRatio(this.pixelRatio); this.renderer.setSize(this.w, this.h, false); }
-      else if (this.renderer.shadowMap.enabled) { this.renderer.shadowMap.enabled = false; this.sun.castShadow = false; this.scene.traverse((ob) => { if (ob.material) ob.material.needsUpdate = true; }); }
-    }
+    this.slowGuard.frame(dt);
   }
 
   dispose() {
-    this.scene.traverse((o) => { o.geometry?.dispose(); if (o.material) { for (const k of ['map', 'bumpMap', 'roughnessMap', 'alphaMap']) o.material[k]?.dispose(); o.material.dispose(); } });
-    this.scene.environment?.dispose();
-    this.renderer.dispose();
+    disposeScene(this.scene, this.renderer);
   }
 }
